@@ -85,6 +85,10 @@ type KeyedMultiPolygon = MultiPolygon & {
 const mapboxLightStyle = "mapbox://styles/mapbox/streets-v12";
 const mapboxDarkStyle = "mapbox://styles/mapbox/dark-v10";
 
+// Thermometer endpoint names double as elimination keys, both directly and
+// with the `-others` suffix.
+const THERMO_POINT_NAME_PATTERN = /^tp-(\d+)(?:-others)?$/;
+
 type AppProps = {
     toggleDarkMode: () => void;
     isDarkMode: boolean;
@@ -154,6 +158,16 @@ function App({ toggleDarkMode }: AppProps) {
     useEffect(() => {
         const saved = loadSavedState();
         if (!saved) return;
+        // Reserve saved endpoint names, including names kept alive only by
+        // retained elimination records (plain and `-others`), so a new point
+        // cannot reuse a name that deletion logic treats as an exact key.
+        reserveThermometerPointNames([
+            ...(saved.eliminatedPolygons ?? []).map((poly) => poly.name),
+            ...(saved.thermometerPairs ?? []).flatMap((pair) => [
+                pair.pointA.name,
+                pair.pointB.name,
+            ]),
+        ]);
         if (saved.eliminatedPolygons)
             setEliminatedPolygons(saved.eliminatedPolygons);
         if (saved.eliminatedMultiPolygons)
@@ -514,19 +528,37 @@ function App({ toggleDarkMode }: AppProps) {
 
     const thermoPointIdRef = useRef(0);
 
+    function nextThermometerPointName() {
+        return `tp-${thermoPointIdRef.current++}`;
+    }
+
+    // Endpoint names are elimination keys, so saved names must be reserved
+    // before new points are allocated. Otherwise the counter restarts after a
+    // reload and a fresh endpoint aliases an existing elimination record.
+    function reserveThermometerPointNames(names: Array<string | undefined>) {
+        for (const name of names) {
+            const match = THERMO_POINT_NAME_PATTERN.exec(name ?? "");
+            if (!match) continue;
+            const id = Number(match[1]);
+            if (id >= thermoPointIdRef.current) {
+                thermoPointIdRef.current = id + 1;
+            }
+        }
+    }
+
     function handleThermometerPlacement(e: MapMouseEvent) {
         if (!thermometerFirstPoint) {
             const pointA: MapCoordinates = {
                 longitude: e.lngLat.lng,
                 latitude: e.lngLat.lat,
-                name: `tp-${thermoPointIdRef.current++}`,
+                name: nextThermometerPointName(),
             };
             setThermometerFirstPoint(pointA);
         } else {
             let pointB: MapCoordinates = {
                 longitude: e.lngLat.lng,
                 latitude: e.lngLat.lat,
-                name: `tp-${thermoPointIdRef.current++}`,
+                name: nextThermometerPointName(),
             };
 
             if (thermometerLength > 0) {
@@ -550,7 +582,7 @@ function App({ toggleDarkMode }: AppProps) {
                     pointB = {
                         longitude: dest.geometry.coordinates[0],
                         latitude: dest.geometry.coordinates[1],
-                        name: `tp-${thermoPointIdRef.current++}`,
+                        name: nextThermometerPointName(),
                     };
                 }
             }
@@ -571,7 +603,38 @@ function App({ toggleDarkMode }: AppProps) {
     }
 
     function removeThermometer(id: string) {
-        setThermometerPairs((prev) => prev.filter((t) => t.id !== id));
+        const removed = thermometerPairs.find((pair) => pair.id === id);
+        if (!removed) return;
+
+        const remaining = thermometerPairs.filter((pair) => pair.id !== id);
+
+        // Eliminations are keyed by endpoint name, plus an `-others` variant
+        // for the inverted group (see handleThermometerEliminate). Unnamed
+        // endpoints from legacy saves share the same fallback keys there.
+        const eliminationKeys = (point: MapCoordinates) => [
+            point.name || "no name",
+            `${point.name}-others`,
+        ];
+        // Older saves can have duplicate endpoint names.
+        const keysStillInUse = new Set(
+            remaining.flatMap(({ pointA, pointB }) =>
+                [pointA, pointB].flatMap(eliminationKeys)
+            )
+        );
+        const keysToRemove = new Set(
+            [removed.pointA, removed.pointB]
+                .flatMap(eliminationKeys)
+                .filter((key) => !keysStillInUse.has(key))
+        );
+
+        setThermometerPairs(remaining);
+        if (focusedMarker === removed.pointA || focusedMarker === removed.pointB) {
+            setFocusedMarker(null);
+            setShowPopup(false);
+        }
+        setEliminatedPolygons((prev) =>
+            prev.filter((poly) => !keysToRemove.has(poly.name))
+        );
     }
 
     function findThermometerPairIdx(point: MapCoordinates): number | null {
