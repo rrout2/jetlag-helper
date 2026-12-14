@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import styles from "./App.module.css";
 
 import Map, {
@@ -11,7 +11,6 @@ import Map, {
 } from "react-map-gl/mapbox";
 import type {
     MapMouseEvent,
-    MapRef,
     ViewStateChangeEvent,
 } from "react-map-gl/mapbox";
 // @ts-expect-error No type declaration
@@ -51,9 +50,12 @@ import {
 } from "./consts/coordinates";
 import { loadSavedState, saveState } from "./utils/saveState";
 import Line from "./components/Line/Line";
-import Polygon from "./components/Polygon/Polygon";
-import type { FeatureCollection, MultiPolygon } from "geojson";
-import MultiPolygonComponent from "./components/MultiPolygon/MultiPolygon";
+import type { FeatureCollection } from "geojson";
+import CluePanel from "./components/CluePanel/CluePanel";
+import {
+    areaContains, clueArea, parseRadarRadius, polygonArea, radarArea, searchAreaForClues,
+    type Area, type Clue, type CluePoint,
+} from "./utils/clues";
 
 const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN as string;
 
@@ -72,21 +74,55 @@ export const MapStatus = {
 } as const;
 export type MapStatusType = (typeof MapStatus)[keyof typeof MapStatus];
 
-// TODO: better name
-type Poly = {
-    name: string;
-    coords: MapCoordinates[];
-};
-
-type KeyedMultiPolygon = MultiPolygon & {
-    key: string;
-};
-
 const mapboxLightStyle = "mapbox://styles/mapbox/streets-v12";
 const mapboxDarkStyle = "mapbox://styles/mapbox/dark-v10";
+const DEFAULT_RADAR_RADIUS = "1";
+const REMAINING_AREA_COLOR = "#168579";
+const RADAR_COLOR = "#d88a27";
 
-// Thermometer endpoint names double as elimination keys, both directly and
-// with the `-others` suffix.
+const radiansPerDegree = Math.PI / 180;
+const mercatorY = (latitude: number) =>
+    -Math.log(Math.tan(Math.PI / 4 + latitude * radiansPerDegree / 2)) / radiansPerDegree;
+
+// Use fixed map coordinates so rotating, zooming, or panning can't change a clue.
+function voronoiCells(points: MapCoordinates[]): (CluePoint[] | null)[] {
+    if (points.length === 0) return [];
+    const delaunay = d3.Delaunay.from(
+        points.map(({ longitude, latitude }) => [longitude, mercatorY(latitude)])
+    );
+    const voronoi = delaunay.voronoi([
+        TOP_LEFT.longitude, mercatorY(TOP_LEFT.latitude),
+        BOTTOM_RIGHT.longitude, mercatorY(BOTTOM_RIGHT.latitude),
+    ]);
+    return points.map((_, index) => {
+        const ring = voronoi.cellPolygon(index) as [number, number][] | null;
+        return ring?.map(([longitude, y]) => ({
+            longitude,
+            latitude: (2 * Math.atan(Math.exp(-y * radiansPerDegree)) - Math.PI / 2)
+                / radiansPerDegree,
+        })) ?? null;
+    });
+}
+
+type RegionTarget = {
+    kind: "matching" | "thermometer";
+    label: string;
+    sourceKey: string;
+    legacyKeys: [string, string];
+    area: Area;
+    location: { point: CluePoint; label: string };
+};
+
+function matchesRegionAnswer(clue: Clue, target: RegionTarget, answer: Clue["answer"]): boolean {
+    if (clue.kind === "radar") return false;
+    if (clue.kind !== "legacy") return clue.sourceKey === target.sourceKey && clue.answer === answer;
+    // A legacy "Eliminate Others" saved the complement as an exclusion.
+    const [region, complement] = target.legacyKeys;
+    if (clue.sourceKey === complement) return clue.answer !== answer;
+    return clue.sourceKey === region && clue.answer === answer;
+}
+
+// Version 1 used endpoint names (with or without "-others") as exclusion keys.
 const THERMO_POINT_NAME_PATTERN = /^tp-(\d+)(?:-others)?$/;
 
 type AppProps = {
@@ -97,29 +133,22 @@ type AppProps = {
 function App({ toggleDarkMode }: AppProps) {
     const theme = useTheme();
     const isDarkMode = theme.palette.mode === "dark";
-    const mapRef = useRef<MapRef>(null);
     const geoControlRef = useRef<mapboxgl.GeolocateControl>(null);
-    const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const [viewState, setViewState] = useState(DEFAULT_VIEW_STATE);
-    const [lineCoords, setLineCoords] = useState<MapCoordinates[][]>([]);
     const [mapStatus, setMapStatus] = useState<MapStatusType>(MapStatus.NONE);
     const [markerCoords, setMarkerCoords] = useState<MapCoordinates[]>([]);
     const [focusedMarker, setFocusedMarker] = useState<MapCoordinates | null>(
         null
     );
-    const [currentLocation, setCurrentLocation] = useState<MapCoordinates>({
-        longitude: 0,
-        latitude: 0,
-    });
-
-    const [eliminatedPolygons, setEliminatedPolygons] = useState<Poly[]>([]);
-    const [eliminatedMultiPolygons, setEliminatedMultiPolygons] = useState<
-        KeyedMultiPolygon[]
-    >([]);
-    const [showEliminatedAreas, setShowEliminatedAreas] = useState(true);
+    const [currentLocation, setCurrentLocation] = useState<CluePoint | null>(null);
+    const [clues, setClues] = useState<Clue[]>([]);
+    const [overlayVisible, setOverlayVisible] = useState(true);
+    const [radarCenter, setRadarCenter] = useState<CluePoint | null>(null);
+    const [radarRadius, setRadarRadius] = useState(DEFAULT_RADAR_RADIUS);
+    const [isPlacingRadar, setIsPlacingRadar] = useState(false);
+    const [editingRadarId, setEditingRadarId] = useState<string | null>(null);
     const [zapperMode, setZapperMode] = useState(false);
     const [highlightMyPolygon, setHighlightMyPolygon] = useState(false);
-    const [voronoi, setVoronoi] = useState<d3.Voronoi<any> | null>(null);
     // TODO: remove in favor of focusedMarker
     const [showPopup, setShowPopup] = useState(false);
     const [supDistrictData, setSupDistrictData] =
@@ -139,12 +168,20 @@ function App({ toggleDarkMode }: AppProps) {
     const [thermometerLength, setThermometerLength] = useState<number>(1);
     const [thermometerPreview, setThermometerPreview] =
         useState<MapCoordinates | null>(null);
-    const [thermometerCells, setThermometerCells] = useState<
-        MapCoordinates[][]
-    >([]);
-    const [thermometerVoronoiList, setThermometerVoronoiList] = useState<
-        d3.Voronoi<any>[]
-    >([]);
+    const matchingCells = useMemo(() => voronoiCells(markerCoords), [markerCoords]);
+    const thermometerCells = useMemo(
+        () => thermometerPairs.map(({ pointA, pointB }) => voronoiCells([pointA, pointB])),
+        [thermometerPairs]
+    );
+    const { area: searchArea, conflictClueId } = useMemo(() => searchAreaForClues(clues), [clues]);
+    const hasActiveClues = clues.some(({ enabled }) => enabled);
+    const radarRadiusMiles = parseRadarRadius(radarRadius);
+    const radarPreview = useMemo(
+        () => radarCenter && radarRadiusMiles !== null
+            ? radarArea(radarCenter, radarRadiusMiles)
+            : null,
+        [radarCenter, radarRadiusMiles]
+    );
 
     useEffect(() => {
         fetch("https://data.sfgov.org/resource/f2zs-jevy.geojson")
@@ -162,22 +199,18 @@ function App({ toggleDarkMode }: AppProps) {
         // retained elimination records (plain and `-others`), so a new point
         // cannot reuse a name that deletion logic treats as an exact key.
         reserveThermometerPointNames([
-            ...(saved.eliminatedPolygons ?? []).map((poly) => poly.name),
+            ...saved.clues.map((clue) => clue.kind === "legacy" ? clue.sourceKey : undefined),
             ...(saved.thermometerPairs ?? []).flatMap((pair) => [
                 pair.pointA.name,
                 pair.pointB.name,
             ]),
         ]);
-        if (saved.eliminatedPolygons)
-            setEliminatedPolygons(saved.eliminatedPolygons);
-        if (saved.eliminatedMultiPolygons)
-            setEliminatedMultiPolygons(saved.eliminatedMultiPolygons);
+        setClues(saved.clues);
         if (saved.thermometerPairs)
             setThermometerPairs(saved.thermometerPairs);
         if (saved.mapStatus !== undefined)
             setMapStatus(saved.mapStatus as MapStatusType);
-        if (saved.showEliminatedAreas !== undefined)
-            setShowEliminatedAreas(saved.showEliminatedAreas);
+        if (saved.overlayVisible !== undefined) setOverlayVisible(saved.overlayVisible);
         if (saved.zapperMode !== undefined)
             setZapperMode(saved.zapperMode);
         if (saved.highlightMyPolygon !== undefined)
@@ -193,43 +226,34 @@ function App({ toggleDarkMode }: AppProps) {
     }, [isPlacingThermometer]);
 
     useEffect(() => {
-        computeVoronoiDiagram(markerCoords);
-    }, [markerCoords]);
-
-    useEffect(() => {
-        computeThermometerVoronoi();
-    }, [thermometerPairs]);
-
-    useEffect(() => {
         // Activate as soon as the control is loaded
         geoControlRef.current?.trigger();
     }, [geoControlRef.current]);
 
     useEffect(() => {
-        if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-        saveTimerRef.current = setTimeout(() => {
+        function flushSave() {
             saveState({
-                version: 1,
-                eliminatedPolygons,
-                eliminatedMultiPolygons,
+                clues,
                 thermometerPairs,
                 mapStatus,
-                showEliminatedAreas,
+                overlayVisible,
                 zapperMode,
                 highlightMyPolygon,
                 isDarkMode,
                 viewState,
             });
-        }, 1000);
+        }
+        const timer = setTimeout(flushSave, 1000);
+        window.addEventListener("pagehide", flushSave);
         return () => {
-            if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+            clearTimeout(timer);
+            window.removeEventListener("pagehide", flushSave);
         };
     }, [
-        eliminatedPolygons,
-        eliminatedMultiPolygons,
+        clues,
         thermometerPairs,
         mapStatus,
-        showEliminatedAreas,
+        overlayVisible,
         zapperMode,
         highlightMyPolygon,
         isDarkMode,
@@ -276,254 +300,117 @@ function App({ toggleDarkMode }: AppProps) {
         }
     }, [mapStatus]);
 
-    const projectPoint = (lng: number, lat: number) => {
-        return mapRef.current?.project([lng, lat]);
-    };
-
-    const unprojectCell = (cell: any): MapCoordinates[] => {
-        return cell
-            .map((pt: any) => {
-                const unprojected = mapRef.current!.unproject(pt);
-                if (unprojected) {
-                    return {
-                        longitude: unprojected.lng,
-                        latitude: unprojected.lat,
-                    };
-                }
-            })
-            .filter((pt: any) => pt !== undefined);
-    };
-
-    function computeVoronoiDiagram(
-        points: MapCoordinates[],
-        onlyVoronoi = false
-    ) {
-        if (!mapRef.current) return;
-
-        const projectedPoints = points
-            .map((point) => projectPoint(point.longitude, point.latitude)!)
-            .map((point) => [point.x, point.y]);
-        const delaunay = d3.Delaunay.from(
-            projectedPoints,
-            (d: number[]) => d[0],
-            (d: number[]) => d[1]
+    function getRegionTarget(point: MapCoordinates): RegionTarget | null {
+        const thermometerIndex = thermometerPairs.findIndex(({ pointA, pointB }) =>
+            point === pointA || point === pointB
         );
-        const tl = projectPoint(TOP_LEFT.longitude, TOP_LEFT.latitude)!;
-        const br = projectPoint(BOTTOM_RIGHT.longitude, BOTTOM_RIGHT.latitude)!;
+        if (thermometerIndex !== -1) {
+            const pair = thermometerPairs[thermometerIndex];
+            const endpoint = point === pair.pointA ? 0 : 1;
+            const cell = thermometerCells[thermometerIndex][endpoint];
+            const area = cell && polygonArea(cell);
+            if (!area) return null;
+            return {
+                kind: "thermometer",
+                label: `T${thermometerIndex + 1} · ${endpoint === 0 ? "Start" : "Finish"}`,
+                sourceKey: `thermometer:${pair.id}:${endpoint}`,
+                legacyKeys: [point.name || "no name", `${point.name}-others`],
+                area,
+                location: { point: pair.pointB, label: "Finish" },
+            };
+        }
 
-        const vor = delaunay.voronoi([tl.x, tl.y, br.x, br.y]);
-        setVoronoi(vor);
-        if (onlyVoronoi) return;
-        const newCoords = vor
-            .cellPolygons()
-            .map(unprojectCell) as MapCoordinates[][];
-        setLineCoords([...newCoords]);
+        const location = currentLocation
+            ? { point: currentLocation, label: "Logged location" }
+            : { point, label: "Map reference" };
+
+        if (mapStatus === MapStatus.SUPERVISOR_DISTRICTS) {
+            const geometry = supDistrictData?.features.find(({ properties }) =>
+                String(properties?.sup_dist_num) === point.name
+            )?.geometry;
+            if (geometry?.type !== "Polygon" && geometry?.type !== "MultiPolygon") return null;
+            const sourceKey = `district-${point.name}`;
+            return {
+                kind: "matching",
+                label: `District ${point.name}`,
+                sourceKey,
+                legacyKeys: [sourceKey, `${sourceKey}-others`],
+                area: geometry,
+                location,
+            };
+        }
+
+        const index = markerCoords.indexOf(point);
+        const cell = matchingCells[index];
+        const area = cell && polygonArea(cell);
+        if (!area) return null;
+        return {
+            kind: "matching",
+            label: point.name || "Landmark",
+            sourceKey: `landmark:${mapStatus}:${point.longitude}:${point.latitude}`,
+            legacyKeys: [point.name || "no name", `${point.name}-others`],
+            area,
+            location,
+        };
     }
 
-    function computeThermometerVoronoi(onlyVoronoi = false) {
-        if (!mapRef.current) {
-            setThermometerCells([]);
-            setThermometerVoronoiList([]);
-            return;
-        }
-        if (thermometerPairs.length === 0) {
-            setThermometerVoronoiList([]);
-            if (!onlyVoronoi) setThermometerCells([]);
-            return;
-        }
+    const focusedTarget = focusedMarker && getRegionTarget(focusedMarker);
 
-        const vors: d3.Voronoi<any>[] = [];
-        const allCells: MapCoordinates[][] = [];
-
-        const tl = projectPoint(TOP_LEFT.longitude, TOP_LEFT.latitude)!;
-        const br = projectPoint(BOTTOM_RIGHT.longitude, BOTTOM_RIGHT.latitude)!;
-
-        for (const pair of thermometerPairs) {
-            const points = [pair.pointA, pair.pointB];
-            const projectedPoints = points
-                .map((pt) => projectPoint(pt.longitude, pt.latitude)!)
-                .map((pt) => [pt.x, pt.y]);
-            const delaunay = d3.Delaunay.from(
-                projectedPoints,
-                (d: number[]) => d[0],
-                (d: number[]) => d[1]
-            );
-            const vor = delaunay.voronoi([tl.x, tl.y, br.x, br.y]);
-            vors.push(vor);
-
-            if (!onlyVoronoi) {
-                const cells = vor
-                    .cellPolygons()
-                    .map(unprojectCell) as MapCoordinates[][];
-                allCells.push(...cells);
+    function toggleRegionClue(answer: Clue["answer"]) {
+        if (!focusedTarget) return;
+        const { kind, label, area, sourceKey, location } = focusedTarget;
+        const newClue: Clue = {
+            id: crypto.randomUUID(), kind, label, area, sourceKey, location, answer, enabled: true,
+        };
+        setClues((current) => {
+            if (current.some((clue) => clue.enabled && matchesRegionAnswer(clue, focusedTarget, answer))) {
+                return current.filter((clue) => !clue.enabled || !matchesRegionAnswer(clue, focusedTarget, answer));
             }
-        }
-
-        setThermometerVoronoiList(vors);
-        if (!onlyVoronoi) {
-            setThermometerCells(allCells);
-        }
-    }
-
-    function handleSupervisorDistrictEliminate(invert = false) {
-        const district = Number(focusedMarker!.name);
-        if (!invert) {
-            const filtered = eliminatedMultiPolygons.filter(
-                (poly) => poly.key !== `district-${district}`
-            );
-
-            if (filtered.length !== eliminatedMultiPolygons.length) {
-                setEliminatedMultiPolygons(filtered);
-                setFocusedMarker(null);
-                setShowPopup(false);
-                return;
-            }
-        } else {
-            const filtered = eliminatedMultiPolygons.filter(
-                (poly) => poly.key !== `district-${district}-others`
-            );
-
-            if (filtered.length !== eliminatedMultiPolygons.length) {
-                setEliminatedMultiPolygons(filtered);
-                setFocusedMarker(null);
-                setShowPopup(false);
-                return;
-            }
-        }
-        if (invert) {
-            supDistrictData!.features.forEach((feature, i) => {
-                if (i + 1 === district) {
-                    return;
-                }
-                const multiPolyCoords = (feature.geometry as MultiPolygon)
-                    .coordinates;
-                setEliminatedMultiPolygons((prev) => {
-                    return [
-                        ...prev,
-                        {
-                            key: `district-${district}-others`,
-                            type: "MultiPolygon",
-                            coordinates: multiPolyCoords,
-                        } as KeyedMultiPolygon,
-                    ];
-                });
-            });
-            setFocusedMarker(null);
-            setShowPopup(false);
-            return;
-        }
-
-        const districtPolygon = supDistrictData!.features[district - 1]
-            .geometry as MultiPolygon;
-        const districtPolygonCoordinates = districtPolygon.coordinates;
-        setEliminatedMultiPolygons((prev) => {
-            return [
-                ...prev,
-                {
-                    key: `district-${district}`,
-                    type: "MultiPolygon",
-                    coordinates: districtPolygonCoordinates,
-                } as KeyedMultiPolygon,
-            ];
+            const existing = current.find((clue) => matchesRegionAnswer(clue, focusedTarget, answer));
+            if (!existing) return [...current, newClue];
+            return current.map((clue) => clue === existing ? { ...clue, enabled: true } : clue);
         });
         setFocusedMarker(null);
         setShowPopup(false);
     }
 
-    function handleStandardEliminiate(invert = false) {
-        if (!invert) {
-            const filtered = eliminatedPolygons.filter(
-                (poly) => poly.name !== focusedMarker!.name
-            );
-            if (filtered.length !== eliminatedPolygons.length) {
-                setEliminatedPolygons(filtered);
-                return;
-            }
+    function saveRadar(answer: Clue["answer"]) {
+        if (!radarCenter || radarRadiusMiles === null) return;
+        const radar = { center: radarCenter, radiusMiles: radarRadiusMiles, answer };
+        if (editingRadarId) {
+            setClues((current) => current.map((clue) =>
+                clue.kind === "radar" && clue.id === editingRadarId ? { ...clue, ...radar } : clue
+            ));
         } else {
-            const filtered = eliminatedPolygons.filter(
-                (poly) => poly.name !== `${focusedMarker!.name}-others`
-            );
-            if (filtered.length !== eliminatedPolygons.length) {
-                setEliminatedPolygons(filtered);
-                return;
-            }
+            const clue: Clue = {
+                id: crypto.randomUUID(), kind: "radar", label: "Radar", enabled: true, ...radar,
+            };
+            setClues((current) => [...current, clue]);
         }
-
-        const projected = projectPoint(
-            focusedMarker!.longitude,
-            focusedMarker!.latitude
-        )!;
-        voronoi.cellPolygons().forEach((_: any, idx: number) => {
-            const contains = voronoi.contains(
-                idx,
-                projected.x,
-                projected.y
-            ) as boolean;
-            if (!contains && !invert) {
-                return;
-            }
-            if (contains && invert) {
-                return;
-            }
-            const cell = voronoi.cellPolygon(idx);
-            setEliminatedPolygons((prev) => [
-                ...prev,
-                {
-                    name: invert
-                        ? `${focusedMarker!.name}-others`
-                        : focusedMarker!.name || "no name",
-                    coords: unprojectCell(cell),
-                },
-            ]);
-        });
+        cancelRadar();
     }
 
-    function handleEliminate() {
-        const map = mapRef.current;
-        const hasAnyVoronoi =
-            voronoi !== null ||
-            mapStatus === MapStatus.SUPERVISOR_DISTRICTS ||
-            thermometerVoronoiList.length > 0;
-        if (!hasAnyVoronoi || !map || !focusedMarker) {
-            return;
-        }
-
-        if (mapStatus === MapStatus.SUPERVISOR_DISTRICTS && supDistrictData) {
-            handleSupervisorDistrictEliminate();
-            return;
-        }
-
-        const thermoIdx = findThermometerPairIdx(focusedMarker);
-        if (thermoIdx !== null) {
-            handleThermometerEliminate(thermoIdx, false);
-            return;
-        }
-
-        handleStandardEliminiate();
+    function cancelRadar() {
+        setRadarCenter(null);
+        setIsPlacingRadar(false);
+        setEditingRadarId(null);
     }
 
-    function handleEliminateOthers() {
-        const map = mapRef.current;
-        const hasAnyVoronoi =
-            voronoi !== null ||
-            mapStatus === MapStatus.SUPERVISOR_DISTRICTS ||
-            thermometerVoronoiList.length > 0;
-        if (!hasAnyVoronoi || !map || !focusedMarker) {
-            return;
+    function setRadarPlacement(placing: boolean) {
+        if (placing) {
+            setIsPlacingThermometer(false);
+            setFocusedMarker(null);
+            setShowPopup(false);
         }
+        setIsPlacingRadar(placing);
+    }
 
-        if (mapStatus === MapStatus.SUPERVISOR_DISTRICTS && supDistrictData) {
-            handleSupervisorDistrictEliminate(true);
-            return;
-        }
-
-        const thermoIdx = findThermometerPairIdx(focusedMarker);
-        if (thermoIdx !== null) {
-            handleThermometerEliminate(thermoIdx, true);
-            return;
-        }
-
-        handleStandardEliminiate(true);
+    const editedRadar = clues.find((clue) => clue.id === editingRadarId);
+    function editRadar(clue: Extract<Clue, { kind: "radar" }>) {
+        setEditingRadarId(clue.id);
+        setRadarCenter(clue.center);
+        setRadarRadius(String(clue.radiusMiles));
+        setRadarPlacement(true);
     }
 
     const thermoPointIdRef = useRef(0);
@@ -532,9 +419,7 @@ function App({ toggleDarkMode }: AppProps) {
         return `tp-${thermoPointIdRef.current++}`;
     }
 
-    // Endpoint names are elimination keys, so saved names must be reserved
-    // before new points are allocated. Otherwise the counter restarts after a
-    // reload and a fresh endpoint aliases an existing elimination record.
+    // Keep new endpoints from claiming the names of legacy exclusions.
     function reserveThermometerPointNames(names: Array<string | undefined>) {
         for (const name of names) {
             const match = THERMO_POINT_NAME_PATTERN.exec(name ?? "");
@@ -608,14 +493,11 @@ function App({ toggleDarkMode }: AppProps) {
 
         const remaining = thermometerPairs.filter((pair) => pair.id !== id);
 
-        // Eliminations are keyed by endpoint name, plus an `-others` variant
-        // for the inverted group (see handleThermometerEliminate). Unnamed
-        // endpoints from legacy saves share the same fallback keys there.
+        // Legacy exclusions can belong to more than one saved endpoint.
         const eliminationKeys = (point: MapCoordinates) => [
             point.name || "no name",
             `${point.name}-others`,
         ];
-        // Older saves can have duplicate endpoint names.
         const keysStillInUse = new Set(
             remaining.flatMap(({ pointA, pointB }) =>
                 [pointA, pointB].flatMap(eliminationKeys)
@@ -632,126 +514,44 @@ function App({ toggleDarkMode }: AppProps) {
             setFocusedMarker(null);
             setShowPopup(false);
         }
-        setEliminatedPolygons((prev) =>
-            prev.filter((poly) => !keysToRemove.has(poly.name))
-        );
-    }
-
-    function findThermometerPairIdx(point: MapCoordinates): number | null {
-        for (let i = 0; i < thermometerPairs.length; i++) {
-            const pair = thermometerPairs[i];
-            if (
-                pair.pointA.longitude === point.longitude &&
-                pair.pointA.latitude === point.latitude
-            ) {
-                return i;
+        setClues((current) => current.filter((clue) => {
+            if (clue.kind === "thermometer") {
+                return !clue.sourceKey?.startsWith(`thermometer:${id}:`);
             }
-            if (
-                pair.pointB.longitude === point.longitude &&
-                pair.pointB.latitude === point.latitude
-            ) {
-                return i;
-            }
-        }
-        return null;
-    }
-
-    function handleThermometerEliminate(pairIdx: number, invert = false) {
-        const vor = thermometerVoronoiList[pairIdx];
-        if (!vor) return;
-
-        const projected = projectPoint(
-            focusedMarker!.longitude,
-            focusedMarker!.latitude
-        )!;
-
-        if (!invert) {
-            const filtered = eliminatedPolygons.filter(
-                (poly) => poly.name !== focusedMarker!.name
-            );
-            if (filtered.length !== eliminatedPolygons.length) {
-                setEliminatedPolygons(filtered);
-                setFocusedMarker(null);
-                setShowPopup(false);
-                return;
-            }
-        } else {
-            const filtered = eliminatedPolygons.filter(
-                (poly) =>
-                    poly.name !== `${focusedMarker!.name}-others`
-            );
-            if (filtered.length !== eliminatedPolygons.length) {
-                setEliminatedPolygons(filtered);
-                setFocusedMarker(null);
-                setShowPopup(false);
-                return;
-            }
-        }
-
-        vor.cellPolygons().forEach((_: any, idx: number) => {
-            const contains = vor.contains(
-                idx,
-                projected.x,
-                projected.y
-            ) as boolean;
-            if ((!contains && !invert) || (contains && invert)) return;
-            const cell = vor.cellPolygon(idx);
-            setEliminatedPolygons((prev) => [
-                ...prev,
-                {
-                    name: invert
-                        ? `${focusedMarker!.name}-others`
-                        : focusedMarker!.name || "no name",
-                    coords: unprojectCell(cell),
-                },
-            ]);
-        });
-
-        setFocusedMarker(null);
-        setShowPopup(false);
+            return clue.kind !== "legacy" || !keysToRemove.has(clue.sourceKey ?? "");
+        }));
     }
 
     function handleSupervisorClick(e: MapMouseEvent) {
         if (showPopup || !supDistrictData) return;
-        const clickedPoint = e.lngLat;
-        const projected = projectPoint(clickedPoint.lng, clickedPoint.lat)!;
-        const turfPt = turf.point([projected.x, projected.y]);
-        supDistrictData.features.forEach((feature) => {
-            const multiPolyCoords = (feature.geometry as MultiPolygon)
-                .coordinates;
-            const turfMultiPoly = turf.multiPolygon(
-                multiPolyCoords.map((polyCoords) => {
-                    return [
-                        polyCoords[0].map((coord) => {
-                            const projectedPt = projectPoint(
-                                coord[0],
-                                coord[1]
-                            )!;
-                            return [projectedPt.x, projectedPt.y];
-                        }),
-                    ];
-                })
-            );
-            if (turf.booleanPointInPolygon(turfPt, turfMultiPoly)) {
-                setFocusedMarker({
-                    longitude: clickedPoint.lng,
-                    latitude: clickedPoint.lat,
-                    name: feature.properties!.sup_dist_num,
-                });
-                setShowPopup(true);
-            }
+        const point = { longitude: e.lngLat.lng, latitude: e.lngLat.lat };
+        const district = supDistrictData.features.find(({ geometry, properties }) => {
+            return properties?.sup_dist_num != null &&
+                (geometry?.type === "Polygon" || geometry?.type === "MultiPolygon") &&
+                areaContains(geometry, point);
         });
+        if (!district) return;
+        setFocusedMarker({ ...point, name: String(district.properties!.sup_dist_num) });
+        setShowPopup(true);
     }
 
     function handleMapClick(e: MapMouseEvent) {
+        const point = { longitude: e.lngLat.lng, latitude: e.lngLat.lat };
+        if (isPlacingRadar) {
+            setRadarCenter(point);
+            setIsPlacingRadar(false);
+            return;
+        }
         if (isPlacingThermometer) {
             handleThermometerPlacement(e);
             return;
         }
-        const map = mapRef.current;
-        if (!map) return;
-        if (zapperMode && showEliminatedAreas) {
-            handleZap(e);
+        if (zapperMode && overlayVisible) {
+            if (point.longitude < TOP_LEFT.longitude || point.longitude > BOTTOM_RIGHT.longitude ||
+                point.latitude < BOTTOM_RIGHT.latitude || point.latitude > TOP_LEFT.latitude) return;
+            setClues((current) => current.filter((clue) =>
+                !clue.enabled || areaContains(clueArea(clue), point) === (clue.answer === "keep")
+            ));
             return;
         }
         if (mapStatus == MapStatus.SUPERVISOR_DISTRICTS) {
@@ -787,59 +587,24 @@ function App({ toggleDarkMode }: AppProps) {
         }
     }
 
-    // if any eliminated polygon contains the clicked point, remove it
-    function handleZap(e: MapMouseEvent) {
-        const clickedPoint = e.lngLat;
-        const projected = projectPoint(clickedPoint.lng, clickedPoint.lat)!;
-        const turfPt = turf.point([projected.x, projected.y]);
-        eliminatedPolygons.forEach((poly) => {
-            const turfPoly = turf.polygon([
-                poly.coords.map((pt) => {
-                    const projectedPt = projectPoint(
-                        pt.longitude,
-                        pt.latitude
-                    )!;
-                    return [projectedPt.x, projectedPt.y];
-                }),
-            ]);
-            if (turf.booleanPointInPolygon(turfPt, turfPoly)) {
-                setEliminatedPolygons((prev) =>
-                    prev.filter((p) => p.name !== poly.name)
-                );
-            }
-        });
-        eliminatedMultiPolygons.forEach((multiPoly) => {
-            const multiPolyCoords = multiPoly.coordinates;
-            const turfMultiPoly = turf.multiPolygon(
-                multiPolyCoords.map((polyCoords) => {
-                    return [
-                        polyCoords[0].map((coord) => {
-                            const projectedPt = projectPoint(
-                                coord[0],
-                                coord[1]
-                            )!;
-                            return [projectedPt.x, projectedPt.y];
-                        }),
-                    ];
-                })
-            );
-            if (turf.booleanPointInPolygon(turfPt, turfMultiPoly)) {
-                setEliminatedMultiPolygons((prev) =>
-                    prev.filter((p) => p.key !== multiPoly.key)
-                );
-            }
-        });
-    }
-
     const [settingsAnchorEl, setSettingsAnchorEl] =
         useState<HTMLElement | null>(null);
     const settingsOpen = Boolean(settingsAnchorEl);
 
+    const matchingLines = matchingCells.filter((cell) => cell !== null);
+    const highlightedArea = highlightMyPolygon && currentLocation
+        ? mapStatus === MapStatus.SUPERVISOR_DISTRICTS
+            ? supDistrictData?.features.find(({ geometry }) =>
+                (geometry?.type === "Polygon" || geometry?.type === "MultiPolygon") &&
+                areaContains(geometry, currentLocation)
+            )?.geometry
+            : matchingLines.map(polygonArea).find((area) => area && areaContains(area, currentLocation))
+        : null;
+
     return (
         <div className={styles.app}>
-            <div className={styles.mapWrapper}>
+            <div className={isPlacingRadar ? `${styles.mapWrapper} ${styles.placingRadar}` : styles.mapWrapper}>
                 <Map
-                    ref={mapRef}
                     {...viewState}
                     onMove={(evt: ViewStateChangeEvent) =>
                         setViewState(evt.viewState)
@@ -847,26 +612,48 @@ function App({ toggleDarkMode }: AppProps) {
                     mapboxAccessToken={MAPBOX_TOKEN}
                     style={{ width: "100%", height: "100%" }}
                     mapStyle={isDarkMode ? mapboxDarkStyle : mapboxLightStyle}
-                    onMoveEnd={() => {
-                        computeVoronoiDiagram(markerCoords, true);
-                        computeThermometerVoronoi(true);
-                    }}
-                    onDragEnd={() => {
-                        computeVoronoiDiagram(markerCoords, true);
-                        computeThermometerVoronoi(true);
-                    }}
-                    onZoomEnd={() => {
-                        computeVoronoiDiagram(markerCoords, true);
-                        computeThermometerVoronoi(true);
-                    }}
-                    onRotateEnd={() => {
-                        computeVoronoiDiagram(markerCoords, true);
-                        computeThermometerVoronoi(true);
-                    }}
                     onClick={handleMapClick}
                     onMouseMove={handleMapMouseMove}
                     maxPitch={0}
                 >
+                    {overlayVisible && hasActiveClues && searchArea && (
+                        <Source
+                            id="remaining-search-area"
+                            type="geojson"
+                            data={{ type: "Feature", geometry: searchArea, properties: {} }}
+                        >
+                            <Layer type="fill" paint={{ "fill-color": REMAINING_AREA_COLOR, "fill-opacity": 0.24 }} />
+                            <Layer type="line" paint={{ "line-color": REMAINING_AREA_COLOR, "line-width": 2 }} />
+                        </Source>
+                    )}
+                    {highlightedArea && (
+                        <Source
+                            id="current-location-area"
+                            type="geojson"
+                            data={{ type: "Feature", geometry: highlightedArea, properties: {} }}
+                        >
+                            <Layer type="fill" paint={{ "fill-color": theme.palette.primary.main, "fill-opacity": 0.2 }} />
+                        </Source>
+                    )}
+                    {radarPreview && (
+                        <Source
+                            id="radar-preview"
+                            type="geojson"
+                            data={{ type: "Feature", geometry: radarPreview, properties: {} }}
+                        >
+                            <Layer type="line" paint={{ "line-color": RADAR_COLOR, "line-width": 2, "line-dasharray": [2, 2] }} />
+                        </Source>
+                    )}
+                    {radarCenter && (
+                        <Marker longitude={radarCenter.longitude} latitude={radarCenter.latitude} anchor="center">
+                            <div className={styles.radarPin} style={{ backgroundColor: RADAR_COLOR }} />
+                        </Marker>
+                    )}
+                    {clues.map((clue) => clue.kind === "radar" && clue.enabled && clue.id !== editingRadarId && (
+                        <Marker key={clue.id} longitude={clue.center.longitude} latitude={clue.center.latitude} anchor="center">
+                            <div className={`${styles.radarPin} ${styles.savedRadarPin}`} style={{ backgroundColor: RADAR_COLOR }} />
+                        </Marker>
+                    ))}
                     <GeolocateControl
                         trackUserLocation={true}
                         positionOptions={{
@@ -887,6 +674,11 @@ function App({ toggleDarkMode }: AppProps) {
                             anchor="center"
                             onClick={(e) => {
                                 e.originalEvent.stopPropagation();
+                                if (isPlacingRadar) {
+                                    setRadarCenter(coord);
+                                    setIsPlacingRadar(false);
+                                    return;
+                                }
                                 setFocusedMarker(coord);
                                 setShowPopup(true);
                             }}
@@ -969,6 +761,11 @@ function App({ toggleDarkMode }: AppProps) {
                                 anchor="center"
                                 onClick={(e) => {
                                     e.originalEvent.stopPropagation();
+                                    if (isPlacingRadar) {
+                                        setRadarCenter(point);
+                                        setIsPlacingRadar(false);
+                                        return;
+                                    }
                                     setFocusedMarker(point);
                                     setShowPopup(true);
                                 }}
@@ -985,7 +782,7 @@ function App({ toggleDarkMode }: AppProps) {
                                 />
                             </Marker>
                         ))}
-                    {lineCoords.map((lineCoord, i) => (
+                    {matchingLines.map((lineCoord, i) => (
                         <Line
                             key={`line-${i}`}
                             coords={lineCoord}
@@ -995,7 +792,7 @@ function App({ toggleDarkMode }: AppProps) {
                             width={2}
                         />
                     ))}
-                    {thermometerCells.map((cell, i) => (
+                    {thermometerCells.flat().filter((cell) => cell !== null).map((cell, i) => (
                         <Line
                             key={`thermo-cell-${i}`}
                             coords={cell}
@@ -1003,113 +800,7 @@ function App({ toggleDarkMode }: AppProps) {
                             width={3}
                         />
                     ))}
-                    {highlightMyPolygon && (
-                        <>
-                            {lineCoords
-                                .filter((lineCoord) => {
-                                    const turfPoly = turf.polygon([
-                                        lineCoord.map((pt) => [
-                                            pt.longitude,
-                                            pt.latitude,
-                                        ]),
-                                    ]);
-                                    return turf.booleanPointInPolygon(
-                                        turf.point([
-                                            currentLocation.longitude,
-                                            currentLocation.latitude,
-                                        ]),
-                                        turfPoly
-                                    );
-                                })
-                                .map((lineCoord) => (
-                                    <Polygon
-                                        coords={lineCoord}
-                                        color={theme.palette.primary.main}
-                                        border={false}
-                                    />
-                                ))}
-                            {supDistrictData &&
-                                mapStatus === MapStatus.SUPERVISOR_DISTRICTS &&
-                                supDistrictData.features
-                                    .map((feature) => {
-                                        const multiPolyCoords = (
-                                            feature.geometry as MultiPolygon
-                                        ).coordinates;
-                                        const turfMultiPoly = turf.multiPolygon(
-                                            multiPolyCoords.map(
-                                                (polyCoords) => {
-                                                    return [
-                                                        polyCoords[0].map(
-                                                            (coord) => {
-                                                                const projectedPt =
-                                                                    projectPoint(
-                                                                        coord[0],
-                                                                        coord[1]
-                                                                    )!;
-                                                                return [
-                                                                    projectedPt.x,
-                                                                    projectedPt.y,
-                                                                ];
-                                                            }
-                                                        ),
-                                                    ];
-                                                }
-                                            )
-                                        );
-                                        return {
-                                            turfMultiPoly,
-                                            multiPolyCoords,
-                                        };
-                                    })
-                                    .filter(({ turfMultiPoly }) => {
-                                        const projectedPt = projectPoint(
-                                            currentLocation.longitude,
-                                            currentLocation.latitude
-                                        )!;
-                                        const containsPoint =
-                                            turf.booleanPointInPolygon(
-                                                turf.point([
-                                                    projectedPt.x,
-                                                    projectedPt.y,
-                                                ]),
-                                                turfMultiPoly
-                                            );
-                                        return containsPoint;
-                                    })
-                                    .map(({ multiPolyCoords }, i) => (
-                                        <MultiPolygonComponent
-                                            geojsonData={
-                                                {
-                                                    key: `my-poly-${i}`,
-                                                    type: "MultiPolygon",
-                                                    coordinates:
-                                                        multiPolyCoords,
-                                                } as KeyedMultiPolygon
-                                            }
-                                            key={`my-poly-${i}`}
-                                            color={theme.palette.primary.main}
-                                        />
-                                    ))}
-                        </>
-                    )}
-                    {showEliminatedAreas && (
-                        <>
-                            {[...eliminatedPolygons].map((poly, i) => (
-                                <Polygon
-                                    key={`eliminated-${i}`}
-                                    coords={poly.coords}
-                                    color="#ff0000"
-                                />
-                            ))}
-                            {eliminatedMultiPolygons.map((poly, i) => (
-                                <MultiPolygonComponent
-                                    geojsonData={poly}
-                                    key={`eliminated-poly-${i}`}
-                                />
-                            ))}
-                        </>
-                    )}
-                    {focusedMarker && showPopup && (
+                    {focusedMarker && focusedTarget && showPopup && (
                         <Popup
                             longitude={focusedMarker.longitude}
                             latitude={focusedMarker.latitude}
@@ -1126,41 +817,20 @@ function App({ toggleDarkMode }: AppProps) {
                                         theme.palette.background.default,
                                 }}
                             >
-                                {focusedMarker.name}
+                                {focusedTarget.label}
                                 <Button
-                                    onClick={handleEliminate}
+                                    onClick={() => toggleRegionClue("exclude")}
                                     variant="outlined"
                                 >
-                                    {eliminatedPolygons.find(
-                                        (poly) =>
-                                            poly.name === focusedMarker.name
-                                    ) ||
-                                    eliminatedMultiPolygons.find(
-                                        (poly) =>
-                                            poly.key ===
-                                            `district-${Number(
-                                                focusedMarker.name
-                                            )}`
-                                    )
+                                    {clues.some((clue) => clue.enabled && matchesRegionAnswer(clue, focusedTarget, "exclude"))
                                         ? "Undo"
                                         : "Eliminate"}
                                 </Button>
                                 <Button
-                                    onClick={handleEliminateOthers}
+                                    onClick={() => toggleRegionClue("keep")}
                                     variant="outlined"
                                 >
-                                    {eliminatedPolygons.find(
-                                        (poly) =>
-                                            poly.name ===
-                                            `${focusedMarker.name}-others`
-                                    ) ||
-                                    eliminatedMultiPolygons.find(
-                                        (poly) =>
-                                            poly.key ===
-                                            `district-${Number(
-                                                focusedMarker.name
-                                            )}-others`
-                                    )
+                                    {clues.some((clue) => clue.enabled && matchesRegionAnswer(clue, focusedTarget, "keep"))
                                         ? "Undo"
                                         : "Eliminate Others"}
                                 </Button>
@@ -1195,6 +865,7 @@ function App({ toggleDarkMode }: AppProps) {
                         }}
                     >
                         <IconButton
+                            aria-label="Map settings"
                             onClick={(e) =>
                                 setSettingsAnchorEl(
                                     settingsOpen ? null : e.currentTarget
@@ -1213,6 +884,30 @@ function App({ toggleDarkMode }: AppProps) {
                         </IconButton>
                     </div>
                 </Map>
+                <CluePanel
+                    clues={clues}
+                    conflictClueId={conflictClueId}
+                    radarCenter={radarCenter}
+                    radarRadius={radarRadius}
+                    onRadarRadiusChange={setRadarRadius}
+                    canUseLocation={currentLocation !== null}
+                    onUseLocation={() => {
+                        if (currentLocation) setRadarCenter({ ...currentLocation });
+                        setRadarPlacement(false);
+                    }}
+                    onRadarPlacementChange={setRadarPlacement}
+                    onCancelRadar={cancelRadar}
+                    onSaveRadar={saveRadar}
+                    editedRadar={editedRadar?.kind === "radar" ? editedRadar : null}
+                    onEditRadar={editRadar}
+                    onUpdateClue={(updated) => setClues((current) =>
+                        current.map((clue) => clue.id === updated.id ? updated : clue)
+                    )}
+                    onRemoveClue={(id) => setClues((current) => current.filter((clue) => clue.id !== id))}
+                    overlayVisible={overlayVisible}
+                    onOverlayVisibleChange={setOverlayVisible}
+                    isPlacingRadar={isPlacingRadar}
+                />
                 <Popover
                     open={settingsOpen}
                     anchorEl={settingsAnchorEl}
@@ -1301,22 +996,6 @@ function App({ toggleDarkMode }: AppProps) {
                             control={
                                 <Switch
                                     size="small"
-                                    checked={showEliminatedAreas}
-                                    onChange={(e) =>
-                                        setShowEliminatedAreas(
-                                            e.target.checked
-                                        )
-                                    }
-                                />
-                            }
-                            label="Eliminated"
-                            labelPlacement="end"
-                            className={styles.switchLabel}
-                        />
-                        <FormControlLabel
-                            control={
-                                <Switch
-                                    size="small"
                                     checked={zapperMode}
                                     onChange={(e) =>
                                         setZapperMode(e.target.checked)
@@ -1363,11 +1042,10 @@ function App({ toggleDarkMode }: AppProps) {
                                             : "secondary"
                                     }
                                     size="small"
-                                    onClick={() =>
-                                        setIsPlacingThermometer(
-                                            !isPlacingThermometer
-                                        )
-                                    }
+                                    onClick={() => {
+                                        setIsPlacingRadar(false);
+                                        setIsPlacingThermometer(!isPlacingThermometer);
+                                    }}
                                 >
                                     {isPlacingThermometer
                                         ? "Adding"
