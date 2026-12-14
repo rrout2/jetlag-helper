@@ -590,6 +590,71 @@
     font-size: 10px;
 }
 
+/* Live category search above the Matching category grid. */
+.categorySearch {
+    margin-bottom: 7px;
+}
+
+.categorySearchLabel {
+    display: block;
+    margin-bottom: 3px;
+    color: var(--seeker-muted);
+    font-size: 8.5px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+}
+
+.categorySearchField {
+    display: flex;
+    align-items: stretch;
+    gap: 5px;
+}
+
+.categorySearchInput {
+    flex: 1;
+    min-width: 0;
+    min-height: 32px;
+    padding: 5px 8px;
+    border: 1px solid var(--seeker-strong);
+    border-radius: 3px;
+    background: rgba(0, 0, 0, 0.24);
+    color: var(--seeker-ink);
+    font: inherit;
+}
+
+.categorySearchInput::placeholder {
+    color: var(--seeker-muted);
+    opacity: 0.8;
+}
+
+.categorySearchInput::-webkit-search-cancel-button {
+    display: none;
+}
+
+.categorySearchClear {
+    flex: none;
+    min-height: 32px;
+    padding: 5px 9px;
+    border: 1px solid var(--seeker-strong);
+    border-radius: 3px;
+    background: rgba(255, 255, 255, 0.04);
+    font-size: 10.5px;
+    cursor: pointer;
+}
+
+.categorySearchClear:hover {
+    border-color: var(--seeker-accent);
+    background: rgba(216, 200, 138, 0.08);
+}
+
+.categorySearchStatus {
+    margin: 0;
+    color: var(--seeker-muted);
+    font-size: 10px;
+    line-height: 1.4;
+}
+
 /* Category grid shared by Matching and Layers */
 .categories {
     display: grid;
@@ -659,12 +724,15 @@
 
 @media (max-width: 480px) {
     .custom input,
-    .radiusInput {
+    .radiusInput,
+    .categorySearchInput {
         font-size: 16px;
     }
 
     .button,
-    .answers button {
+    .answers button,
+    .categorySearchInput,
+    .categorySearchClear {
         min-height: 40px;
     }
 
