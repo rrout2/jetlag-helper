@@ -1,9 +1,13 @@
 .crosshair {
     position: absolute;
-    inset: 0;
-    z-index: 9;
+    top: 50%;
+    left: 50%;
+    z-index: 15;
     display: grid;
     place-items: center;
+    width: 34px;
+    height: 34px;
+    transform: translate(-50%, -50%);
     pointer-events: none;
 }
 
@@ -11,8 +15,11 @@
 .crosshair::after {
     content: "";
     position: absolute;
+    top: 50%;
+    left: 50%;
     background: var(--seeker-accent, #d8c88a);
     box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55);
+    transform: translate(-50%, -50%);
 }
 
 .crosshair::before {

@@ -1,6 +1,15 @@
 import { useRef, useState, type PointerEvent, type ReactNode, type Ref } from "react";
 import styles from "./SeekerPanel.module.css";
 
+export type PanelPlacement = {
+    direction: string;
+    confirmLabel: string;
+    confirmTestId: string;
+    cancelTestId: string;
+    onConfirm: () => void;
+    onCancel: () => void;
+};
+
 export type SeekerPanelProps = {
     panelRef?: Ref<HTMLElement>;
     /** Identifies the open surface. Existing journeys read this as data-panel-view. */
@@ -9,6 +18,8 @@ export type SeekerPanelProps = {
     title: string;
     onBack?: () => void;
     onClose: () => void;
+    /** On phones the sheet collapses to just these placement controls. */
+    placement?: PanelPlacement | null;
     children: ReactNode;
 };
 
@@ -25,12 +36,14 @@ export default function SeekerPanel({
     title,
     onBack,
     onClose,
+    placement = null,
     children,
 }: SeekerPanelProps) {
     const [collapsed, setCollapsed] = useState(false);
     const dragStart = useRef<number | null>(null);
 
     function startDrag(event: PointerEvent<HTMLDivElement>) {
+        if (placement) return;
         dragStart.current = event.clientY;
         event.currentTarget.setPointerCapture(event.pointerId);
     }
@@ -52,10 +65,11 @@ export default function SeekerPanel({
     return (
         <section
             ref={panelRef}
-            className={`${styles.sheet}${collapsed ? ` ${styles.collapsed}` : ""}`}
+            className={`${styles.sheet}${collapsed && !placement ? ` ${styles.collapsed}` : ""}`}
             data-testid="clue-panel-body"
             data-panel-view={view}
-            data-collapsed={collapsed ? "true" : "false"}
+            data-collapsed={collapsed && !placement ? "true" : "false"}
+            data-placing={placement ? "true" : undefined}
         >
             <div
                 className={styles.handle}
@@ -86,16 +100,18 @@ export default function SeekerPanel({
                     </div>
                 </div>
                 <div className={styles.headActions}>
-                    <button
-                        type="button"
-                        className={styles.iconButton}
-                        aria-label={collapsed ? "Reopen panel" : "Collapse panel"}
-                        aria-expanded={!collapsed}
-                        onClick={() => setCollapsed((current) => !current)}
-                        data-testid={collapsed ? "seeker-panel-reopen" : "seeker-panel-collapse"}
-                    >
-                        {collapsed ? "▴" : "▾"}
-                    </button>
+                    {!placement && (
+                        <button
+                            type="button"
+                            className={styles.iconButton}
+                            aria-label={collapsed ? "Reopen panel" : "Collapse panel"}
+                            aria-expanded={!collapsed}
+                            onClick={() => setCollapsed((current) => !current)}
+                            data-testid={collapsed ? "seeker-panel-reopen" : "seeker-panel-collapse"}
+                        >
+                            {collapsed ? "▴" : "▾"}
+                        </button>
+                    )}
                     <button
                         type="button"
                         className={styles.close}
@@ -107,7 +123,31 @@ export default function SeekerPanel({
                     </button>
                 </div>
             </header>
-            {!collapsed && <div className={styles.body}>{children}</div>}
+            {placement ? (
+                <div className={styles.body} data-testid="placement-bar">
+                    <p className={styles.placementDirection}>{placement.direction}</p>
+                    <div className={styles.placementActions}>
+                        <button
+                            type="button"
+                            className={styles.placementConfirm}
+                            onClick={placement.onConfirm}
+                            data-testid={placement.confirmTestId}
+                        >
+                            {placement.confirmLabel}
+                        </button>
+                        <button
+                            type="button"
+                            className={styles.placementCancel}
+                            onClick={placement.onCancel}
+                            data-testid={placement.cancelTestId}
+                        >
+                            Cancel pick
+                        </button>
+                    </div>
+                </div>
+            ) : (
+                !collapsed && <div className={styles.body}>{children}</div>
+            )}
         </section>
     );
 }

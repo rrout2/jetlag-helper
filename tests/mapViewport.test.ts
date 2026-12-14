@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+    placementReticleCenter,
     revealOffset,
     type ScreenRect,
 } from "../src/utils/mapViewport.ts";
@@ -108,4 +109,31 @@ test("a panel that fills the viewport does not move the map for no benefit", () 
         revealOffset({ marker, panel, viewport }),
         { x: 0, y: 0 }
     );
+});
+
+test("the phone reticle sits between the top edge and a compact sheet", () => {
+    const viewport = rect(0, 0, 320, 568);
+    const sheet = rect(8, 400, 304, 150);
+
+    const center = placementReticleCenter({ viewport, panel: sheet });
+
+    assert.equal(center.x, 160);
+    assert.ok(center.y > 0 && center.y < sheet.top);
+    assert.ok(center.y - 17 >= 0);
+    assert.ok(center.y + 17 <= sheet.top);
+});
+
+test("the phone reticle recenters when the sheet and viewport change", () => {
+    const compact = placementReticleCenter({
+        viewport: rect(0, 0, 390, 844),
+        panel: rect(8, 562, 374, 144),
+    });
+    const tallerSheet = placementReticleCenter({
+        viewport: rect(0, 0, 390, 844),
+        panel: rect(8, 420, 374, 286),
+    });
+
+    assert.equal(compact.x, 195);
+    assert.ok(compact.y > tallerSheet.y);
+    assert.ok(tallerSheet.y < 420 - 17);
 });

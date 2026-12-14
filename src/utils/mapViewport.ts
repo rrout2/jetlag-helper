@@ -126,3 +126,33 @@ export function revealOffset({
     // viewport correction instead of moving the map for no benefit.
     return fit;
 }
+
+const RETICLE_TOP_INSET = 28;
+
+export type ReticleViewport = {
+    viewport: ScreenRect;
+    /** The open sheet, or null when no sheet covers the map. */
+    panel?: ScreenRect | null;
+    /** Keep the reticle clear of the top edge and the sheet. */
+    topInset?: number;
+    gap?: number;
+};
+
+/**
+ * Centre of the map visible above the open sheet. The phone reticle sits here
+ * so it stays clear of the sheet while its confirm controls stay on screen.
+ */
+export function placementReticleCenter({
+    viewport,
+    panel = null,
+    topInset = RETICLE_TOP_INSET,
+    gap = DEFAULT_GAP,
+}: ReticleViewport): { x: number; y: number } {
+    const minY = viewport.top + topInset;
+    const panelLimit = panel ? panel.top - gap : viewport.bottom - topInset;
+    const maxY = Math.max(minY, Math.min(panelLimit, viewport.bottom - topInset));
+    return {
+        x: viewport.left + (viewport.right - viewport.left) / 2,
+        y: minY + (maxY - minY) / 2,
+    };
+}
