@@ -188,3 +188,36 @@ test("saved pending questions are validated before use", () => {
     );
     assert.equal(isPendingQuestion({ id: "p1", question: radar("No time") }), false);
 });
+
+test("a saved matching question keeps the metadata needed to reopen it", () => {
+    const question = {
+        kind: "matching" as const,
+        area: rect(0, 0, 1, 1),
+        label: "District 9",
+        sourceKey: "district-9",
+        location: {
+            point: { longitude: 0.5, latitude: 0.5 },
+            label: "Search point",
+        },
+        matching: {
+            category: 5,
+            sourceKey: "district-9",
+            label: "District 9",
+            anchor: { longitude: 0.5, latitude: 0.5 },
+        },
+    };
+    const pending = {
+        id: "p1",
+        question,
+        askedAt: "2026-01-01T10:00:00.000Z",
+    };
+
+    assert.equal(isPendingQuestion(pending), true);
+    assert.equal(
+        isPendingQuestion({
+            ...pending,
+            question: { ...question, matching: { category: "district" } },
+        }),
+        false
+    );
+});

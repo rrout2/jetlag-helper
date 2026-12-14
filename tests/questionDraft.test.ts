@@ -119,6 +119,24 @@ test("a matching draft keeps the category, search point and chosen landmark", (t
     assert.deepEqual(loadQuestionDraft(), MATCHING_DRAFT);
 });
 
+test("a district draft keeps its occurrence selection without a landmark point", (t) => {
+    useStorage(t);
+    const district = {
+        kind: "matching" as const,
+        category: MapStatus.SUPERVISOR_DISTRICTS,
+        anchor: { longitude: -122.4194, latitude: 37.7749 },
+        selection: {
+            sourceKey: "district-9",
+            label: "District 9",
+            point: null,
+        },
+    };
+
+    saveQuestionDraft(district);
+
+    assert.deepEqual(loadQuestionDraft(), district);
+});
+
 test("a matching draft can wait for a category or a search point", (t) => {
     useStorage(t);
     const planning = {

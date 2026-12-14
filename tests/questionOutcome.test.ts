@@ -221,6 +221,38 @@ test("preview leaves the existing clues untouched", () => {
     assert.equal(JSON.stringify(clues), before);
 });
 
+test("a recorded matching clue keeps the metadata for later editing and pending flows", () => {
+    const question: ConfiguredQuestion = {
+        kind: "matching",
+        area: rect(0, 0, 1, 10),
+        label: "District 9",
+        sourceKey: "district-9",
+        location: {
+            point: { longitude: 0.5, latitude: 5 },
+            label: "Search point",
+        },
+        matching: {
+            category: 5,
+            sourceKey: "district-9",
+            label: "District 9",
+            anchor: { longitude: 0.5, latitude: 5 },
+        },
+    };
+    const { clues, record } = recordQuestionAnswer(
+        question,
+        [],
+        PLAYABLE,
+        "exclude",
+        { id: "district-clue", answeredAt: "2026-01-01T00:00:00.000Z" }
+    );
+    const clue = clues[0];
+
+    assert.equal(clue.kind, "matching");
+    if (clue.kind !== "matching") return;
+    assert.deepEqual(clue.matching, question.kind === "matching" ? question.matching : null);
+    assert.deepEqual(record.question, question);
+});
+
 test("the area question keeps the city square-miles scale", () => {
     // Guards the fixture contract: ratios above only work while both the
     // playable area and the region share the same coordinate space.

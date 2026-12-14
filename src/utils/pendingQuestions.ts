@@ -1,4 +1,5 @@
 import type { Area, Clue, CluePoint } from "./clues.ts";
+import { isMatchingMetadata } from "./matchingMetadata.ts";
 import {
     recordQuestionAnswer,
     type AnswerRecord,
@@ -64,6 +65,13 @@ function isConfiguredQuestion(value: unknown): value is ConfiguredQuestion {
     if (question.kind !== "matching" && question.kind !== "thermometer") return false;
     if (!isArea(question.area)) return false;
     if (question.sourceKey !== undefined && typeof question.sourceKey !== "string") return false;
+    if (
+        question.kind === "matching" &&
+        question.matching !== undefined &&
+        !isMatchingMetadata(question.matching)
+    ) {
+        return false;
+    }
     if (question.location !== undefined) {
         return typeof question.location?.label === "string" &&
             isPoint(question.location.point);

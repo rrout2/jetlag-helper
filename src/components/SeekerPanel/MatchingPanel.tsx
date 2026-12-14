@@ -32,21 +32,37 @@ export type MatchingPanelProps = {
 function locationText(
     status: LocationStatus,
     hasAnchor: boolean,
-    hasSelection: boolean
+    hasSelection: boolean,
+    hasCategory: boolean,
+    isDistrict: boolean
 ): string {
     if (hasSelection) {
-        return "Region highlighted. Tap the answer the hider gave.";
+        return isDistrict
+            ? "District highlighted. Tap the answer the hider gave."
+            : "Region highlighted. Tap the answer the hider gave.";
     }
     switch (status) {
         case "locating":
             return "Finding your location…";
         case "denied":
-            return "Location access is off. Pick a point on the map or a landmark.";
+            return isDistrict
+                ? "Location access is off. Pick a point on the map to find its district."
+                : "Location access is off. Pick a point on the map or a landmark.";
         case "unavailable":
-            return "Location is unavailable. Pick a point on the map or a landmark.";
+            return isDistrict
+                ? "Location is unavailable. Pick a point on the map to find its district."
+                : "Location is unavailable. Pick a point on the map or a landmark.";
         default:
-            return hasAnchor
-                ? "Choose a category to find the nearest landmark."
+            if (!hasAnchor) {
+                return isDistrict
+                    ? "Pick a point on the map to find its district."
+                    : "Pick a point on the map, or tap a landmark.";
+            }
+            if (!hasCategory) {
+                return "Choose a category to propose a region.";
+            }
+            return isDistrict
+                ? "No district contains this point. Move the point to correct it."
                 : "Pick a point on the map, or tap a landmark.";
     }
 }
@@ -74,23 +90,26 @@ export default function MatchingPanel({
     onDiscardDraft,
 }: MatchingPanelProps) {
     const distance = formatMiles(selection?.distanceMiles ?? null);
+    const isDistrict = category === MapStatus.SUPERVISOR_DISTRICTS;
     const canSave = selection !== null && !isPlacing && preview !== null;
 
     return (
         <div
             data-testid="matching-panel"
             data-category={category ?? ""}
+            data-district={isDistrict ? "true" : "false"}
             data-selection={selection?.sourceKey ?? ""}
             data-anchor={anchor ? `${anchor.longitude},${anchor.latitude}` : ""}
             data-overridden={isOverridden ? "true" : "false"}
         >
             <p className={styles.direction} data-testid="matching-directions">
-                Search a category. The nearest landmark&rsquo;s region is the question.
+                {isDistrict
+                    ? "Search a category. The district containing your point is the question."
+                    : "Search a category. The nearest landmark’s region is the question."}
             </p>
             <LandmarkCategoryPicker
                 values={category === null ? [] : [category]}
                 onToggle={onCategoryChange}
-                exclude={[MapStatus.SUPERVISOR_DISTRICTS]}
                 testId="matching-category"
             />
             <p
@@ -99,28 +118,47 @@ export default function MatchingPanel({
                 data-testid="matching-location-status"
                 data-status={locationStatus}
             >
-                {locationText(locationStatus, anchor !== null, selection !== null)}
+                {locationText(
+                    locationStatus,
+                    anchor !== null,
+                    selection !== null,
+                    category !== null,
+                    isDistrict
+                )}
             </p>
             {category === null ? (
                 <p className={styles.hint}>Search for the category on your card.</p>
             ) : (
                 <>
                     <div className={styles.center} data-testid="matching-selection">
-                        <span>Nearest landmark</span>
+                        <span>{isDistrict ? "Containing district" : "Nearest landmark"}</span>
                         {selection ? (
                             <>
                                 <strong data-testid="matching-selection-name">
                                     {selection.label}
                                 </strong>
-                                <span
-                                    className={styles.coords}
-                                    data-testid="matching-selection-distance"
-                                >
-                                    {distance ?? "Distance unknown"}
-                                </span>
+                                {isDistrict ? (
+                                    <span
+                                        className={styles.coords}
+                                        data-testid="matching-selection-basis"
+                                    >
+                                        Uses the containing district boundary
+                                    </span>
+                                ) : (
+                                    <span
+                                        className={styles.coords}
+                                        data-testid="matching-selection-distance"
+                                    >
+                                        {distance ?? "Distance unknown"}
+                                    </span>
+                                )}
                             </>
                         ) : (
-                            <em>No landmark to propose yet.</em>
+                            <em data-testid="matching-no-selection">
+                                {isDistrict
+                                    ? "No district contains this point."
+                                    : "No landmark to propose yet."}
+                            </em>
                         )}
                     </div>
                     <div className={styles.actions}>
@@ -176,7 +214,9 @@ export default function MatchingPanel({
                             ? crosshairMode
                                 ? "Move the map under the crosshair, then confirm."
                                 : "Click the map to place the search point."
-                            : "Tap another landmark on the map to override the proposal."}
+                            : isDistrict
+                                ? "Tap another district on the map to choose it directly."
+                                : "Tap another landmark on the map to override the proposal."}
                     </p>
                     {preview && selection && (
                         <div

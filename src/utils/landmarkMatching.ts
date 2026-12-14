@@ -14,7 +14,8 @@ const RADIANS_PER_DEGREE = Math.PI / 180;
 export type LandmarkSelection = {
     sourceKey: string;
     label: string;
-    point: CluePoint;
+    /** The proposed point, or null for a region such as a district. */
+    point: CluePoint | null;
 };
 
 export type MatchingCandidate = LandmarkSelection & {
