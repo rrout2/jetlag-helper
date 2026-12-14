@@ -30,6 +30,10 @@ export type SeekerAction =
           pan?: boolean;
       }
     | { op: "reload" }
+    | { op: "toggleRemainingOverlay" }
+    | { op: "fitRemaining" }
+    | { op: "setOverlayVisible"; visible: boolean }
+    | { op: "rapidChangesThenReload"; index: number }
     | { op: "matchingClue" }
     | { op: "districtClue" }
     | { op: "thermometerClue" }
@@ -67,12 +71,18 @@ export type SeekerSnapshot = {
     kinds: string[];
     answers: string[];
     enabled: boolean[];
+    answeredAt: (string | undefined)[];
     centers: { longitude: number; latitude: number }[];
     radii: number[];
     conflict: boolean;
     panel: string | null;
     rows: ClueRow[];
     remainingOverlay: boolean;
+    remainingText: string | null;
+    remainingFitEnabled: boolean;
+    view: { longitude: number; latitude: number; zoom?: number } | null;
+    overlayVisible: boolean;
+    isDarkMode: boolean;
     savedVersion: number | null;
     /** Map-first navigation state. */
     askHint: boolean;
@@ -85,7 +95,6 @@ export type SeekerSnapshot = {
     /** The pending radar center pin is on screen and clear of the open panel. */
     pinVisible: boolean;
     controls: { ask: boolean; radar: boolean; matching: boolean; thermometer: boolean; layers: boolean };
-    overlayVisible: boolean;
     mapStatus: number | null;
 };
 
@@ -172,6 +181,26 @@ async function addRadar(
 async function toggleClue(page: Page, index: number) {
     await openClues(page);
     await page.getByTestId("clue-row").nth(index).getByTestId("clue-enabled").click();
+}
+
+async function setOverlayVisible(page: Page, visible: boolean) {
+    await openLayers(page);
+    const toggle = page.getByTestId("layers-overlay");
+    if ((await toggle.getAttribute("aria-checked")) !== String(visible)) {
+        await toggle.click();
+    }
+    await closeCluePanel(page);
+}
+
+async function rapidChangesThenReload(page: Page, index: number) {
+    await openClues(page);
+    const row = page.getByTestId("clue-row").nth(index);
+    // Two changes in quick succession, then leave before the delayed save runs.
+    await row.getByTestId("clue-enabled").click();
+    await row.getByTestId("clue-answer-toggle").click();
+    await page.reload();
+    await page.locator(".mapboxgl-canvas").waitFor();
+    await openClues(page);
 }
 
 async function pinOnPhone(page: Page) {
@@ -269,6 +298,16 @@ async function thermometerClue(page: Page) {
     await popup.waitFor();
     await popup.getByRole("button", { name: "Eliminate", exact: true }).click();
     await popup.waitFor({ state: "hidden" });
+}
+
+async function toggleRemainingOverlay(page: Page) {
+    await openLayers(page);
+    await page.getByTestId("layers-overlay").click();
+    await closeCluePanel(page);
+}
+
+async function fitRemaining(page: Page) {
+    await page.getByTestId("remaining-percent").click();
 }
 
 async function dismissAskHint(page: Page) {
@@ -449,6 +488,12 @@ export const seeker = host<
                     .waitFor();
                 break;
             }
+            case "setOverlayVisible":
+                await setOverlayVisible(page, action.visible);
+                break;
+            case "rapidChangesThenReload":
+                await rapidChangesThenReload(page, action.index);
+                break;
             case "matchingClue":
                 await matchingClue(page, "Theaters");
                 break;
@@ -510,13 +555,22 @@ export const seeker = host<
             case "dragPanel":
                 await dragPanel(page, action.dy);
                 break;
+            case "toggleRemainingOverlay":
+                await toggleRemainingOverlay(page);
+                break;
+            case "fitRemaining":
+                await fitRemaining(page);
+                break;
         }
         await page.clock.fastForward(SAVE_DELAY_MS);
     },
     async observe({ page }) {
+        await page.locator('[data-testid="remaining-percent"]').waitFor();
         const state = await page.evaluate(() => {
             const raw = localStorage.getItem("jetlag-helper-state");
             const saved = raw ? (JSON.parse(raw) as SavedState & { version: number }) : null;
+            const preferencesRaw = localStorage.getItem("jetlag-helper-preferences");
+            const preferences = preferencesRaw ? JSON.parse(preferencesRaw) : null;
             const rows = Array.from(document.querySelectorAll('[data-testid="clue-row"]')).map(
                 (row) => ({
                     kind: row.getAttribute("data-clue-kind"),
@@ -533,18 +587,30 @@ export const seeker = host<
             );
             return {
                 saved,
+                preferences,
                 rows,
                 panel:
                     document
                         .querySelector('[data-testid="clue-panel-body"]')
                         ?.getAttribute("data-panel-view") ?? null,
                 conflict: Boolean(document.querySelector('[data-testid="clue-conflict"]')),
+                remainingText:
+                    document
+                        .querySelector('[data-testid="remaining-percent"]')
+                        ?.textContent?.replace(/\s+/g, " ")
+                        .trim() ?? null,
+                remainingFitEnabled: (() => {
+                    const badge = document.querySelector<HTMLButtonElement>(
+                        '[data-testid="remaining-percent"]'
+                    );
+                    return badge ? !badge.disabled : false;
+                })(),
             };
         });
 
         const clues = state.saved?.clues ?? [];
         const activeClues = clues.filter((clue) => clue.enabled).length;
-        const overlayVisible = state.saved?.overlayVisible ?? true;
+        const overlayVisible = state.preferences?.overlayVisible ?? true;
         const expectedOverlay = overlayVisible && activeClues > 0 && !state.conflict;
         const mapUi = await page.evaluate((panelSelector) => {
             const hint = document.querySelector('[data-testid="ask-hint"]');
@@ -616,6 +682,7 @@ export const seeker = host<
             kinds: clues.map((clue) => clue.kind),
             answers: clues.map((clue) => clue.answer),
             enabled: clues.map((clue) => clue.enabled),
+            answeredAt: clues.map((clue) => clue.answeredAt),
             centers: clues.flatMap((clue) =>
                 clue.kind === "radar" ? [clue.center] : []
             ),
@@ -626,10 +693,14 @@ export const seeker = host<
             panel: state.panel,
             rows: state.rows,
             remainingOverlay: await waitForRemainingOverlay(page, expectedOverlay),
+            remainingText: state.remainingText,
+            remainingFitEnabled: state.remainingFitEnabled,
+            view: state.preferences?.viewState ?? state.saved?.viewState ?? null,
+            overlayVisible,
+            isDarkMode: state.preferences?.isDarkMode ?? false,
             savedVersion: state.saved?.version ?? null,
             ...mapUi,
-            overlayVisible,
-            mapStatus: state.saved?.mapStatus ?? null,
+            mapStatus: state.preferences?.mapStatus ?? state.saved?.mapStatus ?? null,
         };
     },
     close: ({ browser }) => browser.close(),

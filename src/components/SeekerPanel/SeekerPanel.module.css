@@ -144,13 +144,19 @@
 @media (max-width: 719px) {
     .sheet {
         right: 8px;
-        bottom: calc(66px + env(safe-area-inset-bottom));
+        bottom: calc(138px + env(safe-area-inset-bottom));
         left: 8px;
-        max-height: 58dvh;
+        max-height: 56dvh;
     }
 
     .collapsed {
         right: 8px;
+    }
+}
+
+@media (max-width: 719px) and (max-height: 640px) {
+    .sheet {
+        max-height: 48dvh;
     }
 }
 

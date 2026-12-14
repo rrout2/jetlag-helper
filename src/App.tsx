@@ -50,8 +50,14 @@ import {
     FOREIGN_CONSULATES,
 } from "./consts/coordinates";
 import { MapStatus, type MapStatusType } from "./consts/mapLayers";
-import { loadSavedState, saveState } from "./utils/saveState";
+import {
+    loadDisplayPreferences,
+    loadSavedState,
+    saveDisplayPreferences,
+    saveState,
+} from "./utils/saveState";
 import { loadAskHintDismissed, saveAskHintDismissed } from "./utils/uiPreferences";
+import { useDelayedSave } from "./utils/localPersistence";
 import {
     loadSupervisorDistricts,
     supervisorDistrictsUrl,
@@ -65,10 +71,16 @@ import AskPanel, { type QuestionKind } from "./components/SeekerPanel/AskPanel";
 import LayersPanel from "./components/SeekerPanel/LayersPanel";
 import MatchingPanel from "./components/SeekerPanel/MatchingPanel";
 import ThermometerPanel from "./components/SeekerPanel/ThermometerPanel";
+import RemainingAreaBadge from "./components/RemainingAreaBadge/RemainingAreaBadge";
 import {
-    areaContains, clueArea, parseRadarRadius, polygonArea, radarArea, searchAreaForClues,
+    areaBounds, areaContains, clueArea, parseRadarRadius, polygonArea, radarArea,
+    remainingFraction, searchAreaForClues,
     type Area, type Clue, type CluePoint,
 } from "./utils/clues";
+import {
+    loadPlayableArea,
+    playableAreaUrl,
+} from "./utils/playableArea";
 import { revealOffset } from "./utils/mapViewport";
 
 export { MapStatus };
@@ -80,6 +92,8 @@ const mapboxLightStyle = "mapbox://styles/mapbox/streets-v12";
 const mapboxDarkStyle = "mapbox://styles/mapbox/dark-v10";
 const DEFAULT_RADAR_RADIUS = "1";
 const REMAINING_AREA_COLOR = "#168579";
+const ELIMINATED_AREA_COLOR = "#0b0f12";
+const REMOVED_AREA_OPACITY = 0.5;
 const RADAR_COLOR = "#d88a27";
 
 const radiansPerDegree = Math.PI / 180;
@@ -171,6 +185,7 @@ function App({ toggleDarkMode }: AppProps) {
     const [showPopup, setShowPopup] = useState(false);
     const [supDistrictData, setSupDistrictData] =
         useState<FeatureCollection | null>(null);
+    const [playableArea, setPlayableArea] = useState<Area | null>(null);
 
     const [thermometerPairs, setThermometerPairs] = useState<
         Array<{
@@ -191,14 +206,33 @@ function App({ toggleDarkMode }: AppProps) {
         () => thermometerPairs.map(({ pointA, pointB }) => voronoiCells([pointA, pointB])),
         [thermometerPairs]
     );
-    const { area: searchArea, conflictClueId } = useMemo(() => searchAreaForClues(clues), [clues]);
+    const { area: searchArea, conflictClueId } = useMemo(
+        () => playableArea
+            ? searchAreaForClues(clues, playableArea)
+            : { area: null, conflictClueId: null },
+        [clues, playableArea]
+    );
     const hasActiveClues = clues.some(({ enabled }) => enabled);
+    const remaining = useMemo(
+        () => playableArea ? remainingFraction(playableArea, searchArea) : null,
+        [playableArea, searchArea]
+    );
+    const eliminatedArea = useMemo(() => {
+        // The boundary itself measures the whole city, so it is not clipped.
+        if (!playableArea || !searchArea) return null;
+        return turf.difference(
+            turf.featureCollection([
+                turf.feature(playableArea),
+                turf.feature(searchArea),
+            ])
+        )?.geometry ?? null;
+    }, [playableArea, searchArea]);
     const radarRadiusMiles = parseRadarRadius(radarRadius);
     const radarPreview = useMemo(
-        () => radarCenter && radarRadiusMiles !== null
-            ? radarArea(radarCenter, radarRadiusMiles)
+        () => radarCenter && radarRadiusMiles !== null && playableArea
+            ? radarArea(radarCenter, radarRadiusMiles, playableArea)
             : null,
-        [radarCenter, radarRadiusMiles]
+        [radarCenter, radarRadiusMiles, playableArea]
     );
 
     useEffect(() => {
@@ -251,7 +285,27 @@ function App({ toggleDarkMode }: AppProps) {
     }, []);
 
     useEffect(() => {
+        let cancelled = false;
+        loadPlayableArea(playableAreaUrl(import.meta.env.BASE_URL))
+            .then((area) => {
+                if (!cancelled) setPlayableArea(area);
+            })
+            .catch((error) => console.error("Error loading the playable area:", error));
+        return () => {
+            cancelled = true;
+        };
+    }, []);
+
+    useEffect(() => {
         const saved = loadSavedState();
+        const preferences = loadDisplayPreferences();
+        if (preferences) {
+            setMapStatus(preferences.mapStatus as MapStatusType);
+            setOverlayVisible(preferences.overlayVisible);
+            setZapperMode(preferences.zapperMode);
+            setHighlightMyPolygon(preferences.highlightMyPolygon);
+            setViewState(preferences.viewState);
+        }
         if (!saved) return;
         // Reserve saved endpoint names, including names kept alive only by
         // retained elimination records (plain and `-others`), so a new point
@@ -266,14 +320,6 @@ function App({ toggleDarkMode }: AppProps) {
         setClues(saved.clues);
         if (saved.thermometerPairs)
             setThermometerPairs(saved.thermometerPairs);
-        if (saved.mapStatus !== undefined)
-            setMapStatus(saved.mapStatus as MapStatusType);
-        if (saved.overlayVisible !== undefined) setOverlayVisible(saved.overlayVisible);
-        if (saved.zapperMode !== undefined)
-            setZapperMode(saved.zapperMode);
-        if (saved.highlightMyPolygon !== undefined)
-            setHighlightMyPolygon(saved.highlightMyPolygon);
-        if (saved.viewState) setViewState(saved.viewState);
     }, []);
 
     useEffect(() => {
@@ -288,35 +334,19 @@ function App({ toggleDarkMode }: AppProps) {
         geoControlRef.current?.trigger();
     }, [geoControlRef.current]);
 
-    useEffect(() => {
-        function flushSave() {
-            saveState({
-                clues,
-                thermometerPairs,
-                mapStatus,
-                overlayVisible,
-                zapperMode,
-                highlightMyPolygon,
-                isDarkMode,
-                viewState,
-            });
-        }
-        const timer = setTimeout(flushSave, 1000);
-        window.addEventListener("pagehide", flushSave);
-        return () => {
-            clearTimeout(timer);
-            window.removeEventListener("pagehide", flushSave);
-        };
-    }, [
-        clues,
-        thermometerPairs,
+    const gameState = useMemo(() => ({ clues, thermometerPairs }), [clues, thermometerPairs]);
+    const preferences = useMemo(() => ({
+        isDarkMode,
         mapStatus,
         overlayVisible,
         zapperMode,
         highlightMyPolygon,
-        isDarkMode,
         viewState,
-    ]);
+    }), [isDarkMode, mapStatus, overlayVisible, zapperMode, highlightMyPolygon, viewState]);
+    // Display preferences are saved separately from the game, and both flush
+    // their latest value when the page is hidden or closed.
+    useDelayedSave(gameState, saveState);
+    useDelayedSave(preferences, saveDisplayPreferences);
 
     useEffect(() => {
         setShowPopup(false);
@@ -419,6 +449,7 @@ function App({ toggleDarkMode }: AppProps) {
         const { kind, label, area, sourceKey, location } = focusedTarget;
         const newClue: Clue = {
             id: crypto.randomUUID(), kind, label, area, sourceKey, location, answer, enabled: true,
+            answeredAt: new Date().toISOString(),
         };
         setClues((current) => {
             if (current.some((clue) => clue.enabled && matchesRegionAnswer(clue, focusedTarget, answer))) {
@@ -442,6 +473,7 @@ function App({ toggleDarkMode }: AppProps) {
         } else {
             const clue: Clue = {
                 id: crypto.randomUUID(), kind: "radar", label: "Radar", enabled: true, ...radar,
+                answeredAt: new Date().toISOString(),
             };
             setClues((current) => [...current, clue]);
         }
@@ -606,11 +638,11 @@ function App({ toggleDarkMode }: AppProps) {
             handleThermometerPlacement(e);
             return;
         }
-        if (zapperMode && overlayVisible) {
+        if (zapperMode && overlayVisible && playableArea) {
             if (point.longitude < TOP_LEFT.longitude || point.longitude > BOTTOM_RIGHT.longitude ||
                 point.latitude < BOTTOM_RIGHT.latitude || point.latitude > TOP_LEFT.latitude) return;
             setClues((current) => current.filter((clue) =>
-                !clue.enabled || areaContains(clueArea(clue), point) === (clue.answer === "keep")
+                !clue.enabled || areaContains(clueArea(clue, playableArea), point) === (clue.answer === "keep")
             ));
             return;
         }
@@ -698,6 +730,14 @@ function App({ toggleDarkMode }: AppProps) {
             : matchingLines.map(polygonArea).find((area) => area && areaContains(area, currentLocation))
         : null;
 
+    function fitRemainingArea() {
+        const bounds = searchArea && areaBounds(searchArea);
+        if (!bounds) return;
+        // A fixed padding keeps disconnected regions fully visible; an empty
+        // result has no bounds and is never fitted.
+        mapRef.current?.fitBounds(bounds, { padding: 48, maxZoom: 16, duration: 0 });
+    }
+
     return (
         <div className={styles.app}>
             <div className={isPlacingRadar ? `${styles.mapWrapper} ${styles.placingRadar}` : styles.mapWrapper}>
@@ -714,14 +754,28 @@ function App({ toggleDarkMode }: AppProps) {
                     onMouseMove={handleMapMouseMove}
                     maxPitch={0}
                 >
+                    {overlayVisible && hasActiveClues && eliminatedArea && (
+                        <Source
+                            id="eliminated-area"
+                            type="geojson"
+                            data={{ type: "Feature", geometry: eliminatedArea, properties: {} }}
+                        >
+                            <Layer
+                                type="fill"
+                                paint={{
+                                    "fill-color": ELIMINATED_AREA_COLOR,
+                                    "fill-opacity": REMOVED_AREA_OPACITY,
+                                }}
+                            />
+                        </Source>
+                    )}
                     {overlayVisible && hasActiveClues && searchArea && (
                         <Source
                             id="remaining-search-area"
                             type="geojson"
                             data={{ type: "Feature", geometry: searchArea, properties: {} }}
                         >
-                            <Layer type="fill" paint={{ "fill-color": REMAINING_AREA_COLOR, "fill-opacity": 0.24 }} />
-                            <Layer type="line" paint={{ "line-color": REMAINING_AREA_COLOR, "line-width": 2 }} />
+                            <Layer type="line" paint={{ "line-color": REMAINING_AREA_COLOR, "line-width": 3 }} />
                         </Source>
                     )}
                     {highlightedArea && (
@@ -990,6 +1044,12 @@ function App({ toggleDarkMode }: AppProps) {
                     hintVisible={!askHintDismissed && panelView === null}
                     onDismissHint={dismissAskHint}
                     onOpen={openNav}
+                />
+                <RemainingAreaBadge
+                    fraction={remaining}
+                    conflict={conflictClueId !== null}
+                    canFit={searchArea !== null && remaining !== null}
+                    onFit={fitRemainingArea}
                 />
                 {panelView && panelMeta && (
                     <SeekerPanel

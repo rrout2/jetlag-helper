@@ -1,7 +1,7 @@
 .nav {
     position: absolute;
     z-index: 30;
-    bottom: max(10px, env(safe-area-inset-bottom));
+    bottom: calc(74px + env(safe-area-inset-bottom));
     left: 50%;
     display: flex;
     flex-direction: column;
@@ -133,12 +133,13 @@
 
 @media (min-width: 720px) {
     .nav {
-        left: 12px;
-        align-items: flex-start;
-        transform: none;
+        bottom: 12px;
+        left: 50%;
+        align-items: center;
+        transform: translateX(-50%);
     }
 
     .hint::after {
-        left: 24px;
+        left: 50%;
     }
 }

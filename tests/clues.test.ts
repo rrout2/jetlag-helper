@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-    area,
     bboxPolygon,
     destination,
 } from "@turf/turf";
@@ -13,24 +12,24 @@ import {
     BOTTOM_RIGHT,
 } from "../src/consts/coordinates.ts";
 import {
+    areaBounds,
     areaContains,
     clueArea,
     polygonArea,
     radarArea,
+    remainingFraction,
     searchAreaForClues,
     type Area,
     type Clue,
     type CluePoint,
 } from "../src/utils/clues.ts";
+import { TEST_PLAYABLE_AREA, squareMiles } from "./playableFixture.ts";
 
-const SQUARE_METERS_PER_SQUARE_MILE = 2_589_988.110336;
 const SF_CENTER: CluePoint = { longitude: -122.43, latitude: 37.76 };
+const PLAYABLE = TEST_PLAYABLE_AREA;
 
-const remainingArea = (clues: readonly Clue[]) => searchAreaForClues(clues).area;
-
-function squareMiles(geometry: Area): number {
-    return area(geometry) / SQUARE_METERS_PER_SQUARE_MILE;
-}
+const remainingArea = (clues: readonly Clue[]) =>
+    searchAreaForClues(clues, PLAYABLE).area;
 
 function sfBoundsPolygon(): Polygon {
     return bboxPolygon([
@@ -125,7 +124,7 @@ function assertClose(
 }
 
 test("radarArea returns a closed polygon around the center", () => {
-    const radar = radarArea(SF_CENTER, 1);
+    const radar = radarArea(SF_CENTER, 1, PLAYABLE);
     const ring = radar.coordinates[0];
 
     assert.equal(radar.type, "Polygon");
@@ -141,8 +140,8 @@ test("radarArea returns a closed polygon around the center", () => {
 });
 
 test("radarArea is deterministic and does not share output state", () => {
-    const first = radarArea(SF_CENTER, 0.5);
-    const second = radarArea(SF_CENTER, 0.5);
+    const first = radarArea(SF_CENTER, 0.5, PLAYABLE);
+    const second = radarArea(SF_CENTER, 0.5, PLAYABLE);
 
     assert.deepEqual(first, second);
     assert.notEqual(first, second);
@@ -152,12 +151,12 @@ test("radarArea is deterministic and does not share output state", () => {
 test("clueArea dispatches radar clues and passes area clues through", () => {
     const center = { longitude: -122.44, latitude: 37.77 };
     const radar = radarClue("radar", "keep", 0.75, center);
-    assert.deepEqual(clueArea(radar), radarArea(center, 0.75));
+    assert.deepEqual(clueArea(radar, PLAYABLE), radarArea(center, 0.75, PLAYABLE));
 
     const polygon = rect(-122.48, 37.74, -122.4, 37.8);
     for (const kind of ["matching", "thermometer", "legacy"] as const) {
         const clue = areaClue("area", "keep", polygon, kind);
-        assert.equal(clueArea(clue), polygon);
+        assert.equal(clueArea(clue, PLAYABLE), polygon);
     }
 });
 
@@ -364,7 +363,7 @@ test("remainingArea returns null for conflicting clues and exact cancellation", 
     assert.equal(searchAreaForClues([
         areaClue("keep", "keep", square),
         areaClue("exclude", "exclude", square),
-    ]).conflictClueId, "exclude");
+    ], PLAYABLE).conflictClueId, "exclude");
 
     const bounds = sfBoundsPolygon();
     assert.equal(
@@ -552,4 +551,88 @@ test("remainingArea does not mutate clue geometry", () => {
 
     remainingArea([clue]);
     assert.equal(JSON.stringify(clue), before);
+});
+
+test("remainingArea clips every result to the playable polygon", () => {
+    // A keep area that reaches past the west edge of the playable rectangle.
+    const beyond = rect(-122.60, 37.72, -122.45, 37.80);
+    const result = remainingArea([areaClue("west", "keep", beyond)]);
+    assert.ok(result);
+    assertClose(
+        squareMiles(result),
+        squareMiles(rect(TOP_LEFT.longitude, 37.72, -122.45, 37.8)),
+        1e-6
+    );
+    assert.equal(
+        areaContains(result, { longitude: -122.51, latitude: 37.76 }),
+        true
+    );
+    assert.equal(
+        areaContains(result, { longitude: -122.59, latitude: 37.76 }),
+        false
+    );
+    assert.equal(
+        areaContains(result, { longitude: -122.44, latitude: 37.76 }),
+        false
+    );
+});
+
+test("remainingArea can leave disconnected regions with a combined fit", () => {
+    // A cut that spans the full playable height separates west from east.
+    const cut = rect(-122.46, BOTTOM_RIGHT.latitude, -122.44, TOP_LEFT.latitude);
+    const result = remainingArea([areaClue("cut-out", "exclude", cut)]);
+    assert.ok(result);
+    assert.equal(result.type, "MultiPolygon");
+    assertClose(
+        squareMiles(result),
+        squareMiles(PLAYABLE) - squareMiles(cut),
+        1e-6
+    );
+    assert.equal(
+        areaContains(result, { longitude: -122.45, latitude: 37.76 }),
+        false
+    );
+    assert.equal(
+        areaContains(result, { longitude: -122.48, latitude: 37.76 }),
+        true
+    );
+    assert.equal(
+        areaContains(result, { longitude: -122.40, latitude: 37.76 }),
+        true
+    );
+    assert.deepEqual(areaBounds(result), [
+        [-122.519303, 37.708856],
+        [-122.353658, 37.817117],
+    ]);
+});
+
+test("remainingFraction measures against the original playable area", () => {
+    const half = rect(
+        TOP_LEFT.longitude,
+        BOTTOM_RIGHT.latitude,
+        (TOP_LEFT.longitude + BOTTOM_RIGHT.longitude) / 2,
+        TOP_LEFT.latitude
+    );
+
+    const untouched = searchAreaForClues([], PLAYABLE);
+    assert.equal(remainingFraction(PLAYABLE, untouched.area), 1);
+
+    const halved = searchAreaForClues([areaClue("half", "exclude", half)], PLAYABLE);
+    assertClose(remainingFraction(PLAYABLE, halved.area)!, 0.5, 1e-9);
+
+    const empty = searchAreaForClues(
+        [areaClue("all", "exclude", PLAYABLE)],
+        PLAYABLE
+    );
+    assert.equal(empty.area, null);
+    assert.equal(remainingFraction(PLAYABLE, empty.area), null);
+});
+
+test("remainingFraction never divides by zero", () => {
+    assert.equal(remainingFraction(PLAYABLE, null), null);
+    const zeroArea: Area = {
+        type: "Polygon",
+        coordinates: [[[0, 0], [0, 0], [0, 0], [0, 0]]],
+    };
+    assert.equal(remainingFraction(zeroArea, PLAYABLE), null);
 });
