@@ -6,15 +6,19 @@
     --line: rgba(242, 239, 228, 0.18);
     --strong: rgba(242, 239, 228, 0.34);
     --accent: #d8c88a;
+    /* Reserve the right-hand map controls even when only the toolbar is visible. */
+    --left-inset: max(10px, env(safe-area-inset-left));
+    --control-gutter: calc(48px + env(safe-area-inset-right, 0px));
+    --available-width: calc(100vw - var(--left-inset) - 10px - var(--control-gutter));
     position: absolute;
     top: max(10px, env(safe-area-inset-top));
-    left: max(10px, env(safe-area-inset-left));
+    left: var(--left-inset);
     z-index: 20;
     display: flex;
     flex-direction: column;
     gap: 6px;
     width: max-content;
-    max-width: calc(100vw - 20px);
+    max-width: var(--available-width);
     pointer-events: none;
     color: var(--ink);
     font: 12px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -46,7 +50,7 @@
     display: flex;
     flex-wrap: wrap;
     gap: 2px;
-    max-width: 330px;
+    max-width: min(330px, var(--available-width));
     padding: 3px;
 }
 
@@ -75,6 +79,12 @@
     color: var(--solid);
 }
 
+/* Active tabs need a light background even when hovered. */
+.toolbar .active:hover {
+    background: #ffffff;
+    color: var(--solid);
+}
+
 .count {
     min-width: 16px;
     padding: 1px 4px;
@@ -91,7 +101,7 @@
 }
 
 .conflict {
-    width: min(330px, calc(100vw - 20px));
+    width: min(330px, var(--available-width));
     padding: 7px 9px;
     color: #ffe6b8;
     background: #2e2412;
@@ -102,7 +112,7 @@
 .panel {
     display: flex;
     flex-direction: column;
-    width: min(340px, calc(100vw - 20px));
+    width: min(340px, var(--available-width));
     max-height: min(62dvh, 560px);
     overflow: hidden;
 }
@@ -494,7 +504,7 @@
 
 @media (max-width: 480px) {
     .toolbar {
-        max-width: calc(100vw - 20px);
+        max-width: var(--available-width);
     }
 
     .panel {
@@ -514,5 +524,32 @@
     .presets button {
         min-width: 32px;
         min-height: 32px;
+    }
+}
+
+@media (max-height: 520px) {
+    .root {
+        gap: 4px;
+    }
+
+    .toolbar {
+        padding: 2px;
+    }
+
+    .toolbar button {
+        min-height: 28px;
+        padding: 4px 7px;
+    }
+
+    .panel {
+        max-height: min(58dvh, calc(100dvh - 64px), 520px);
+    }
+
+    .head {
+        padding: 6px 8px;
+    }
+
+    .body {
+        padding: 8px;
     }
 }

@@ -6,6 +6,7 @@ const ACTIONS: SeekerAction[] = [
     { op: "matchingClue" },
     { op: "thermometerClue" },
     { op: "openClues" },
+    { op: "districtClue" },
 ];
 
 export default test<SeekerAction, undefined, { seeker: typeof seeker }>({
@@ -45,6 +46,11 @@ export default test<SeekerAction, undefined, { seeker: typeof seeker }>({
                 "Exclude",
                 "Exclude",
             ]);
+        }
+        if (step === 4) {
+            expect(snapshot.kinds[2], "district-is-matching").toEqual("matching");
+            expect(/^District \d+$/.test(snapshot.labels[2]), "district-number-saved").toEqual(true);
+            expect(snapshot.answers[2], "district-excluded").toEqual("exclude");
         }
     },
 });

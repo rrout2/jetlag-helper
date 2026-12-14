@@ -11,6 +11,7 @@ import Map, {
 } from "react-map-gl/mapbox";
 import type {
     MapMouseEvent,
+    MapRef,
     ViewStateChangeEvent,
 } from "react-map-gl/mapbox";
 // @ts-expect-error No type declaration
@@ -49,6 +50,10 @@ import {
     FOREIGN_CONSULATES,
 } from "./consts/coordinates";
 import { loadSavedState, saveState } from "./utils/saveState";
+import {
+    loadSupervisorDistricts,
+    supervisorDistrictsUrl,
+} from "./utils/supervisorDistricts";
 import Line from "./components/Line/Line";
 import type { FeatureCollection } from "geojson";
 import CluePanel from "./components/CluePanel/CluePanel";
@@ -56,6 +61,7 @@ import {
     areaContains, clueArea, parseRadarRadius, polygonArea, radarArea, searchAreaForClues,
     type Area, type Clue, type CluePoint,
 } from "./utils/clues";
+import { revealOffset } from "./utils/mapViewport";
 
 const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN as string;
 
@@ -134,6 +140,9 @@ function App({ toggleDarkMode }: AppProps) {
     const theme = useTheme();
     const isDarkMode = theme.palette.mode === "dark";
     const geoControlRef = useRef<mapboxgl.GeolocateControl>(null);
+    const mapRef = useRef<MapRef>(null);
+    const cluePanelRef = useRef<HTMLDivElement>(null);
+    const radarCenterPinRef = useRef<HTMLDivElement>(null);
     const [viewState, setViewState] = useState(DEFAULT_VIEW_STATE);
     const [mapStatus, setMapStatus] = useState<MapStatusType>(MapStatus.NONE);
     const [markerCoords, setMarkerCoords] = useState<MapCoordinates[]>([]);
@@ -184,12 +193,52 @@ function App({ toggleDarkMode }: AppProps) {
     );
 
     useEffect(() => {
-        fetch("https://data.sfgov.org/resource/f2zs-jevy.geojson")
-            .then((response) => response.json())
-            .then((data: FeatureCollection) => {
-                setSupDistrictData(data);
+        if (!radarCenter) return;
+
+        let frame = 0;
+        const reveal = () => {
+            const map = mapRef.current;
+            const pin = radarCenterPinRef.current;
+            if (!map || !pin) return;
+
+            const viewport = map.getContainer().getBoundingClientRect();
+            const marker = pin.getBoundingClientRect();
+            // Include the toolbar and any conflict banner in the obstructed area.
+            const panel = cluePanelRef.current?.getBoundingClientRect();
+            const offset = revealOffset({ marker, panel, viewport });
+            if (offset.x === 0 && offset.y === 0) return;
+
+            // Pan the camera just enough to move the pin by `offset`. The
+            // pin's own geographic coordinate is not changed.
+            const center = map.unproject([
+                viewport.width / 2 - offset.x,
+                viewport.height / 2 - offset.y,
+            ]);
+            setViewState((current) => ({
+                ...current,
+                longitude: center.lng,
+                latitude: center.lat,
+            }));
+        };
+
+        // Wait two frames so a panel that expands in response to the same
+        // click has its final bounds before measuring.
+        frame = requestAnimationFrame(() => {
+            frame = requestAnimationFrame(reveal);
+        });
+        return () => cancelAnimationFrame(frame);
+    }, [radarCenter]);
+
+    useEffect(() => {
+        let cancelled = false;
+        loadSupervisorDistricts(supervisorDistrictsUrl(import.meta.env.BASE_URL))
+            .then((data) => {
+                if (!cancelled) setSupDistrictData(data);
             })
-            .catch((error) => console.error("Error loading GeoJSON:", error));
+            .catch((error) => console.error("Error loading supervisor districts:", error));
+        return () => {
+            cancelled = true;
+        };
     }, []);
 
     useEffect(() => {
@@ -606,6 +655,7 @@ function App({ toggleDarkMode }: AppProps) {
             <div className={isPlacingRadar ? `${styles.mapWrapper} ${styles.placingRadar}` : styles.mapWrapper}>
                 <Map
                     {...viewState}
+                    ref={mapRef}
                     onMove={(evt: ViewStateChangeEvent) =>
                         setViewState(evt.viewState)
                     }
@@ -646,7 +696,7 @@ function App({ toggleDarkMode }: AppProps) {
                     )}
                     {radarCenter && (
                         <Marker longitude={radarCenter.longitude} latitude={radarCenter.latitude} anchor="center">
-                            <div className={styles.radarPin} style={{ backgroundColor: RADAR_COLOR }} />
+                            <div ref={radarCenterPinRef} className={styles.radarPin} style={{ backgroundColor: RADAR_COLOR }} />
                         </Marker>
                     )}
                     {clues.map((clue) => clue.kind === "radar" && clue.enabled && clue.id !== editingRadarId && (
@@ -885,6 +935,7 @@ function App({ toggleDarkMode }: AppProps) {
                     </div>
                 </Map>
                 <CluePanel
+                    panelRef={cluePanelRef}
                     clues={clues}
                     conflictClueId={conflictClueId}
                     radarCenter={radarCenter}

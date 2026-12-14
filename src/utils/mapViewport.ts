@@ -1,0 +1,128 @@
+export type ScreenRect = {
+    left: number;
+    top: number;
+    right: number;
+    bottom: number;
+};
+
+export type ScreenOffset = {
+    x: number;
+    y: number;
+};
+
+type RevealOptions = {
+    /** Bounds of the pin, in the same coordinate space as the panel and viewport. */
+    marker: ScreenRect;
+    /** Bounds of the open panel, or null when no panel is covering the map. */
+    panel?: ScreenRect | null;
+    /** Bounds of the map viewport. */
+    viewport: ScreenRect;
+    /** Keep the pin this far inside the viewport edges. */
+    margin?: number;
+    /** Keep the pin this far away from the panel edges. */
+    gap?: number;
+};
+
+const DEFAULT_MARGIN = 8;
+const DEFAULT_GAP = 8;
+const EPSILON = 1e-6;
+
+function translate(rect: ScreenRect, x: number, y: number): ScreenRect {
+    return {
+        left: rect.left + x,
+        top: rect.top + y,
+        right: rect.right + x,
+        bottom: rect.bottom + y,
+    };
+}
+
+// Grow the panel by the gap so a pin touching its edge still counts as covered.
+function overlapsPanel(rect: ScreenRect, panel: ScreenRect, gap: number): boolean {
+    return rect.left < panel.right + gap &&
+        rect.right > panel.left - gap &&
+        rect.top < panel.bottom + gap &&
+        rect.bottom > panel.top - gap;
+}
+
+function axisFit(start: number, end: number, min: number, max: number): number {
+    if (start < min) return min - start;
+    if (end > max) return max - end;
+    return 0;
+}
+
+function viewportFit(rect: ScreenRect, viewport: ScreenRect, margin: number): ScreenOffset {
+    return {
+        x: axisFit(
+            rect.left,
+            rect.right,
+            viewport.left + margin,
+            viewport.right - margin
+        ),
+        y: axisFit(
+            rect.top,
+            rect.bottom,
+            viewport.top + margin,
+            viewport.bottom - margin
+        ),
+    };
+}
+
+function isInsideViewport(
+    rect: ScreenRect,
+    viewport: ScreenRect,
+    margin: number
+): boolean {
+    return rect.left >= viewport.left + margin - EPSILON &&
+        rect.right <= viewport.right - margin + EPSILON &&
+        rect.top >= viewport.top + margin - EPSILON &&
+        rect.bottom <= viewport.bottom - margin + EPSILON;
+}
+
+function displacement({ x, y }: ScreenOffset): number {
+    return Math.hypot(x, y);
+}
+
+/**
+ * Finds the smallest pan that keeps a pin fully inside the viewport and clear
+ * of an open panel. Coordinates are screen pixels; the caller applies the
+ * offset to the camera rather than changing the pin's geographic position.
+ */
+export function revealOffset({
+    marker,
+    panel = null,
+    viewport,
+    margin = DEFAULT_MARGIN,
+    gap = DEFAULT_GAP,
+}: RevealOptions): ScreenOffset {
+    const fit = viewportFit(marker, viewport, margin);
+    if (!panel) return fit;
+
+    // The viewport correction may already have moved the pin out of the panel.
+    if (!overlapsPanel(translate(marker, fit.x, fit.y), panel, gap)) return fit;
+
+    // A pin can only be clear of the panel by separating on one axis. For each
+    // axis, align the closest pin edge with the panel, then use the minimal
+    // viewport correction on the other axis.
+    const candidates: ScreenOffset[] = [
+        { x: panel.right + gap - marker.left, y: fit.y },
+        { x: panel.left - gap - marker.right, y: fit.y },
+        { x: fit.x, y: panel.bottom + gap - marker.top },
+        { x: fit.x, y: panel.top - gap - marker.bottom },
+    ];
+
+    const feasible = candidates.filter((candidate) => {
+        const rect = translate(marker, candidate.x, candidate.y);
+        return isInsideViewport(rect, viewport, margin) &&
+            !overlapsPanel(rect, panel, gap);
+    });
+    if (feasible.length > 0) {
+        return feasible.reduce((best, candidate) =>
+            displacement(candidate) < displacement(best) ? candidate : best
+        );
+    }
+
+    // The panel leaves no fully visible space (for example a landscape phone
+    // with a tall panel). Panning cannot solve that, so only apply the
+    // viewport correction instead of moving the map for no benefit.
+    return fit;
+}

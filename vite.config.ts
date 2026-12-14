@@ -4,7 +4,10 @@ import { VitePWA, type VitePWAOptions } from "vite-plugin-pwa";
 
 const pwaManifest: Partial<VitePWAOptions> = {
     registerType: "prompt",
-    includeAssets: ["favicon.ico", "apple-touc-icon.png", "masked-icon.svg"],
+    includeAssets: [
+        "favicon.ico", "apple-touc-icon.png", "masked-icon.svg",
+        "data/sf-supervisor-districts.geojson",
+    ],
     manifest: {
         name: "Jetlag Helper",
         short_name: "jetlag-helper",

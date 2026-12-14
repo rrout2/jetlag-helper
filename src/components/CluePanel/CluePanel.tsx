@@ -1,8 +1,9 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type Ref } from "react";
 import { parseRadarRadius, type Clue, type CluePoint } from "../../utils/clues";
 import styles from "./CluePanel.module.css";
 
 export type CluePanelProps = {
+    panelRef?: Ref<HTMLDivElement>;
     clues: readonly Clue[];
     conflictClueId: string | null;
     radarCenter: CluePoint | null;
@@ -98,7 +99,7 @@ export default function CluePanel(props: CluePanelProps) {
     }
 
     return (
-        <div className={styles.root} data-testid="clue-panel">
+        <div ref={props.panelRef} className={styles.root} data-testid="clue-panel">
             <div className={styles.toolbar} role="toolbar" aria-label="Clue tools" data-testid="clue-toolbar">
                 {([["radar", "Radar", radarCount], ["clues", "Clues", props.clues.length]] as const).map(
                     ([key, label, count]) => (

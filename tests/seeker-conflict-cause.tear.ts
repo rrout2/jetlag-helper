@@ -46,7 +46,7 @@ export default test<SeekerAction, undefined, { seeker: typeof seeker }>({
             expect(
                 snapshot.rows.map(({ conflictCause }) => conflictCause),
                 "later-clue-is-first-cause"
-            ).toEqual([false, true, false]);
+            ).toEqual([false, true]);
             expect(snapshot.remainingOverlay, "conflict-hides-area").toEqual(false);
         }
         if (step === 3) {

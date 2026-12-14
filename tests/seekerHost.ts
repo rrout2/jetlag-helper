@@ -19,6 +19,7 @@ export type SeekerAction =
           at?: { x: number; y: number };
       }
     | { op: "openClues" }
+    | { op: "pinOnPhone" }
     | { op: "toggleClue"; index: number }
     | { op: "removeClue"; index: number }
     | { op: "editRadarRadius"; index: number; miles: string }
@@ -30,6 +31,7 @@ export type SeekerAction =
       }
     | { op: "reload" }
     | { op: "matchingClue" }
+    | { op: "districtClue" }
     | { op: "thermometerClue" };
 
 type ClueRow = {
@@ -65,7 +67,8 @@ const SECOND_RADAR_POINT = { x: 650, y: 500 };
 const THIRD_RADAR_POINT = { x: 650, y: 300 };
 
 async function panelView(page: Page): Promise<string | null> {
-    return page.locator(PANEL).getAttribute("data-panel-view").catch(() => null);
+    return page.evaluate((selector) =>
+        document.querySelector(selector)?.getAttribute("data-panel-view") ?? null, PANEL);
 }
 
 async function openView(page: Page, view: "radar" | "clues") {
@@ -116,6 +119,33 @@ async function toggleClue(page: Page, index: number) {
     await page.getByTestId("clue-row").nth(index).getByTestId("clue-enabled").click();
 }
 
+async function pinOnPhone(page: Page) {
+    await page.setViewportSize({ width: 320, height: 568 });
+    for (const view of ["closed", "clues", "radar"] as const) {
+        if (view !== "closed") await openView(page, view);
+        // Geolocation can be disabled by browser permissions, independently of layout.
+        await page.waitForFunction(() => [".mapboxgl-ctrl-geolocate", 'button[aria-label="Map settings"]'].every((selector) => {
+            const button = document.querySelector(selector);
+            if (!button) return false;
+            const { x, y, width, height } = button.getBoundingClientRect();
+            return button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+        }));
+    }
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByTestId("radar-pick-map").click();
+    // This tap is accessible during placement but covered when the radius controls expand.
+    await page.mouse.click(203, 400);
+    await page.getByTestId("radar-directions").filter({ hasText: "Center pinned" }).waitFor();
+    await page.waitForFunction(([marker, panel]) => {
+        const pin = document.querySelector(marker)?.getBoundingClientRect();
+        const form = document.querySelector(panel)?.getBoundingClientRect();
+        return pin && form && pin.top >= form.bottom && pin.bottom <= innerHeight &&
+            pin.left >= 0 && pin.right <= innerWidth;
+    }, [MARKERS, PANEL]);
+    await page.getByTestId("radar-save-inside").click();
+}
+
 async function removeClue(page: Page, index: number) {
     await openClues(page);
     await page.getByTestId("clue-row").nth(index).getByTestId("clue-remove").click();
@@ -153,12 +183,14 @@ async function editRadarCenter(
     await page.locator(`${PANEL}[data-panel-view="clues"]`).waitFor();
 }
 
-async function matchingClue(page: Page) {
+async function matchingClue(page: Page, map: "Theaters" | "Districts") {
     await closeCluePanel(page);
-    await setMapStatus(page, "Theaters");
-    const markers = page.locator(MARKERS);
-    await markers.first().waitFor();
-    await markers.first().click();
+    await setMapStatus(page, map);
+    if (map === "Districts") {
+        await page.locator(".mapboxgl-canvas").click();
+    } else {
+        await page.locator(MARKERS).first().click();
+    }
     const popup = page.locator(POPUP);
     await popup.waitFor();
     await popup.getByRole("button", { name: "Eliminate", exact: true }).click();
@@ -248,6 +280,9 @@ export const seeker = host<
             case "openClues":
                 await openClues(page);
                 break;
+            case "pinOnPhone":
+                await pinOnPhone(page);
+                break;
             case "toggleClue":
                 await toggleClue(page, action.index);
                 break;
@@ -274,7 +309,10 @@ export const seeker = host<
                 break;
             }
             case "matchingClue":
-                await matchingClue(page);
+                await matchingClue(page, "Theaters");
+                break;
+            case "districtClue":
+                await matchingClue(page, "Districts");
                 break;
             case "thermometerClue":
                 await thermometerClue(page);

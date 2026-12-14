@@ -32,7 +32,7 @@ export async function launchPage(): Promise<{ browser: Browser; page: Page }> {
             viewport: { width: 800, height: 600 },
             serviceWorkers: "block",
         });
-        // Substitute the two data services; keep the app and Mapbox renderer real.
+        // Substitute the basemap; serve the real app and district boundaries.
         await context.route(/^https?:/, async (route) => {
             const url = new URL(route.request().url());
             if (url.origin === MAP_URL.origin && url.pathname.startsWith(MAP_URL.pathname)) {
@@ -42,11 +42,6 @@ export async function launchPage(): Promise<{ browser: Browser; page: Page }> {
                 await route.fulfill({
                     headers: { "access-control-allow-origin": "*" },
                     json: { version: 8, sources: {}, layers: [] },
-                });
-            } else if (url.hostname === "data.sfgov.org") {
-                await route.fulfill({
-                    headers: { "access-control-allow-origin": "*" },
-                    json: { type: "FeatureCollection", features: [] },
                 });
             } else {
                 await route.abort();
