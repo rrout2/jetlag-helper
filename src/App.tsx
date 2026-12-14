@@ -822,11 +822,11 @@ function App({ toggleDarkMode }: AppProps) {
         const displaced = archiveGame(gameState, currentRemainingFraction());
         const remainingArchives = deleteArchive(archives, archive.id);
         const next = displaced ? appendArchive(remainingArchives, displaced) : remainingArchives;
-        saveArchives(next);
-        setArchives(next);
         if (!restoreGameSnapshot(archive)) return;
         const restored = loadSavedState();
         if (!restored) return;
+        saveArchives(next);
+        setArchives(next);
         applySavedGame(restored);
         resetTransientQuestionState();
         setDraft(loadQuestionDraft());
