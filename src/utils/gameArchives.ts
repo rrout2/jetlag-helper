@@ -5,6 +5,7 @@ import type { PendingQuestion } from "./pendingQuestions.ts";
 import { formatPercent } from "./percent.ts";
 import { isQuestionKind, replyLabel } from "./questionLabels.ts";
 import { readStoredJson, readStoredRecord } from "./localJson.ts";
+import { clearAskHintDismissed } from "./uiPreferences.ts";
 import {
     CURRENT_SAVE_VERSION,
     GAME_STORAGE_KEY,
@@ -173,6 +174,7 @@ export function restoreGameSnapshot(archive: GameArchive): boolean {
 export function clearLocalData() {
     clearSavedGameRecord();
     clearDisplayPreferences();
+    clearAskHintDismissed();
     try {
         localStorage.removeItem(ARCHIVES_STORAGE_KEY);
         localStorage.removeItem(DRAFT_STORAGE_KEY);

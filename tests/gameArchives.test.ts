@@ -254,11 +254,12 @@ test("an unfinished question draft travels with the archive and comes back on re
     assert.deepEqual(JSON.parse(localStorage.getItem(DRAFT_STORAGE_KEY) as string), draft);
 });
 
-test("clearing local data removes an unfinished draft", (t) => {
+test("clearing local data removes an unfinished draft and the Ask hint", (t) => {
     const stored = useStorage(t, {
         [GAME_STORAGE_KEY]: { version: 2, clues: [RADAR] },
         [DRAFT_STORAGE_KEY]: { kind: "radar", center: null, radius: "1" },
     });
+    localStorage.setItem("jetlag-helper-ask-hint-dismissed", "1");
     clearLocalData();
     assert.deepEqual([...stored.keys()], []);
 });
