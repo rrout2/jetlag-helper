@@ -7,6 +7,7 @@ import {
     type CluePoint,
 } from "./clues.ts";
 import type { MatchingMetadata } from "./matchingMetadata.ts";
+import { QUESTION_KIND_LABELS } from "./questionLabels.ts";
 import type { ThermometerMetadata } from "./thermometerMetadata.ts";
 
 /**
@@ -75,12 +76,6 @@ export type AnswerRecord = {
     conflict: boolean;
 };
 
-const DEFAULT_LABELS: Record<ConfiguredQuestion["kind"], string> = {
-    radar: "Radar",
-    matching: "Match",
-    thermometer: "Thermo",
-};
-
 /** Convert a configured question into the clue that will constrain the game. */
 export function clueFromQuestion(
     question: ConfiguredQuestion,
@@ -90,7 +85,7 @@ export function clueFromQuestion(
 ): Clue {
     const base = {
         id,
-        label: question.label?.trim() || DEFAULT_LABELS[question.kind],
+        label: question.label?.trim() || QUESTION_KIND_LABELS[question.kind],
         answer,
         enabled: true,
         answeredAt,

@@ -2,10 +2,14 @@ import type { Clue } from "./clues.ts";
 import { DRAFT_STORAGE_KEY } from "./questionDraft.ts";
 import { ACTIVE_WALK_STORAGE_KEY } from "./liveWalk.ts";
 import type { PendingQuestion } from "./pendingQuestions.ts";
+import { formatPercent } from "./percent.ts";
+import { isQuestionKind, replyLabel } from "./questionLabels.ts";
+import { readStoredJson, readStoredRecord } from "./localJson.ts";
 import {
     CURRENT_SAVE_VERSION,
     GAME_STORAGE_KEY,
-    clearLocalData as clearSavedGameAndPreferences,
+    clearDisplayPreferences,
+    clearSavedGameRecord,
     loadSavedGameRecord,
 } from "./saveState.ts";
 
@@ -59,18 +63,6 @@ function earliestAnswer(clues: Clue[]): string | null {
         isTimestamp(clue.answeredAt) && (!earliest || Date.parse(clue.answeredAt) < Date.parse(earliest))
             ? clue.answeredAt
             : earliest, null);
-}
-
-function readStoredRecord(key: string): Record<string, unknown> | null {
-    try {
-        const raw = localStorage.getItem(key);
-        if (!raw) return null;
-        const value = JSON.parse(raw);
-        return value && typeof value === "object" && !Array.isArray(value) ? value : null;
-    } catch (error) {
-        console.error(`Failed to read ${key}:`, error);
-        return null;
-    }
 }
 
 /**
@@ -140,15 +132,8 @@ function newestFirst(archives: GameArchive[]): GameArchive[] {
 }
 
 export function loadArchives(): GameArchive[] {
-    try {
-        const raw = localStorage.getItem(ARCHIVES_STORAGE_KEY);
-        if (!raw) return [];
-        const data = JSON.parse(raw);
-        return Array.isArray(data) ? newestFirst(data.filter(isArchive)) : [];
-    } catch (error) {
-        console.error("Failed to load past games:", error);
-        return [];
-    }
+    const data = readStoredJson(ARCHIVES_STORAGE_KEY);
+    return Array.isArray(data) ? newestFirst(data.filter(isArchive)) : [];
 }
 
 export function saveArchives(archives: GameArchive[]) {
@@ -184,9 +169,10 @@ export function restoreGameSnapshot(archive: GameArchive): boolean {
     }
 }
 
-/** Removes active and archived games plus display preferences. */
+/** Removes every record this device stores for the app. */
 export function clearLocalData() {
-    clearSavedGameAndPreferences();
+    clearSavedGameRecord();
+    clearDisplayPreferences();
     try {
         localStorage.removeItem(ARCHIVES_STORAGE_KEY);
         localStorage.removeItem(DRAFT_STORAGE_KEY);
@@ -208,12 +194,56 @@ export function formatArchiveDate(iso: string): string {
         `${twoDigits(date.getHours())}:${twoDigits(date.getMinutes())}`;
 }
 
+const NO_AREA_FRACTION = 0;
+
+/**
+ * A zero share is not a small area: it means the recorded answers conflict.
+ * Archives keep 0 rather than null for that state, so every archive surface can
+ * report the conflict beside the percentage.
+ */
+export function isZeroAreaArchive(fraction: number | null): boolean {
+    return fraction === NO_AREA_FRACTION;
+}
+
 export function formatArchiveRemaining(fraction: number | null): string {
     if (fraction === null) return "remaining area unknown";
-    const percent = fraction * 100;
-    if (percent === 100) return "100% left";
-    if (percent > 99.95) return ">99% left";
-    if (percent >= 10) return `${Math.round(percent)}% left`;
-    if (percent > 0 && percent < 0.1) return "<0.1% left";
-    return `${percent.toFixed(1)}% left`;
+    if (isZeroAreaArchive(fraction)) return "0.0% left · no possible area";
+    return `${formatPercent(fraction)} left`;
+}
+
+export type ArchiveClueSummary = {
+    id: string;
+    label: string;
+    /** The hider's words, so an archived clue reads like a live one. */
+    answer: string;
+};
+
+/**
+ * Read the archived clues back out of their opaque record. The game payload is
+ * kept verbatim, so this is the one place that knows which fields a row needs.
+ */
+export function archiveClueSummaries(archive: GameArchive): ArchiveClueSummary[] {
+    const stored = (archive.game as { clues?: unknown }).clues;
+    if (!Array.isArray(stored)) return [];
+    return stored.flatMap((clue) => {
+        const entry = clue as {
+            id?: unknown;
+            kind?: unknown;
+            label?: unknown;
+            answer?: unknown;
+        };
+        if (
+            typeof entry.id !== "string" ||
+            typeof entry.label !== "string" ||
+            (entry.answer !== "keep" && entry.answer !== "exclude") ||
+            !isQuestionKind(entry.kind)
+        ) {
+            return [];
+        }
+        return [{
+            id: entry.id,
+            label: entry.label,
+            answer: replyLabel(entry.kind, entry.answer),
+        }];
+    });
 }

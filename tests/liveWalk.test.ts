@@ -123,3 +123,27 @@ test("the walk progress is a share of a positive target", () => {
     assert.equal(walkTargetMiles(walk({ target: "" })), null);
     assert.equal(walkProgressFraction(walk({ target: "0" })), null);
 });
+
+test("a walk whose saved points are outside the globe is rejected", (t) => {
+    useStorage(t, {
+        [ACTIVE_WALK_STORAGE_KEY]: JSON.stringify({
+            start: { longitude: 181, latitude: 37.77 },
+            target: "1",
+            finish: { longitude: -122.4, latitude: 37.7 },
+            finishSource: "manual",
+            finishConfirmed: true,
+        }),
+    });
+    assert.equal(loadActiveWalk(), null);
+
+    useStorage(t, {
+        [ACTIVE_WALK_STORAGE_KEY]: JSON.stringify({
+            start: { longitude: -122.4, latitude: 37.7 },
+            target: "1",
+            finish: { longitude: -122.4, latitude: -100 },
+            finishSource: "manual",
+            finishConfirmed: true,
+        }),
+    });
+    assert.equal(loadActiveWalk(), null);
+});

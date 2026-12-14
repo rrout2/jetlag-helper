@@ -6,6 +6,7 @@ import {
     type Area,
     type CluePoint,
 } from "./clues.ts";
+import { isGeoPoint } from "./geoPoint.ts";
 import type { ConfiguredQuestion } from "./questionOutcome.ts";
 import { createThermometerMetadata } from "./thermometerMetadata.ts";
 
@@ -38,8 +39,8 @@ export function isThermometerDraft(value: unknown): value is ThermometerDraft {
     return draft !== null &&
         typeof draft === "object" &&
         draft.kind === "thermometer" &&
-        (draft.start === null || isCluePoint(draft.start)) &&
-        (draft.finish === null || isCluePoint(draft.finish)) &&
+        (draft.start === null || isGeoPoint(draft.start)) &&
+        (draft.finish === null || isGeoPoint(draft.finish)) &&
         typeof draft.target === "string";
 }
 
@@ -57,14 +58,6 @@ export function sameThermometerPoint(
     b: CluePoint | null
 ): boolean {
     return samePoint(a, b);
-}
-
-function isCluePoint(value: unknown): value is CluePoint {
-    const point = value as CluePoint | null;
-    return point !== null &&
-        typeof point === "object" &&
-        Number.isFinite(point.longitude) &&
-        Number.isFinite(point.latitude);
 }
 
 function samePoint(a: CluePoint | null, b: CluePoint | null): boolean {
@@ -108,7 +101,7 @@ export function thermometerSides(
     start: CluePoint,
     finish: CluePoint
 ): ThermometerSides | null {
-    if (!isCluePoint(start) || !isCluePoint(finish)) return null;
+    if (!isGeoPoint(start) || !isGeoPoint(finish)) return null;
     const separatedMiles = thermometerDistanceMiles(start, finish);
     if (
         !Number.isFinite(separatedMiles) ||

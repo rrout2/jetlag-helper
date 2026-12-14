@@ -1,4 +1,5 @@
 import { MapStatus, type MapStatusType } from "../consts/mapLayers.ts";
+import { isGeoPoint } from "./geoPoint.ts";
 
 /**
  * Matching is configured from a location plus a selected category occurrence.
@@ -25,12 +26,6 @@ type MatchingMetadataInput = Omit<MatchingMetadata, "anchor"> & {
     anchor: MatchingAnchor | null;
 };
 
-function isPoint(value: unknown): value is MatchingAnchor {
-    const point = value as MatchingAnchor | null;
-    return point !== null && typeof point === "object" &&
-        Number.isFinite(point.longitude) && Number.isFinite(point.latitude);
-}
-
 function isCategory(value: unknown): value is MapStatusType {
     return typeof value === "number" &&
         Number.isInteger(value) &&
@@ -45,7 +40,7 @@ export function isMatchingMetadata(value: unknown): value is MatchingMetadata {
         typeof metadata.sourceKey === "string" &&
         metadata.sourceKey.length > 0 &&
         typeof metadata.label === "string" &&
-        (metadata.anchor === null || isPoint(metadata.anchor));
+        (metadata.anchor === null || isGeoPoint(metadata.anchor));
 }
 
 /** Capture the configuration so later edits to the panel cannot change it. */

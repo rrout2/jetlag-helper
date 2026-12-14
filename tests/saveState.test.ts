@@ -12,6 +12,7 @@ import {
 } from "../src/utils/saveState.ts";
 import { searchAreaForClues } from "../src/utils/clues.ts";
 import { MapStatus } from "../src/consts/mapLayers.ts";
+import { DEFAULT_MAP_STYLE } from "../src/utils/mapStyles.ts";
 import { TEST_PLAYABLE_AREA as PLAYABLE } from "./playableFixture.ts";
 
 function useStorageEntries(t: TestContext, entries: Record<string, object>) {
@@ -183,6 +184,7 @@ test("display preferences save independently of the active game", (t) => {
         landmarkLayers: [6, 8],
         overlayVisible: false,
         clueBoundariesVisible: false,
+        mapStyle: "satellite",
         viewState: { longitude: -122.4, latitude: 37.75, zoom: 14 },
     });
 
@@ -192,6 +194,7 @@ test("display preferences save independently of the active game", (t) => {
         landmarkLayers: [6, 8],
         overlayVisible: false,
         clueBoundariesVisible: false,
+        mapStyle: "satellite",
         viewState: { longitude: -122.4, latitude: 37.75, zoom: 14 },
     });
     assert.equal(loadDarkModeFromStorage(), true);
@@ -215,4 +218,92 @@ test("missing display preferences fall back to defaults", (t) => {
     assert.equal(loadDisplayPreferences(), null);
     assert.equal(loadDarkModeFromStorage(), false);
     assert.equal(DEFAULT_DISPLAY_PREFERENCES.overlayVisible, true);
+    assert.equal(DEFAULT_DISPLAY_PREFERENCES.mapStyle, DEFAULT_MAP_STYLE);
+});
+
+test("the map style is saved independently of dark mode", (t) => {
+    useStorageEntries(t, {});
+    saveDisplayPreferences({
+        ...DEFAULT_DISPLAY_PREFERENCES,
+        isDarkMode: true,
+        mapStyle: "outdoors",
+    });
+    assert.deepEqual(loadDisplayPreferences(), {
+        ...DEFAULT_DISPLAY_PREFERENCES,
+        isDarkMode: true,
+        mapStyle: "outdoors",
+    });
+
+    // A saved style that no longer exists falls back instead of breaking the map.
+    saveDisplayPreferences({
+        ...DEFAULT_DISPLAY_PREFERENCES,
+        mapStyle: "volcano" as never,
+    });
+    assert.equal(loadDisplayPreferences()?.mapStyle, DEFAULT_MAP_STYLE);
+});
+
+test("clues whose saved points are outside the globe are rejected", (t) => {
+    const radar = {
+        kind: "radar", id: "radar", label: "Radar", enabled: true, answer: "keep",
+        center: { longitude: -122.43, latitude: 37.76 }, radiusMiles: 1,
+        answeredAt: "2026-01-01T00:00:00.000Z",
+    };
+    const beyondLongitude = { ...radar, id: "west", center: { longitude: 220, latitude: 37.76 } };
+    const beyondLatitude = { ...radar, id: "north", center: { longitude: -122.43, latitude: 91 } };
+    const stored = useStorage(t, { version: 2, clues: [beyondLongitude, beyondLatitude, radar] });
+    t.mock.method(console, "warn", () => {});
+
+    const saved = loadSavedState();
+    assert.ok(saved);
+    assert.deepEqual(saved.clues.map((clue) => clue.id), ["radar"]);
+    assert.ok(stored.has(`${GAME_STORAGE_KEY}-recovery`));
+});
+
+test("pending questions whose saved points are outside the globe are rejected", (t) => {
+    useStorageEntries(t, {});
+    const question = {
+        kind: "radar" as const,
+        center: { longitude: -122.4, latitude: 37.7 },
+        radiusMiles: 1,
+    };
+    saveState({
+        clues: [],
+        pendingQuestions: [
+            { id: "valid", askedAt: "2026-01-01T10:00:00.000Z", question },
+            {
+                id: "west",
+                askedAt: "2026-01-01T10:01:00.000Z",
+                question: { ...question, center: { longitude: -181, latitude: 37.7 } },
+            },
+        ],
+    });
+    t.mock.method(console, "warn", () => {});
+    assert.deepEqual(
+        loadSavedState()?.pendingQuestions?.map(({ id }) => id),
+        ["valid"]
+    );
+});
+
+test("a saved view outside the globe falls back instead of breaking the map", (t) => {
+    useStorageEntries(t, {
+        [PREFERENCES_STORAGE_KEY]: {
+            isDarkMode: false,
+            viewState: { longitude: 999, latitude: 37.7, zoom: 12 },
+        },
+    });
+    assert.deepEqual(
+        loadDisplayPreferences()?.viewState,
+        DEFAULT_DISPLAY_PREFERENCES.viewState
+    );
+
+    useStorageEntries(t, {
+        [PREFERENCES_STORAGE_KEY]: {
+            isDarkMode: false,
+            viewState: { longitude: -122.4, latitude: -95, zoom: 12 },
+        },
+    });
+    assert.deepEqual(
+        loadDisplayPreferences()?.viewState,
+        DEFAULT_DISPLAY_PREFERENCES.viewState
+    );
 });

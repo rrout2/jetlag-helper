@@ -1,5 +1,7 @@
 import { MapStatus, type MapStatusType } from "../consts/mapLayers.ts";
 import type { CluePoint } from "./clues.ts";
+import { isGeoPoint } from "./geoPoint.ts";
+import { readStoredJson } from "./localJson.ts";
 import {
     isThermometerDraft,
     sameThermometerDraft,
@@ -39,12 +41,6 @@ export type MatchingDraft = {
 
 export type QuestionDraft = RadarDraft | ThermometerDraft | MatchingDraft;
 
-function isCluePoint(value: unknown): value is CluePoint {
-    const point = value as CluePoint | null;
-    return point !== null && typeof point === "object" &&
-        Number.isFinite(point.longitude) && Number.isFinite(point.latitude);
-}
-
 function isCategory(value: unknown): value is MapStatusType {
     return typeof value === "number" &&
         Number.isInteger(value) &&
@@ -57,14 +53,14 @@ function isMatchingSelection(value: unknown): value is MatchingSelection {
     return selection !== null && typeof selection === "object" &&
         typeof selection.sourceKey === "string" &&
         typeof selection.label === "string" &&
-        (selection.point === null || isCluePoint(selection.point));
+        (selection.point === null || isGeoPoint(selection.point));
 }
 
 function isRadarDraft(value: unknown): value is RadarDraft {
     const draft = value as Partial<RadarDraft> | null;
     return draft !== null && typeof draft === "object" &&
         draft.kind === "radar" &&
-        (draft.center === null || isCluePoint(draft.center)) &&
+        (draft.center === null || isGeoPoint(draft.center)) &&
         typeof draft.radius === "string";
 }
 
@@ -73,7 +69,7 @@ function isMatchingDraft(value: unknown): value is MatchingDraft {
     return draft !== null && typeof draft === "object" &&
         draft.kind === "matching" &&
         (draft.category === null || isCategory(draft.category)) &&
-        (draft.anchor === null || isCluePoint(draft.anchor)) &&
+        (draft.anchor === null || isGeoPoint(draft.anchor)) &&
         (draft.selection === null || isMatchingSelection(draft.selection));
 }
 
@@ -82,15 +78,8 @@ function isQuestionDraft(value: unknown): value is QuestionDraft {
 }
 
 export function loadQuestionDraft(): QuestionDraft | null {
-    try {
-        const raw = localStorage.getItem(DRAFT_STORAGE_KEY);
-        if (!raw) return null;
-        const parsed: unknown = JSON.parse(raw);
-        return isQuestionDraft(parsed) ? parsed : null;
-    } catch (error) {
-        console.error("Failed to load the question draft:", error);
-        return null;
-    }
+    const parsed = readStoredJson(DRAFT_STORAGE_KEY);
+    return isQuestionDraft(parsed) ? parsed : null;
 }
 
 export function saveQuestionDraft(draft: QuestionDraft): void {

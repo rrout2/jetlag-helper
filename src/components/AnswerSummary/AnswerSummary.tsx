@@ -1,31 +1,14 @@
 import { formatRemainingPercent } from "../RemainingAreaBadge/RemainingAreaBadge";
 import type { AnswerRecord } from "../../utils/questionOutcome";
+import { questionTitle, replyLabel } from "../../utils/questionLabels";
 import styles from "./AnswerSummary.module.css";
 
-const ANSWER_TEXT: Record<AnswerRecord["answer"], string> = {
-    keep: "Yes",
-    exclude: "No",
-};
-
 function questionLabel(record: AnswerRecord): string {
-    switch (record.question.kind) {
-        case "radar":
-            return record.question.label?.trim() || "Radar";
-        case "matching":
-            return record.question.label?.trim() || "Matching";
-        case "thermometer":
-            return record.question.label?.trim() || "Thermometer";
-    }
+    return questionTitle(record.question);
 }
 
 function answerLabel(record: AnswerRecord): string {
-    if (record.question.kind === "radar") {
-        return `${ANSWER_TEXT[record.answer]}, ${record.answer === "keep" ? "inside" : "outside"}`;
-    }
-    if (record.question.kind === "thermometer") {
-        return record.answer === "keep" ? "Hotter" : "Colder";
-    }
-    return `${ANSWER_TEXT[record.answer]}, ${record.answer === "keep" ? "same" : "different"}`;
+    return replyLabel(record.question.kind, record.answer);
 }
 
 export type AnswerSummaryProps = {

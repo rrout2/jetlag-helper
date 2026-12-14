@@ -52,8 +52,13 @@ export default test<SeekerAction, undefined, { seeker: typeof seeker }>({
         if (step === 6) {
             expect(snapshot.archives.length, "zero-area-archive-listed").toEqual(1);
             expect(snapshot.archives[0].clueCount, "zero-area-clue-count").toEqual(2);
-            expect(snapshot.archives[0].remaining, "zero-area-shown-as-zero")
-                .toEqual("0.0% left");
+            expect(snapshot.archives[0].remaining?.startsWith("0.0% left"),
+                "zero-area-shown-as-zero").toEqual(true);
+            // The archive must say this is a conflict, not a tiny remaining area.
+            expect(snapshot.archives[0].remainingConflict, "zero-area-archive-is-a-conflict")
+                .toEqual(true);
+            expect(snapshot.archives[0].remaining?.includes("no possible area"),
+                "zero-area-conflict-is-named").toEqual(true);
         }
         if (step === 7) {
             expect(snapshot.archives[0].details?.includes("Radar"), "zero-area-viewable")

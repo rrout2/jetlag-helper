@@ -1,5 +1,11 @@
 import { useRef } from "react";
 import { parseRadarRadius, type Clue, type CluePoint } from "../../utils/clues";
+import {
+    QUESTION_KIND_LABELS,
+    clueTitle,
+    operationLabel,
+    replyLabel,
+} from "../../utils/questionLabels";
 import type { ClueHistoryEntry } from "../../utils/clueHistory";
 import type { LocationStatus } from "../../utils/pointPlacement";
 import type {
@@ -68,9 +74,6 @@ function locationText(status: LocationStatus, hasCenter: boolean): string {
 
 type RadarClue = Extract<Clue, { kind: "radar" }>;
 
-const KINDS: Record<Clue["kind"], string> = {
-    radar: "Radar", matching: "Match", thermometer: "Thermo",
-};
 const PRESETS = [[0.25, "¼"], [0.5, "½"], [1, "1"], [3, "3"], [5, "5"],
     [10, "10"], [25, "25"], [50, "50"], [100, "100"]] as const;
 
@@ -78,23 +81,15 @@ function coords(point: CluePoint): string {
     return `${point.latitude.toFixed(5)}, ${point.longitude.toFixed(5)}`;
 }
 function clueName(clue: Clue, index: number): string {
-    return clue.label.trim() || `${KINDS[clue.kind]} clue ${index + 1}`;
+    return clueTitle(clue, index);
 }
 function answerText(clue: Clue, answer = clue.answer): string {
-    if (clue.kind === "radar") return answer === "keep" ? "Inside" : "Outside";
-    return answer === "keep" ? "Keep" : "Exclude";
+    return operationLabel(clue.kind, answer);
 }
 
 /** The hider's words, as opposed to the geometric operation behind them. */
 function replyText(clue: Clue): string {
-    switch (clue.kind) {
-        case "radar":
-            return clue.answer === "keep" ? "Yes, inside" : "No, outside";
-        case "matching":
-            return clue.answer === "keep" ? "Yes, same" : "No, different";
-        case "thermometer":
-            return clue.answer === "keep" ? "Yes, hotter" : "No, colder";
-    }
+    return replyLabel(clue.kind, clue.answer);
 }
 
 function answeredTime(clue: Clue): { iso: string; label: string } | null {
@@ -409,7 +404,7 @@ function ClueLog(props: CluePanelProps) {
                         data-enabled={clue.enabled ? "true" : "false"}
                         data-conflicting={conflicting || undefined} data-testid="clue-row">
                         <div className={styles.rowTop}>
-                            <span className={styles.kind}>{KINDS[clue.kind]}</span>
+                            <span className={styles.kind}>{QUESTION_KIND_LABELS[clue.kind]}</span>
                             <span className={styles.name} data-testid="clue-label">{name}</span>
                             <button type="button" className={styles.answerToggle} title="Reverse answer"
                                 aria-label={`Answer: ${answer}. Reverse to ${answerText(clue, next)}.`}
@@ -450,7 +445,7 @@ function ClueLog(props: CluePanelProps) {
                             <div className={styles.clueDetails} id={detailsId}
                                 data-testid="clue-details">
                                 <p>
-                                    <strong>{name}</strong> · {KINDS[clue.kind]} · {questionDetail(clue)}
+                                    <strong>{name}</strong> · {QUESTION_KIND_LABELS[clue.kind]} · {questionDetail(clue)}
                                 </p>
                                 <p>
                                     Reply <strong data-testid="clue-reply">{replyText(clue)}</strong>

@@ -1,6 +1,14 @@
 import { DEFAULT_VIEW_STATE } from "../consts/coordinates.ts";
 import { type Area, type Clue, type CluePoint } from "./clues.ts";
+import { isArea } from "./geoJson.ts";
+import { readStoredRecord } from "./localJson.ts";
+import {
+    isGeoPoint,
+    isValidLatitude,
+    isValidLongitude,
+} from "./geoPoint.ts";
 import { normalizeLandmarkLayers } from "./landmarkLayers.ts";
+import { DEFAULT_MAP_STYLE, isMapStyleId, type MapStyleId } from "./mapStyles.ts";
 import { isMatchingMetadata } from "./matchingMetadata.ts";
 import { isPendingQuestion, type PendingQuestion } from "./pendingQuestions.ts";
 import { isThermometerMetadata } from "./thermometerMetadata.ts";
@@ -30,6 +38,8 @@ export type DisplayPreferences = {
     landmarkLayers: number[];
     overlayVisible: boolean;
     clueBoundariesVisible: boolean;
+    /** The basemap is chosen separately from dark mode. */
+    mapStyle: MapStyleId;
     viewState: ViewState;
 };
 
@@ -38,27 +48,9 @@ export const DEFAULT_DISPLAY_PREFERENCES: DisplayPreferences = {
     landmarkLayers: [],
     overlayVisible: true,
     clueBoundariesVisible: true,
+    mapStyle: DEFAULT_MAP_STYLE,
     viewState: DEFAULT_VIEW_STATE,
 };
-
-function hasPolygonRings(coordinates: unknown): boolean {
-    return Array.isArray(coordinates) && coordinates.length > 0 && coordinates.every((ring) =>
-        Array.isArray(ring) && ring.length >= 4 && ring.every((position) =>
-            Array.isArray(position) && position.length >= 2 && position.every(Number.isFinite)
-        )
-    );
-}
-
-function isArea(area: Area | undefined): boolean {
-    if (area?.type === "Polygon") return hasPolygonRings(area.coordinates);
-    return area?.type === "MultiPolygon" &&
-        Array.isArray(area.coordinates) && area.coordinates.length > 0 &&
-        area.coordinates.every(hasPolygonRings);
-}
-
-function isCluePoint(point: CluePoint | null | undefined): boolean {
-    return point != null && Number.isFinite(point.longitude) && Number.isFinite(point.latitude);
-}
 
 function isAnswerTimestamp(value: unknown): boolean {
     return value === undefined ||
@@ -73,7 +65,7 @@ function isSavedClue(value: unknown): value is Clue {
         return false;
     }
     if (clue.kind === "radar") {
-        return isCluePoint(clue.center) &&
+        return isGeoPoint(clue.center) &&
             typeof clue.radiusMiles === "number" && Number.isFinite(clue.radiusMiles) && clue.radiusMiles > 0;
     }
     const areaClue = value as {
@@ -85,7 +77,7 @@ function isSavedClue(value: unknown): value is Clue {
     };
     const common = (areaClue.sourceKey === undefined || typeof areaClue.sourceKey === "string") &&
         (areaClue.location === undefined ||
-            (typeof areaClue.location.label === "string" && isCluePoint(areaClue.location.point))) &&
+            (typeof areaClue.location.label === "string" && isGeoPoint(areaClue.location.point))) &&
         isArea(areaClue.area);
     if (clue.kind === "matching") {
         return common && (areaClue.matching === undefined || isMatchingMetadata(areaClue.matching));
@@ -128,19 +120,7 @@ export function loadSavedState(): SavedState | null {
     }
 }
 
-let savingSuspended = false;
-
-/**
- * Stops the debounced writers from persisting React state. Used when local
- * data is being removed: the pagehide flush would otherwise write the old
- * game back after the reload starts.
- */
-export function suspendLocalSaves() {
-    savingSuspended = true;
-}
-
 export function saveState(state: Omit<SavedState, "version">) {
-    if (savingSuspended) return;
     try {
         const stored = loadSavedGameRecord();
         localStorage.setItem(GAME_STORAGE_KEY, JSON.stringify({
@@ -165,14 +145,16 @@ export function clearSavedGameRecord() {
 
 function isViewState(value: unknown): value is ViewState {
     const view = value as ViewState | null;
-    return view != null && Number.isFinite(view.longitude) && Number.isFinite(view.latitude) &&
+    return view != null &&
+        isValidLongitude(view.longitude) &&
+        isValidLatitude(view.latitude) &&
         (view.zoom === undefined || Number.isFinite(view.zoom));
 }
 
 function hasPreferences(value: unknown): boolean {
     if (!value || typeof value !== "object") return false;
     return ["isDarkMode", "landmarkLayers", "overlayVisible",
-        "clueBoundariesVisible", "viewState"]
+        "clueBoundariesVisible", "mapStyle", "viewState"]
         .some((key) => key in value);
 }
 
@@ -197,6 +179,9 @@ export function loadDisplayPreferences(): DisplayPreferences | null {
             clueBoundariesVisible: typeof data?.clueBoundariesVisible === "boolean"
                 ? data.clueBoundariesVisible
                 : DEFAULT_DISPLAY_PREFERENCES.clueBoundariesVisible,
+            mapStyle: isMapStyleId(data?.mapStyle)
+                ? data.mapStyle
+                : DEFAULT_DISPLAY_PREFERENCES.mapStyle,
             viewState: isViewState(data?.viewState)
                 ? data.viewState : DEFAULT_DISPLAY_PREFERENCES.viewState,
         };
@@ -207,7 +192,6 @@ export function loadDisplayPreferences(): DisplayPreferences | null {
 }
 
 export function saveDisplayPreferences(preferences: DisplayPreferences) {
-    if (savingSuspended) return;
     try {
         localStorage.setItem(PREFERENCES_STORAGE_KEY, JSON.stringify(preferences));
     } catch (e) {
@@ -224,20 +208,11 @@ export function loadDarkModeFromStorage(): boolean {
  * later question types without knowing their shape.
  */
 export function loadSavedGameRecord(): Record<string, unknown> | null {
-    try {
-        const raw = localStorage.getItem(GAME_STORAGE_KEY);
-        if (!raw) return null;
-        const data = JSON.parse(raw);
-        return data && typeof data === "object" && !Array.isArray(data) ? data : null;
-    } catch (error) {
-        console.error("Failed to read the saved game record:", error);
-        return null;
-    }
+    return readStoredRecord(GAME_STORAGE_KEY);
 }
 
-/** Removes the active game and display preferences, including recovery copies. */
-export function clearLocalData() {
-    clearSavedGameRecord();
+/** Removes display preferences, leaving the active game and archives alone. */
+export function clearDisplayPreferences() {
     try {
         localStorage.removeItem(PREFERENCES_STORAGE_KEY);
     } catch (error) {

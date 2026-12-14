@@ -201,3 +201,26 @@ test("discarding removes the saved draft", (t) => {
     assert.equal(loadQuestionDraft(), null);
     assert.equal(stored.has(DRAFT_STORAGE_KEY), false);
 });
+
+test("drafts whose saved points are outside the globe are ignored", (t) => {
+    useStorage(t, {
+        [DRAFT_STORAGE_KEY]: JSON.stringify({
+            kind: "radar",
+            center: { longitude: 181, latitude: 37.7 },
+            radius: "1",
+        }),
+    });
+    assert.equal(loadQuestionDraft(), null);
+
+    useStorage(t, {
+        [DRAFT_STORAGE_KEY]: JSON.stringify({
+            ...MATCHING_DRAFT,
+            selection: {
+                sourceKey: "x",
+                label: "x",
+                point: { longitude: -122.4, latitude: -91 },
+            },
+        }),
+    });
+    assert.equal(loadQuestionDraft(), null);
+});

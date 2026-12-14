@@ -1,4 +1,6 @@
-import type { Area, Clue, CluePoint } from "./clues.ts";
+import type { Area, Clue } from "./clues.ts";
+import { isArea } from "./geoJson.ts";
+import { isGeoPoint } from "./geoPoint.ts";
 import { isMatchingMetadata } from "./matchingMetadata.ts";
 import {
     recordQuestionAnswer,
@@ -6,6 +8,10 @@ import {
     type ConfiguredQuestion,
     type QuestionAnswer,
 } from "./questionOutcome.ts";
+import {
+    ANSWER_LABELS,
+    questionTitle,
+} from "./questionLabels.ts";
 import { isThermometerMetadata } from "./thermometerMetadata.ts";
 
 /**
@@ -29,35 +35,13 @@ type PendingOptions = {
     askedAt?: string;
 };
 
-function isPoint(value: unknown): value is CluePoint {
-    const point = value as CluePoint | null;
-    return point !== null && typeof point === "object" &&
-        Number.isFinite(point.longitude) && Number.isFinite(point.latitude);
-}
-
-function hasPolygonRings(coordinates: unknown): boolean {
-    return Array.isArray(coordinates) && coordinates.length > 0 && coordinates.every((ring) =>
-        Array.isArray(ring) && ring.length >= 4 && ring.every((position) =>
-            Array.isArray(position) && position.length >= 2 && position.every(Number.isFinite)
-        )
-    );
-}
-
-export function isArea(value: unknown): value is Area {
-    const area = value as Area | null;
-    if (area?.type === "Polygon") return hasPolygonRings(area.coordinates);
-    return area?.type === "MultiPolygon" &&
-        Array.isArray(area.coordinates) && area.coordinates.length > 0 &&
-        area.coordinates.every(hasPolygonRings);
-}
-
 function isConfiguredQuestion(value: unknown): value is ConfiguredQuestion {
     const question = value as Partial<ConfiguredQuestion> | null;
     if (!question || typeof question !== "object") return false;
     if (question.label !== undefined && typeof question.label !== "string") return false;
 
     if (question.kind === "radar") {
-        return isPoint(question.center) &&
+        return isGeoPoint(question.center) &&
             typeof question.radiusMiles === "number" &&
             Number.isFinite(question.radiusMiles) &&
             question.radiusMiles > 0;
@@ -82,7 +66,7 @@ function isConfiguredQuestion(value: unknown): value is ConfiguredQuestion {
     }
     if (question.location !== undefined) {
         return typeof question.location?.label === "string" &&
-            isPoint(question.location.point);
+            isGeoPoint(question.location.point);
     }
     return true;
 }
@@ -194,14 +178,8 @@ export function answerPendingQuestion(
     };
 }
 
-const DEFAULT_TITLES: Record<ConfiguredQuestion["kind"], string> = {
-    radar: "Radar",
-    matching: "Matching",
-    thermometer: "Thermometer",
-};
-
 export function pendingQuestionTitle(question: ConfiguredQuestion): string {
-    return question.label?.trim() || DEFAULT_TITLES[question.kind];
+    return questionTitle(question);
 }
 
 /** Human-readable configuration shown in the pending list and detail panel. */
@@ -219,11 +197,5 @@ export function pendingQuestionDetail(question: ConfiguredQuestion): string {
 export function pendingAnswerLabels(
     question: ConfiguredQuestion
 ): Record<QuestionAnswer, string> {
-    if (question.kind === "radar") {
-        return { keep: "Yes, inside", exclude: "No, outside" };
-    }
-    if (question.kind === "matching") {
-        return { keep: "Yes, same", exclude: "No, different" };
-    }
-    return { keep: "Hotter", exclude: "Colder" };
+    return ANSWER_LABELS[question.kind];
 }
