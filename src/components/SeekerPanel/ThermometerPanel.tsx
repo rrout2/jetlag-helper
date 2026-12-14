@@ -28,8 +28,22 @@ export type ThermometerPanelProps = {
     preview: QuestionPreview | null;
     previewAnswer: QuestionAnswer;
     onPreviewAnswerChange: (answer: QuestionAnswer) => void;
+    /** A walk already promoted out of the draft slot; its start is fixed. */
+    liveWalk: boolean;
+    walkConfirmed: boolean;
+    walkProgressMiles: number | null;
+    walkProgressFraction: number | null;
+    walkReachedTarget: boolean;
+    walkLocationStatus: LocationStatus;
+    canStartWalk: boolean;
+    onStartWalk: () => void;
+    canConfirmFinish: boolean;
+    onConfirmFinish: () => void;
+    onAdjustFinish: () => void;
+    onCancelWalk: () => void;
     canAnswer: boolean;
     onAnswer: (answer: QuestionAnswer) => void;
+    onSetAside: () => void;
     onDiscard: () => void;
 };
 
@@ -58,6 +72,19 @@ function locationHelp(
     }
 }
 
+function walkLocationHelp(status: LocationStatus): string {
+    switch (status) {
+        case "denied":
+            return "Location access is off. Place the finish on the map to complete the walk.";
+        case "unavailable":
+            return "Location is unavailable. Place the finish on the map to complete the walk.";
+        case "locating":
+            return "Finding your live location for the walk…";
+        default:
+            return "Waiting for a live location. Place the finish on the map if needed.";
+    }
+}
+
 /** Configure a manual Thermometer walk and preview Hotter or Colder. */
 export default function ThermometerPanel({
     start,
@@ -75,8 +102,21 @@ export default function ThermometerPanel({
     preview,
     previewAnswer,
     onPreviewAnswerChange,
+    liveWalk,
+    walkConfirmed,
+    walkProgressMiles,
+    walkProgressFraction,
+    walkReachedTarget,
+    walkLocationStatus,
+    canStartWalk,
+    onStartWalk,
+    canConfirmFinish,
+    onConfirmFinish,
+    onAdjustFinish,
+    onCancelWalk,
     canAnswer,
     onAnswer,
+    onSetAside,
     onDiscard,
 }: ThermometerPanelProps) {
     const customTarget = useRef<HTMLInputElement>(null);
@@ -86,11 +126,17 @@ export default function ThermometerPanel({
         ? crosshairMode
             ? `Move the map under the crosshair, then confirm the ${endpointLabel(placing)}.`
             : `Click the map to place the ${endpointLabel(placing)}.`
-        : !start
-            ? locationHelp(locationStatus, start) ?? "Place the start on the map."
-            : !finish
-                ? "Start pinned. Place the finish on the map."
-                : "Both endpoints pinned. Preview each answer before recording it.";
+        : liveWalk
+            ? !finish
+                ? walkLocationHelp(walkLocationStatus)
+                : walkConfirmed
+                    ? "Finish confirmed. Answer Hotter or Colder, or set the confirmed walk aside."
+                    : "Live progress from your fixed start. Confirm the finish only when you are ready."
+            : !start
+                ? locationHelp(locationStatus, start) ?? "Place the start on the map."
+                : !finish
+                    ? "Start pinned. Place the finish on the map."
+                    : "Both endpoints pinned. Preview each answer before recording it.";
 
     return (
         <div data-testid="thermometer-panel">
@@ -99,61 +145,104 @@ export default function ThermometerPanel({
             </p>
 
             <div className={styles.center} data-testid="thermometer-start-status">
-                <span>Start</span>
+                <span>Start · fixed</span>
                 {start ? (
                     <span className={styles.coords}>{coords(start)}</span>
                 ) : (
                     <em>not pinned</em>
                 )}
             </div>
-            <div className={styles.actions}>
-                <button
-                    type="button"
-                    className={styles.button}
-                    aria-pressed={placing === "start"}
-                    onClick={() => onPlace(placing === "start" ? null : "start")}
-                    data-testid="thermometer-place-start"
-                >
-                    {placing === "start"
-                        ? "Picking start…"
-                        : start
-                            ? "Re-place start"
-                            : "Set start"}
-                </button>
-                {placing === "start" && crosshairMode && (
+            {!liveWalk && (
+                <div className={styles.actions}>
                     <button
                         type="button"
                         className={styles.button}
-                        onClick={onConfirmCrosshair}
-                        data-testid="thermometer-confirm-crosshair"
+                        aria-pressed={placing === "start"}
+                        onClick={() => onPlace(placing === "start" ? null : "start")}
+                        data-testid="thermometer-place-start"
                     >
-                        Confirm start
+                        {placing === "start"
+                            ? "Picking start…"
+                            : start
+                                ? "Re-place start"
+                                : "Set start"}
                     </button>
-                )}
-            </div>
+                    {placing === "start" && crosshairMode && (
+                        <button
+                            type="button"
+                            className={styles.button}
+                            onClick={onConfirmCrosshair}
+                            data-testid="thermometer-confirm-crosshair"
+                        >
+                            Confirm start
+                        </button>
+                    )}
+                </div>
+            )}
 
             <div className={styles.center} data-testid="thermometer-finish-status">
                 <span>Finish</span>
                 {finish ? (
                     <span className={styles.coords}>{coords(finish)}</span>
                 ) : (
-                    <em>not pinned</em>
+                    <em>{liveWalk ? "waiting for location" : "not pinned"}</em>
+                )}
+                {liveWalk && finish && (
+                    <em>{walkConfirmed ? "confirmed" : "not confirmed"}</em>
                 )}
             </div>
             <div className={styles.actions}>
-                <button
-                    type="button"
-                    className={styles.button}
-                    aria-pressed={placing === "finish"}
-                    onClick={() => onPlace(placing === "finish" ? null : "finish")}
-                    data-testid="thermometer-place-finish"
-                >
-                    {placing === "finish"
-                        ? "Picking finish…"
-                        : finish
-                            ? "Re-place finish"
-                            : "Set finish"}
-                </button>
+                {liveWalk ? (
+                    walkConfirmed ? (
+                        <button
+                            type="button"
+                            className={styles.button}
+                            onClick={onAdjustFinish}
+                            data-testid="thermometer-adjust-finish"
+                        >
+                            Adjust finish
+                        </button>
+                    ) : (
+                        <>
+                            <button
+                                type="button"
+                                className={styles.button}
+                                aria-pressed={placing === "finish"}
+                                onClick={() => onPlace(placing === "finish" ? null : "finish")}
+                                data-testid="thermometer-place-finish"
+                            >
+                                {placing === "finish"
+                                    ? "Picking finish…"
+                                    : finish
+                                        ? "Correct finish"
+                                        : "Place finish"}
+                            </button>
+                            <button
+                                type="button"
+                                className={styles.button}
+                                disabled={!canConfirmFinish}
+                                onClick={onConfirmFinish}
+                                data-testid="thermometer-confirm-finish"
+                            >
+                                Confirm finish
+                            </button>
+                        </>
+                    )
+                ) : (
+                    <button
+                        type="button"
+                        className={styles.button}
+                        aria-pressed={placing === "finish"}
+                        onClick={() => onPlace(placing === "finish" ? null : "finish")}
+                        data-testid="thermometer-place-finish"
+                    >
+                        {placing === "finish"
+                            ? "Picking finish…"
+                            : finish
+                                ? "Re-place finish"
+                                : "Set finish"}
+                    </button>
+                )}
                 {placing === "finish" && crosshairMode && (
                     <button
                         type="button"
@@ -176,15 +265,43 @@ export default function ThermometerPanel({
                 )}
             </div>
 
-            <p className={styles.hint} data-testid="thermometer-distance" aria-live="polite">
-                {distanceMiles === null
-                    ? "Place both endpoints to measure the walk."
-                    : targetMiles === null
-                        ? `${distanceMiles.toFixed(2)} mi between endpoints.`
-                        : `${distanceMiles.toFixed(2)} mi between endpoints · ${targetMiles} mi target${
-                            distanceMiles >= targetMiles ? " reached" : ""
-                        }.`}
-            </p>
+            {liveWalk ? (
+                <div className={styles.center} data-testid="thermometer-progress">
+                    <span>Live progress · straight line</span>
+                    <strong>
+                        {walkProgressMiles === null
+                            ? "Waiting for your location…"
+                            : `${walkProgressMiles.toFixed(2)} mi${
+                                targetMiles === null ? "" : ` of ${targetMiles} mi`
+                            }`}
+                    </strong>
+                    {walkProgressFraction !== null && (
+                        <span className={styles.coords}>
+                            {Math.round(walkProgressFraction * 100)}% of the target
+                        </span>
+                    )}
+                </div>
+            ) : (
+                <p className={styles.hint} data-testid="thermometer-distance" aria-live="polite">
+                    {distanceMiles === null
+                        ? "Place both endpoints to measure the walk."
+                        : targetMiles === null
+                            ? `${distanceMiles.toFixed(2)} mi between endpoints.`
+                            : `${distanceMiles.toFixed(2)} mi between endpoints · ${targetMiles} mi target${
+                                distanceMiles >= targetMiles ? " reached" : ""
+                            }.`}
+                </p>
+            )}
+            {liveWalk && walkReachedTarget && !walkConfirmed && (
+                <p
+                    className={styles.hint}
+                    role="status"
+                    data-testid="thermometer-target-reached"
+                >
+                    Target reached — confirm the finish when you are ready. The walk never
+                    finishes on its own.
+                </p>
+            )}
 
             <span className={styles.label}>Target · miles</span>
             <div
@@ -256,6 +373,20 @@ export default function ThermometerPanel({
                         : `${targetMiles} mi target · preview on the map.`}
             </p>
 
+            {!liveWalk && (
+                <div className={styles.actions}>
+                    <button
+                        type="button"
+                        className={styles.button}
+                        disabled={!canStartWalk}
+                        onClick={onStartWalk}
+                        data-testid="thermometer-start-walk"
+                    >
+                        Start live walk
+                    </button>
+                </div>
+            )}
+
             {error && (
                 <p className={styles.error} role="alert" data-testid="thermometer-error">
                     {error}
@@ -301,6 +432,13 @@ export default function ThermometerPanel({
                 </div>
             )}
 
+            {liveWalk && !walkConfirmed && (
+                <p className={styles.hint} data-testid="thermometer-confirm-hint">
+                    Confirm the finish to enable answers. Moving back towards the start
+                    reduces progress instead of adding another leg.
+                </p>
+            )}
+
             <div
                 className={styles.answers}
                 role="group"
@@ -326,14 +464,27 @@ export default function ThermometerPanel({
                 </button>
             </div>
 
+            {canAnswer && (
+                <div className={styles.actions}>
+                    <button
+                        type="button"
+                        className={styles.button}
+                        onClick={onSetAside}
+                        data-testid="thermometer-set-aside"
+                    >
+                        Awaiting answer
+                    </button>
+                </div>
+            )}
+
             <div className={styles.footer}>
                 <button
                     type="button"
                     className={styles.text}
-                    onClick={onDiscard}
-                    data-testid="thermometer-discard-draft"
+                    onClick={liveWalk ? onCancelWalk : onDiscard}
+                    data-testid={liveWalk ? "thermometer-cancel-walk" : "thermometer-discard-draft"}
                 >
-                    Discard draft
+                    {liveWalk ? "Cancel walk" : "Discard draft"}
                 </button>
             </div>
         </div>

@@ -1,5 +1,6 @@
 import type { Clue } from "./clues.ts";
 import { DRAFT_STORAGE_KEY } from "./questionDraft.ts";
+import { ACTIVE_WALK_STORAGE_KEY } from "./liveWalk.ts";
 import {
     CURRENT_SAVE_VERSION,
     GAME_STORAGE_KEY,
@@ -31,6 +32,8 @@ export type GameArchive = {
     game: Record<string, unknown>;
     /** The unfinished-question slot, kept opaque for the same reason. */
     draft?: Record<string, unknown> | null;
+    /** A live walk outside the draft slot, kept opaque for the same reason. */
+    activeWalk?: Record<string, unknown> | null;
 };
 
 const CORE_GAME_KEYS = new Set(["version", "clues", "thermometerPairs"]);
@@ -94,6 +97,7 @@ export function archiveGame(
             version: stored?.version ?? CURRENT_SAVE_VERSION,
         },
         draft: readStoredRecord(DRAFT_STORAGE_KEY),
+        activeWalk: readStoredRecord(ACTIVE_WALK_STORAGE_KEY),
     };
 }
 
@@ -112,6 +116,9 @@ function isArchive(value: unknown): value is GameArchive {
             (archive.draft === undefined ||
                 archive.draft === null ||
                 (typeof archive.draft === "object" && !Array.isArray(archive.draft))) &&
+            (archive.activeWalk === undefined ||
+                archive.activeWalk === null ||
+                (typeof archive.activeWalk === "object" && !Array.isArray(archive.activeWalk))) &&
             archive.game !== null &&
             typeof archive.game === "object" &&
             Array.isArray((archive.game as { clues?: unknown }).clues)
@@ -160,6 +167,8 @@ export function restoreGameSnapshot(archive: GameArchive): boolean {
         else if (archive.draft !== undefined) {
             localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(archive.draft));
         }
+        if (!archive.activeWalk) localStorage.removeItem(ACTIVE_WALK_STORAGE_KEY);
+        else localStorage.setItem(ACTIVE_WALK_STORAGE_KEY, JSON.stringify(archive.activeWalk));
         return true;
     } catch (error) {
         console.error("Failed to restore the past game:", error);
@@ -173,6 +182,7 @@ export function clearLocalData() {
     try {
         localStorage.removeItem(ARCHIVES_STORAGE_KEY);
         localStorage.removeItem(DRAFT_STORAGE_KEY);
+        localStorage.removeItem(ACTIVE_WALK_STORAGE_KEY);
     } catch (error) {
         console.error("Failed to clear past games:", error);
     }

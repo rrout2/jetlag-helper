@@ -82,6 +82,47 @@ export function requestCurrentPoint(
     });
 }
 
+export type LiveLocation = {
+    point: CluePoint | null;
+    status: LocationStatus;
+};
+
+/**
+ * Watch the seeker's position while a live walk is active. Unlike the
+ * one-shot opening capture, this deliberately subscribes to later fixes and
+ * re-subscribes after a reload. The watch is removed when the walk ends.
+ */
+export function useLiveLocation(active: boolean): LiveLocation {
+    const [point, setPoint] = useState<CluePoint | null>(null);
+    const [status, setStatus] = useState<LocationStatus>("idle");
+
+    useEffect(() => {
+        if (!active) {
+            setPoint(null);
+            setStatus("idle");
+            return;
+        }
+        if (typeof navigator === "undefined" || !navigator.geolocation) {
+            setStatus("unavailable");
+            return;
+        }
+        setStatus("locating");
+        const watch = navigator.geolocation.watchPosition(
+            (position) => {
+                setPoint(pointFromPosition(position.coords));
+                setStatus("available");
+            },
+            (error) => {
+                setStatus(error?.code === PERMISSION_DENIED ? "denied" : "unavailable");
+            },
+            { enableHighAccuracy: true, maximumAge: 0 }
+        );
+        return () => navigator.geolocation.clearWatch(watch);
+    }, [active]);
+
+    return { point, status };
+}
+
 export type OpeningLocation = {
     status: LocationStatus;
     /** Call when a fresh question replaces the current one. */
