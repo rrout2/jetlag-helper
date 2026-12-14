@@ -1,10 +1,12 @@
 import { host } from "@anomaly/tear/mbt";
+import { circle } from "@turf/turf";
 import type { Browser, Page } from "playwright-core";
 
 import type { SavedState } from "../src/utils/saveState";
 import { MapStatus } from "../src/consts/mapLayers";
 import { DRAFT_STORAGE_KEY, type QuestionDraft } from "../src/utils/questionDraft";
 import type { PendingQuestion } from "../src/utils/pendingQuestions";
+import type { ThermometerMetadata } from "../src/utils/thermometerMetadata";
 import {
     MARKERS,
     POPUP,
@@ -34,6 +36,11 @@ export type SeekerAction =
           at: { x: number; y: number };
           pan?: boolean;
       }
+    | { op: "clickClueBoundary"; index: number }
+    | { op: "editClue"; index: number }
+    | { op: "saveClueEdits" }
+    | { op: "cancelClueEdit" }
+    | { op: "editThermometerTarget"; preset: number }
     | { op: "reload" }
     | { op: "toggleRemainingOverlay" }
     | { op: "fitRemaining" }
@@ -243,6 +250,8 @@ export type SeekerSnapshot = {
         label: string;
         anchor: { longitude: number; latitude: number } | null;
     } | null)[];
+    /** Thermometer endpoint/target metadata carried by each recorded clue. */
+    thermometerMetadata: (ThermometerMetadata | null)[];
     radarSaveDisabled: boolean;
     radarRadiusError: string | null;
     /** Questions waiting for the hider, read from the saved game. */
@@ -268,6 +277,8 @@ export type SeekerSnapshot = {
         detail: string | null;
         answers: string[];
     } | null;
+    /** The retired Zapper control is gone from every visible surface. */
+    zapperOffered: boolean;
 };
 
 const PANEL = '[data-testid="clue-panel-body"]';
@@ -511,6 +522,105 @@ async function editRadarCenter(
     await page.locator(`${PANEL}[data-panel-view="clues"]`).waitFor();
 }
 
+async function openClueEditor(page: Page, index: number) {
+    await openClues(page);
+    await page.getByTestId("clue-row").nth(index).getByTestId("clue-edit").click();
+    await page
+        .locator(
+            `${PANEL}:is([data-panel-view="radar"], [data-panel-view="matching"], [data-panel-view="thermometer"])`
+        )
+        .waitFor();
+}
+
+async function saveClueEdits(page: Page) {
+    const view = await panelView(page);
+    const testId = view === "radar"
+        ? "radar-save-edits"
+        : view === "matching"
+            ? "matching-save-edits"
+            : "thermometer-save-edits";
+    await page.getByTestId(testId).click();
+    await page.locator(`${PANEL}[data-panel-view="clues"]`).waitFor();
+}
+
+async function cancelClueEdit(page: Page) {
+    const view = await panelView(page);
+    const testId = view === "radar"
+        ? "radar-cancel"
+        : view === "matching"
+            ? "matching-cancel-edit"
+            : "thermometer-cancel-edit";
+    await page.getByTestId(testId).click();
+    await page.locator(`${PANEL}[data-panel-view="clues"]`).waitFor();
+}
+
+async function editThermometerTarget(page: Page, preset: number) {
+    await page
+        .locator(`[data-testid="thermometer-target"][data-target-miles="${preset}"]`)
+        .click();
+}
+
+/**
+ * Sample along each painted edge, not only at vertices. A long boundary such as
+ * a Thermometer divider can cross the viewport while every vertex is outside it.
+ */
+function sampleRing(
+    ring: [number, number][]
+): MapGeoPoint[] {
+    const points: MapGeoPoint[] = [];
+    for (let index = 0; index < ring.length - 1; index++) {
+        const [longitudeA, latitudeA] = ring[index];
+        const [longitudeB, latitudeB] = ring[index + 1];
+        for (const fraction of [0, 0.25, 0.5, 0.75]) {
+            points.push({
+                longitude: longitudeA + (longitudeB - longitudeA) * fraction,
+                latitude: latitudeA + (latitudeB - latitudeA) * fraction,
+            });
+        }
+    }
+    return points;
+}
+
+/**
+ * Tap a real painted clue outline. Candidates come from the same geometry the
+ * map draws; the first one that projects inside the viewport and outside the
+ * clue panel is clicked, so the journey cannot fall back to a region centre.
+ */
+async function clickClueBoundary(page: Page, index: number) {
+    await closeCluePanel(page);
+    const clue = await page.evaluate((wanted) => {
+        const raw = localStorage.getItem("jetlag-helper-state");
+        const saved = raw ? (JSON.parse(raw) as SavedState) : null;
+        return saved?.clues[wanted] ?? null;
+    }, index);
+    if (!clue) throw new Error(`No saved clue at index ${index}.`);
+
+    const rings: [number, number][][] = clue.kind === "radar"
+        ? [circle(
+            [clue.center.longitude, clue.center.latitude],
+            clue.radiusMiles,
+            { units: "miles", steps: 64 }
+        ).geometry.coordinates[0] as [number, number][]]
+        : clue.area.type === "Polygon"
+            ? clue.area.coordinates as [number, number][][]
+            : clue.area.coordinates.flatMap(
+                (polygon) => polygon as [number, number][][]
+            );
+    const candidates = rings.flatMap(sampleRing);
+
+    for (const point of candidates) {
+        try {
+            const { x, y } = await mapScreenFor(page, point);
+            await page.mouse.click(x, y);
+            await page.locator(`${PANEL}[data-panel-view="clues"]`).waitFor();
+            return;
+        } catch {
+            // Try the next point on the outline.
+        }
+    }
+    throw new Error(`No visible boundary point for clue ${index}.`);
+}
+
 async function matchingClue(page: Page, map: "Theaters" | "Districts") {
     await closeCluePanel(page);
     await setMapStatus(page, map);
@@ -553,7 +663,7 @@ async function clearLandmarks(page: Page) {
 }
 
 async function askMatchingCategory(page: Page, category: number) {
-    await openViewNamed(page, "matching");
+    if ((await panelView(page)) !== "matching") await openViewNamed(page, "matching");
     await page.locator(`[data-testid="matching-category"][data-category="${category}"]`).click();
 }
 
@@ -1264,6 +1374,21 @@ export const seeker = host<
             case "editRadarCenter":
                 await editRadarCenter(page, action);
                 break;
+            case "clickClueBoundary":
+                await clickClueBoundary(page, action.index);
+                break;
+            case "editClue":
+                await openClueEditor(page, action.index);
+                break;
+            case "saveClueEdits":
+                await saveClueEdits(page);
+                break;
+            case "cancelClueEdit":
+                await cancelClueEdit(page);
+                break;
+            case "editThermometerTarget":
+                await editThermometerTarget(page, action.preset);
+                break;
             case "reload": {
                 await page.reload();
                 await page.locator(".mapboxgl-canvas").waitFor();
@@ -1758,6 +1883,10 @@ export const seeker = host<
                 },
                 pinVisible,
                 settingsOpen: Boolean(document.querySelector('[data-testid="settings-panel"]')),
+                zapperOffered: Boolean(
+                    document.querySelector('[data-testid="settings-panel"]')
+                        ?.textContent?.includes("Zapper")
+                ),
                 settingsGroups: {
                     appearance: Boolean(document.querySelector('[data-testid="settings-appearance"]')),
                     game: Boolean(document.querySelector('[data-testid="settings-game"]')),
@@ -1805,6 +1934,9 @@ export const seeker = host<
             kinds: clues.map((clue) => clue.kind),
             matchingMetadata: clues.map((clue) =>
                 clue.kind === "matching" ? clue.matching ?? null : null
+            ),
+            thermometerMetadata: clues.map((clue) =>
+                clue.kind === "thermometer" ? clue.thermometer ?? null : null
             ),
             answers: clues.map((clue) => clue.answer),
             enabled: clues.map((clue) => clue.enabled),

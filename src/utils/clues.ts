@@ -12,6 +12,7 @@ import {
 } from "@turf/turf";
 import type { Feature, MultiPolygon, Polygon } from "geojson";
 import type { MatchingMetadata } from "./matchingMetadata.ts";
+import type { ThermometerMetadata } from "./thermometerMetadata.ts";
 
 export type Area = Polygon | MultiPolygon;
 
@@ -44,6 +45,8 @@ export type Clue = ClueBase &
               location?: { point: CluePoint; label: string };
               /** Matching only: the category and occurrence this clue came from. */
               matching?: MatchingMetadata;
+              /** Thermometer only: the endpoints and target that formed the split. */
+              thermometer?: ThermometerMetadata;
           }
     );
 

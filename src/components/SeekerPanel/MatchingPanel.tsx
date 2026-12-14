@@ -27,6 +27,11 @@ export type MatchingPanelProps = {
     onPreviewAnswerChange: (answer: QuestionAnswer) => void;
     onSave: (answer: Clue["answer"]) => void;
     onDiscardDraft: () => void;
+    /** The panel is correcting a recorded clue rather than a draft. */
+    editing: boolean;
+    canSaveEdits: boolean;
+    onSaveEdits: () => void;
+    onCancelEdit: () => void;
 };
 
 function locationText(
@@ -88,6 +93,10 @@ export default function MatchingPanel({
     onPreviewAnswerChange,
     onSave,
     onDiscardDraft,
+    editing,
+    canSaveEdits,
+    onSaveEdits,
+    onCancelEdit,
 }: MatchingPanelProps) {
     const distance = formatMiles(selection?.distanceMiles ?? null);
     const isDistrict = category === MapStatus.SUPERVISOR_DISTRICTS;
@@ -103,9 +112,11 @@ export default function MatchingPanel({
             data-overridden={isOverridden ? "true" : "false"}
         >
             <p className={styles.direction} data-testid="matching-directions">
-                {isDistrict
-                    ? "Search a category. The district containing your point is the question."
-                    : "Search a category. The nearest landmark’s region is the question."}
+                {editing
+                    ? "Correct the recorded question. Save keeps its place in history; cancel leaves it unchanged."
+                    : isDistrict
+                        ? "Search a category. The district containing your point is the question."
+                        : "Search a category. The nearest landmark’s region is the question."}
             </p>
             <LandmarkCategoryPicker
                 values={category === null ? [] : [category]}
@@ -266,7 +277,17 @@ export default function MatchingPanel({
                         role="group"
                         aria-label="Record the hider's answer"
                     >
-                        {([
+                        {editing ? (
+                            <button
+                                type="button"
+                                disabled={!canSaveEdits}
+                                onClick={onSaveEdits}
+                                data-testid="matching-save-edits"
+                            >
+                                <span>Save</span>
+                                <strong>changes</strong>
+                            </button>
+                        ) : ([
                             ["keep", "Yes, same"],
                             ["exclude", "No, different"],
                         ] as const).map(([answer, label]) => (
@@ -288,10 +309,10 @@ export default function MatchingPanel({
                 <button
                     type="button"
                     className={styles.text}
-                    onClick={onDiscardDraft}
-                    data-testid="matching-discard-draft"
+                    onClick={editing ? onCancelEdit : onDiscardDraft}
+                    data-testid={editing ? "matching-cancel-edit" : "matching-discard-draft"}
                 >
-                    Discard draft
+                    {editing ? "Cancel edit" : "Discard draft"}
                 </button>
             </div>
         </div>

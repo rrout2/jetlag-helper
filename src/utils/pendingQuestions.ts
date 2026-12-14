@@ -6,6 +6,7 @@ import {
     type ConfiguredQuestion,
     type QuestionAnswer,
 } from "./questionOutcome.ts";
+import { isThermometerMetadata } from "./thermometerMetadata.ts";
 
 /**
  * A configured question set aside until the hider replies. It keeps the whole
@@ -69,6 +70,13 @@ function isConfiguredQuestion(value: unknown): value is ConfiguredQuestion {
         question.kind === "matching" &&
         question.matching !== undefined &&
         !isMatchingMetadata(question.matching)
+    ) {
+        return false;
+    }
+    if (
+        question.kind === "thermometer" &&
+        question.thermometer !== undefined &&
+        !isThermometerMetadata(question.thermometer)
     ) {
         return false;
     }

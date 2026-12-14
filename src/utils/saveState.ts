@@ -4,6 +4,7 @@ import { polygonArea, type Area, type Clue, type CluePoint } from "./clues.ts";
 import { normalizeLandmarkLayers, type LandmarkLayer } from "./landmarkLayers.ts";
 import { isMatchingMetadata } from "./matchingMetadata.ts";
 import { isPendingQuestion, type PendingQuestion } from "./pendingQuestions.ts";
+import { isThermometerMetadata } from "./thermometerMetadata.ts";
 
 export const GAME_STORAGE_KEY = "jetlag-helper-state";
 export const PREFERENCES_STORAGE_KEY = "jetlag-helper-preferences";
@@ -41,7 +42,6 @@ export type DisplayPreferences = {
     landmarkLayers: number[];
     overlayVisible: boolean;
     clueBoundariesVisible: boolean;
-    zapperMode: boolean;
     highlightMyPolygon: boolean;
     viewState: ViewState;
 };
@@ -52,7 +52,6 @@ export const DEFAULT_DISPLAY_PREFERENCES: DisplayPreferences = {
     landmarkLayers: [],
     overlayVisible: true,
     clueBoundariesVisible: true,
-    zapperMode: false,
     highlightMyPolygon: false,
     viewState: DEFAULT_VIEW_STATE,
 };
@@ -105,6 +104,7 @@ function isSavedClue(value: unknown): value is Clue {
         (clue.location === undefined ||
             (typeof clue.location?.label === "string" && isCluePoint(clue.location.point))) &&
         (clue.matching === undefined || isMatchingMetadata(clue.matching)) &&
+        (clue.thermometer === undefined || isThermometerMetadata(clue.thermometer)) &&
         isArea(clue.area);
 }
 
@@ -229,7 +229,7 @@ function hasPreferences(value: unknown): boolean {
     if (!value || typeof value !== "object") return false;
     return ["isDarkMode", "mapStatus", "landmarkLayers", "overlayVisible",
         "clueBoundariesVisible", "showEliminatedAreas",
-        "zapperMode", "highlightMyPolygon", "viewState"]
+        "highlightMyPolygon", "viewState"]
         .some((key) => key in value);
 }
 
@@ -264,8 +264,6 @@ export function loadDisplayPreferences(): DisplayPreferences | null {
             clueBoundariesVisible: typeof data?.clueBoundariesVisible === "boolean"
                 ? data.clueBoundariesVisible
                 : DEFAULT_DISPLAY_PREFERENCES.clueBoundariesVisible,
-            zapperMode: typeof data?.zapperMode === "boolean"
-                ? data.zapperMode : DEFAULT_DISPLAY_PREFERENCES.zapperMode,
             highlightMyPolygon: typeof data?.highlightMyPolygon === "boolean"
                 ? data.highlightMyPolygon : DEFAULT_DISPLAY_PREFERENCES.highlightMyPolygon,
             viewState: isViewState(data?.viewState)

@@ -36,8 +36,11 @@ export type CluePanelProps = {
     onSaveRadar: (answer: Clue["answer"]) => void;
     onSetAsideRadar: () => void;
     onDiscardDraft: () => void;
+    /** Leave an edit without changing the recorded clue. */
+    onCancelEdit: () => void;
     editedRadar: RadarClue | null;
-    onEditRadar: (clue: RadarClue) => void;
+    /** Open the shared editor for any question that has an editable configuration. */
+    onEditClue: (clue: Clue) => void;
     onUpdateClue: (clue: Clue) => void;
     onRemoveClue: (id: string) => void;
     isPlacingRadar: boolean;
@@ -321,7 +324,7 @@ function RadarForm(props: CluePanelProps) {
             )}
             <div className={styles.footer}>
                 {props.editedRadar ? (
-                    <button type="button" className={styles.text} onClick={props.onClose}
+                    <button type="button" className={styles.text} onClick={props.onCancelEdit}
                         data-testid="radar-cancel">Cancel edit</button>
                 ) : (
                     <button type="button" className={styles.text} onClick={props.onDiscardDraft}
@@ -481,14 +484,16 @@ function ClueLog(props: CluePanelProps) {
                                 Remove
                             </button>
                         </div>
-                        {clue.kind === "radar" && (
+                        {clue.kind !== "legacy" && (
                             <div className={styles.rowMeta}>
-                                <span className={styles.coords}>
-                                    {coords(clue.center)} <em>lat, lng</em>
-                                </span>
                                 <button type="button" className={styles.text}
-                                    onClick={() => props.onEditRadar(clue)}
-                                    data-testid="clue-edit-center">Edit center</button>
+                                    onClick={() => props.onEditClue(clue)}
+                                    aria-label={`Edit ${name}`}
+                                    data-testid="clue-edit">
+                                    {clue.kind === "radar" ? (
+                                        <span data-testid="clue-edit-center">Edit center</span>
+                                    ) : "Edit question"}
+                                </button>
                             </div>
                         )}
                         {clue.kind !== "radar" && clue.location && (
