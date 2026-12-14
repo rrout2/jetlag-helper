@@ -51,6 +51,37 @@ test("a draft with no center still keeps the radius while the seeker plans", (t)
     });
 });
 
+test("a thermometer draft round-trips both endpoints and its target", (t) => {
+    const stored = useStorage(t);
+    const draft = {
+        kind: "thermometer" as const,
+        start: { longitude: -122.4194, latitude: 37.7749 },
+        finish: { longitude: -122.4094, latitude: 37.7849 },
+        target: "1",
+    };
+
+    saveQuestionDraft(draft);
+
+    assert.deepEqual(loadQuestionDraft(), draft);
+    assert.ok(stored.has(DRAFT_STORAGE_KEY));
+});
+
+test("a thermometer draft can be saved before either endpoint is placed", (t) => {
+    useStorage(t);
+    saveQuestionDraft({
+        kind: "thermometer",
+        start: null,
+        finish: null,
+        target: "2",
+    });
+    assert.deepEqual(loadQuestionDraft(), {
+        kind: "thermometer",
+        start: null,
+        finish: null,
+        target: "2",
+    });
+});
+
 test("invalid or unknown drafts are ignored", (t) => {
     useStorage(t, {
         [DRAFT_STORAGE_KEY]: JSON.stringify({

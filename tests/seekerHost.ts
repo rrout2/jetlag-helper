@@ -586,19 +586,21 @@ async function askThermometerClue(page: Page) {
     // Matching markers would swallow the thermometer's map clicks.
     await setMapStatus(page, "None");
     await openViewNamed(page, "thermometer");
-    await page.getByTestId("thermometer-distance").filter({ hasText: "Custom" }).click();
-    await page.getByTestId("thermometer-add").click();
-    await page.getByText("Click to place first point").waitFor();
-    await closeCluePanel(page);
-    await page.mouse.click(250, 200);
-    await page.getByText("Click to place second point").waitFor();
-    await page.mouse.click(500, 200);
-    await page.getByText("Click to place second point").waitFor({ state: "hidden" });
-    await page.locator(MARKERS).first().click();
-    const popup = page.locator(POPUP);
-    await popup.waitFor();
-    await popup.getByRole("button", { name: "Eliminate", exact: true }).click();
-    await popup.waitFor({ state: "hidden" });
+    await page.getByTestId("thermometer-place-start").click();
+    await page
+        .getByTestId("thermometer-directions")
+        .filter({ hasText: "Click the map to place the start" })
+        .waitFor();
+    await page.mouse.click(520, 180);
+    await page.getByTestId("thermometer-place-finish").click();
+    await page
+        .getByTestId("thermometer-directions")
+        .filter({ hasText: "Click the map to place the finish" })
+        .waitFor();
+    await page.mouse.click(620, 420);
+    await page.getByTestId("thermometer-save-colder").click();
+    await page.getByTestId("answer-summary").waitFor();
+    await page.locator(PANEL).waitFor({ state: "detached" });
 }
 
 async function pickRadarAt(page: Page, at: { x: number; y: number } = DEFAULT_RADAR_POINT) {

@@ -1,4 +1,9 @@
 import type { CluePoint } from "./clues.ts";
+import {
+    isThermometerDraft,
+    sameThermometerDraft,
+    type ThermometerDraft,
+} from "./thermometerQuestion.ts";
 
 /**
  * One in-progress question at a time. Drafts live under their own key so a
@@ -15,7 +20,7 @@ export type RadarDraft = {
     radius: string;
 };
 
-export type QuestionDraft = RadarDraft;
+export type QuestionDraft = RadarDraft | ThermometerDraft;
 
 function isCluePoint(value: unknown): value is CluePoint {
     const point = value as CluePoint | null;
@@ -23,12 +28,16 @@ function isCluePoint(value: unknown): value is CluePoint {
         Number.isFinite(point.longitude) && Number.isFinite(point.latitude);
 }
 
-function isQuestionDraft(value: unknown): value is QuestionDraft {
+function isRadarDraft(value: unknown): value is RadarDraft {
     const draft = value as Partial<RadarDraft> | null;
     return draft !== null && typeof draft === "object" &&
         draft.kind === "radar" &&
         (draft.center === null || isCluePoint(draft.center)) &&
         typeof draft.radius === "string";
+}
+
+function isQuestionDraft(value: unknown): value is QuestionDraft {
+    return isRadarDraft(value) || isThermometerDraft(value);
 }
 
 export function loadQuestionDraft(): QuestionDraft | null {
@@ -64,11 +73,14 @@ export function sameQuestionDraft(
     b: QuestionDraft | null
 ): boolean {
     if (a === null || b === null) return a === b;
-    return a.kind === b.kind &&
-        (a.center === null
-            ? b.center === null
-            : b.center !== null &&
-              a.center.longitude === b.center.longitude &&
-              a.center.latitude === b.center.latitude) &&
-        a.radius === b.radius;
+    if (a.kind === "radar") {
+        return b.kind === "radar" &&
+            (a.center === null
+                ? b.center === null
+                : b.center !== null &&
+                  a.center.longitude === b.center.longitude &&
+                  a.center.latitude === b.center.latitude) &&
+            a.radius === b.radius;
+    }
+    return b.kind === "thermometer" && sameThermometerDraft(a, b);
 }
