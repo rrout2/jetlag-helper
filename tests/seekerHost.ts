@@ -53,7 +53,15 @@ export type SeekerAction =
     | { op: "phoneNav" }
     | { op: "phonePickRadar" }
     | { op: "pickRadarAt"; at?: { x: number; y: number } }
-    | { op: "dragPanel"; dy: number };
+    | { op: "dragPanel"; dy: number }
+    | { op: "openSettings" }
+    | { op: "setDarkMode"; dark: boolean }
+    | { op: "setMapStyle"; status: string }
+    | { op: "startNewGame" }
+    | { op: "viewArchive"; index: number }
+    | { op: "restoreArchive"; index: number }
+    | { op: "deleteArchive"; index: number }
+    | { op: "clearLocalData" };
 
 type ClueRow = {
     kind: string | null;
@@ -61,6 +69,15 @@ type ClueRow = {
     enabled: boolean;
     conflictCause: boolean;
 };
+
+type ArchiveRow = {
+    clueCount: number | null;
+    remaining: string | null;
+    date: string | null;
+    details: string | null;
+};
+
+type GameArchiveSnapshot = { clueCount: number; remainingFraction: number | null };
 
 export type SeekerSnapshot = {
     thermometers: number;
@@ -96,10 +113,14 @@ export type SeekerSnapshot = {
     pinVisible: boolean;
     controls: { ask: boolean; radar: boolean; matching: boolean; thermometer: boolean; layers: boolean };
     mapStatus: number | null;
+    /** Settings and local game management. */
+    settingsOpen: boolean;
+    settingsGroups: { appearance: boolean; game: boolean; data: boolean };
+    archives: ArchiveRow[];
+    savedArchives: { clueCount: number; remainingFraction: number | null }[];
 };
 
-const PANEL = '[data-testid="clue-panel-body"]';
-const SOURCE_COLOR = { r: 0x16, g: 0x85, b: 0x79 };
+const PANEL = '[data-testid="clue-panel-body"]';const SOURCE_COLOR = { r: 0x16, g: 0x85, b: 0x79 };
 const SOURCE_COLOR_TOLERANCE = 50;
 const DEFAULT_RADAR_POINT = { x: 650, y: 140 };
 const SECOND_RADAR_POINT = { x: 650, y: 500 };
@@ -389,6 +410,89 @@ async function dragPanel(page: Page, dy: number) {
     await page.mouse.up();
 }
 
+const SETTINGS_PANEL = '[data-testid="settings-panel"]';
+
+async function openSettingsPanel(page: Page) {
+    if (!(await page.locator(SETTINGS_PANEL).count())) {
+        await page.getByRole("button", { name: "Map settings" }).click();
+    }
+    await page.locator(SETTINGS_PANEL).waitFor();
+}
+
+async function waitForReload(page: Page) {
+    // A reload keeps the old document alive until navigation commits, so wait
+    // for a token set just before the click to disappear.
+    await page.waitForFunction(() => !("__tearReloadToken" in window));
+    await page.locator(".mapboxgl-canvas").waitFor();
+    await page.locator('[data-testid="remaining-percent"]').waitFor();
+}
+
+async function markReload(page: Page) {
+    await page.evaluate(() => {
+        (window as Window & { __tearReloadToken?: boolean }).__tearReloadToken = true;
+    });
+}
+
+async function setDarkMode(page: Page, dark: boolean) {
+    await openSettingsPanel(page);
+    const toggle = page.getByLabel("Dark Mode");
+    if ((await toggle.isChecked()) !== dark) {
+        await toggle.click();
+    }
+    // Close through the popover backdrop so the next action starts from the map.
+    const popover = page.locator(".MuiPopover-root").filter({ hasText: "Dark Mode" });
+    const backdrop = popover.locator(".MuiBackdrop-root");
+    if (await backdrop.count()) await backdrop.click({ position: { x: 60, y: 60 } });
+    else await page.getByRole("button", { name: "Map settings" }).click();
+    await page.locator(SETTINGS_PANEL).waitFor({ state: "detached" });
+}
+
+async function startNewGame(page: Page) {
+    await openSettingsPanel(page);
+    await page.getByTestId("settings-new-game").click();
+    await page.locator(SETTINGS_PANEL).waitFor({ state: "detached" });
+    await page.locator('[data-testid="remaining-percent"]').waitFor();
+}
+
+async function archiveRow(page: Page, index: number) {
+    const row = page.getByTestId("archive-row").nth(index);
+    await row.waitFor();
+    return row;
+}
+
+async function viewArchive(page: Page, index: number) {
+    await openSettingsPanel(page);
+    await (await archiveRow(page, index)).getByTestId("archive-view").click();
+    await page.getByTestId("archive-details").waitFor();
+}
+
+async function restoreArchive(page: Page, index: number) {
+    await openSettingsPanel(page);
+    await (await archiveRow(page, index)).getByTestId("archive-restore").click();
+    await page.locator(SETTINGS_PANEL).waitFor({ state: "detached" });
+    const savedClues = await page.evaluate(() => {
+        const raw = localStorage.getItem("jetlag-helper-state");
+        return raw ? (JSON.parse(raw) as SavedState).clues.length : 0;
+    });
+    await page
+        .getByTestId("nav-clues")
+        .filter({ hasText: String(savedClues) })
+        .waitFor();
+}
+
+async function deleteArchive(page: Page, index: number) {
+    await openSettingsPanel(page);
+    await (await archiveRow(page, index)).getByTestId("archive-delete").click();
+}
+
+async function clearLocalData(page: Page) {
+    await openSettingsPanel(page);
+    await page.getByTestId("settings-clear-data").click();
+    await markReload(page);
+    await page.getByTestId("clear-data-confirm").click();
+    await waitForReload(page);
+}
+
 /**
  * The remaining-area source is only painted on the map canvas, so verify it
  * black-box: screenshot the canvas and look for its teal stroke color.
@@ -555,6 +659,30 @@ export const seeker = host<
             case "dragPanel":
                 await dragPanel(page, action.dy);
                 break;
+            case "openSettings":
+                await openSettingsPanel(page);
+                break;
+            case "setDarkMode":
+                await setDarkMode(page, action.dark);
+                break;
+            case "setMapStyle":
+                await setMapStatus(page, action.status);
+                break;
+            case "startNewGame":
+                await startNewGame(page);
+                break;
+            case "viewArchive":
+                await viewArchive(page, action.index);
+                break;
+            case "restoreArchive":
+                await restoreArchive(page, action.index);
+                break;
+            case "deleteArchive":
+                await deleteArchive(page, action.index);
+                break;
+            case "clearLocalData":
+                await clearLocalData(page);
+                break;
             case "toggleRemainingOverlay":
                 await toggleRemainingOverlay(page);
                 break;
@@ -588,6 +716,7 @@ export const seeker = host<
             return {
                 saved,
                 preferences,
+                archivesRaw: localStorage.getItem("jetlag-helper-archives"),
                 rows,
                 panel:
                     document
@@ -664,6 +793,22 @@ export const seeker = host<
                     labels: buttons.map((button) => button?.textContent?.trim() ?? ""),
                 },
                 pinVisible,
+                settingsOpen: Boolean(document.querySelector('[data-testid="settings-panel"]')),
+                settingsGroups: {
+                    appearance: Boolean(document.querySelector('[data-testid="settings-appearance"]')),
+                    game: Boolean(document.querySelector('[data-testid="settings-game"]')),
+                    data: Boolean(document.querySelector('[data-testid="settings-data"]')),
+                },
+                archives: Array.from(document.querySelectorAll('[data-testid="archive-row"]')).map(
+                    (row) => ({
+                        clueCount: Number(row.getAttribute("data-clue-count")),
+                        remaining: row.getAttribute("data-remaining"),
+                        date: row.getAttribute("data-started-at"),
+                        details:
+                            row.querySelector('[data-testid="archive-details"]')
+                                ?.textContent?.replace(/\s+/g, " ").trim() ?? null,
+                    })
+                ),
                 controls: {
                     ask: Boolean(document.querySelector('[data-testid="ask-panel"]')),
                     radar: Boolean(document.querySelector('[data-testid="radar-form"]')),
@@ -699,6 +844,12 @@ export const seeker = host<
             overlayVisible,
             isDarkMode: state.preferences?.isDarkMode ?? false,
             savedVersion: state.saved?.version ?? null,
+            savedArchives: state.archivesRaw
+                ? (JSON.parse(state.archivesRaw) as GameArchiveSnapshot[]).map((archive) => ({
+                    clueCount: archive.clueCount,
+                    remainingFraction: archive.remainingFraction,
+                }))
+                : [],
             ...mapUi,
             mapStatus: state.preferences?.mapStatus ?? state.saved?.mapStatus ?? null,
         };

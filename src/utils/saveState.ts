@@ -5,7 +5,7 @@ import { polygonArea, type Area, type Clue, type CluePoint } from "./clues.ts";
 export const GAME_STORAGE_KEY = "jetlag-helper-state";
 export const PREFERENCES_STORAGE_KEY = "jetlag-helper-preferences";
 const RECOVERY_KEY = `${GAME_STORAGE_KEY}-recovery`;
-const CURRENT_VERSION = 2;
+export const CURRENT_SAVE_VERSION = 2;
 
 type Point = { longitude: number; latitude: number; name?: string };
 type ViewState = { longitude: number; latitude: number; zoom?: number };
@@ -23,7 +23,7 @@ export type ThermometerPair = {
  * saved deductions.
  */
 export type SavedState = {
-    version: typeof CURRENT_VERSION;
+    version: typeof CURRENT_SAVE_VERSION;
     clues: Clue[];
     thermometerPairs: ThermometerPair[];
 };
@@ -128,7 +128,7 @@ function migrateState(saved: LegacyState, raw: string): SavedState {
     });
 
     return {
-        version: CURRENT_VERSION,
+        version: CURRENT_SAVE_VERSION,
         clues,
         thermometerPairs: saved.thermometerPairs ?? [],
     };
@@ -149,11 +149,11 @@ export function loadSavedState(): SavedState | null {
         if (!raw) return null;
         const data = JSON.parse(raw);
         if (data?.version === 1) return migrateState(data as LegacyState, raw);
-        if (data?.version !== CURRENT_VERSION || !Array.isArray(data.clues)) return null;
+        if (data?.version !== CURRENT_SAVE_VERSION || !Array.isArray(data.clues)) return null;
         const clues = data.clues.filter(isSavedClue) as Clue[];
         if (clues.length !== data.clues.length) preserveRejectedSave(raw);
         return {
-            version: CURRENT_VERSION,
+            version: CURRENT_SAVE_VERSION,
             clues,
             thermometerPairs: Array.isArray(data.thermometerPairs)
                 ? data.thermometerPairs as ThermometerPair[]
@@ -165,11 +165,38 @@ export function loadSavedState(): SavedState | null {
     }
 }
 
+let savingSuspended = false;
+
+/**
+ * Stops the debounced writers from persisting React state. Used when local
+ * data is being removed: the pagehide flush would otherwise write the old
+ * game back after the reload starts.
+ */
+export function suspendLocalSaves() {
+    savingSuspended = true;
+}
+
 export function saveState(state: Omit<SavedState, "version">) {
+    if (savingSuspended) return;
     try {
-        localStorage.setItem(GAME_STORAGE_KEY, JSON.stringify({ ...state, version: CURRENT_VERSION }));
+        const stored = loadSavedGameRecord();
+        localStorage.setItem(GAME_STORAGE_KEY, JSON.stringify({
+            ...(stored ?? {}),
+            ...state,
+            version: stored?.version ?? CURRENT_SAVE_VERSION,
+        }));
     } catch (e) {
         console.error("Failed to save state:", e);
+    }
+}
+
+/** Removes only the active game, leaving preferences and archives. */
+export function clearSavedGameRecord() {
+    try {
+        localStorage.removeItem(GAME_STORAGE_KEY);
+        localStorage.removeItem(RECOVERY_KEY);
+    } catch (error) {
+        console.error("Failed to clear the active game:", error);
     }
 }
 
@@ -222,6 +249,7 @@ export function loadDisplayPreferences(): DisplayPreferences | null {
 }
 
 export function saveDisplayPreferences(preferences: DisplayPreferences) {
+    if (savingSuspended) return;
     try {
         localStorage.setItem(PREFERENCES_STORAGE_KEY, JSON.stringify(preferences));
     } catch (e) {
@@ -231,4 +259,30 @@ export function saveDisplayPreferences(preferences: DisplayPreferences) {
 
 export function loadDarkModeFromStorage(): boolean {
     return loadDisplayPreferences()?.isDarkMode ?? false;
+}
+
+/**
+ * The full active-game record as stored, so archiving can carry fields added by
+ * later question types without knowing their shape.
+ */
+export function loadSavedGameRecord(): Record<string, unknown> | null {
+    try {
+        const raw = localStorage.getItem(GAME_STORAGE_KEY);
+        if (!raw) return null;
+        const data = JSON.parse(raw);
+        return data && typeof data === "object" && !Array.isArray(data) ? data : null;
+    } catch (error) {
+        console.error("Failed to read the saved game record:", error);
+        return null;
+    }
+}
+
+/** Removes the active game and display preferences, including recovery copies. */
+export function clearLocalData() {
+    clearSavedGameRecord();
+    try {
+        localStorage.removeItem(PREFERENCES_STORAGE_KEY);
+    } catch (error) {
+        console.error("Failed to clear display preferences:", error);
+    }
 }
