@@ -32,7 +32,24 @@ export type SeekerAction =
     | { op: "reload" }
     | { op: "matchingClue" }
     | { op: "districtClue" }
-    | { op: "thermometerClue" };
+    | { op: "thermometerClue" }
+    | { op: "noop" }
+    | { op: "dismissAskHint" }
+    | { op: "openAsk" }
+    | { op: "openLayers" }
+    | { op: "askRadar" }
+    | { op: "askMatching" }
+    | { op: "askThermometer" }
+    | { op: "panelBack" }
+    | { op: "collapsePanel" }
+    | { op: "reopenPanel" }
+    | { op: "askMatchingClue" }
+    | { op: "askThermometerClue" }
+    | { op: "toggleLayersOverlay" }
+    | { op: "phoneNav" }
+    | { op: "phonePickRadar" }
+    | { op: "pickRadarAt"; at?: { x: number; y: number } }
+    | { op: "dragPanel"; dy: number };
 
 type ClueRow = {
     kind: string | null;
@@ -57,6 +74,19 @@ export type SeekerSnapshot = {
     rows: ClueRow[];
     remainingOverlay: boolean;
     savedVersion: number | null;
+    /** Map-first navigation state. */
+    askHint: boolean;
+    hintDismissed: boolean;
+    canGoBack: boolean;
+    panelCollapsed: boolean;
+    panelRect: { left: number; top: number; right: number; bottom: number } | null;
+    viewport: { width: number; height: number };
+    nav: { reachable: boolean; lowerHalf: boolean; labels: string[] };
+    /** The pending radar center pin is on screen and clear of the open panel. */
+    pinVisible: boolean;
+    controls: { ask: boolean; radar: boolean; matching: boolean; thermometer: boolean; layers: boolean };
+    overlayVisible: boolean;
+    mapStatus: number | null;
 };
 
 const PANEL = '[data-testid="clue-panel-body"]';
@@ -73,9 +103,34 @@ async function panelView(page: Page): Promise<string | null> {
 
 async function openView(page: Page, view: "radar" | "clues") {
     if ((await panelView(page)) !== view) {
-        await page.getByTestId(view === "radar" ? "clue-toolbar-radar" : "clue-toolbar-clues").click();
+        if (view === "clues") {
+            await page.getByTestId("nav-clues").click();
+        } else {
+            if ((await panelView(page)) !== "ask") await page.getByTestId("nav-ask").click();
+            await page.getByTestId("ask-radar").click();
+        }
     }
     await page.locator(`${PANEL}[data-panel-view="${view}"]`).waitFor();
+}
+
+async function openAsk(page: Page) {
+    if ((await panelView(page)) !== "ask") await page.getByTestId("nav-ask").click();
+    await page.locator(`${PANEL}[data-panel-view="ask"]`).waitFor();
+}
+
+async function openViewNamed(page: Page, view: "ask" | "matching" | "thermometer") {
+    if (view === "ask") {
+        await openAsk(page);
+        return;
+    }
+    await openAsk(page);
+    await page.getByTestId(`ask-${view}`).click();
+    await page.locator(`${PANEL}[data-panel-view="${view}"]`).waitFor();
+}
+
+async function openLayers(page: Page) {
+    if ((await panelView(page)) !== "layers") await page.getByTestId("nav-layers").click();
+    await page.locator(`${PANEL}[data-panel-view="layers"]`).waitFor();
 }
 
 export async function openClues(page: Page) {
@@ -130,19 +185,26 @@ async function pinOnPhone(page: Page) {
             const { x, y, width, height } = button.getBoundingClientRect();
             return button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
         }));
+        // The map stays visible above an open phone sheet.
+        if (view !== "closed") {
+            await page.waitForFunction((panelSelector) => {
+                const sheet = document.querySelector(panelSelector)?.getBoundingClientRect();
+                return !sheet || sheet.top > innerHeight / 4;
+            }, PANEL);
+        }
     }
 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByTestId("radar-pick-map").click();
-    // This tap is accessible during placement but covered when the radius controls expand.
-    await page.mouse.click(203, 400);
+    // The bottom sheet leaves the upper map tappable while the pin is placed.
+    await page.mouse.click(203, 200);
     await page.getByTestId("radar-directions").filter({ hasText: "Center pinned" }).waitFor();
-    await page.waitForFunction(([marker, panel]) => {
-        const pin = document.querySelector(marker)?.getBoundingClientRect();
-        const form = document.querySelector(panel)?.getBoundingClientRect();
-        return pin && form && pin.top >= form.bottom && pin.bottom <= innerHeight &&
+    await page.waitForFunction(([pinSelector, panelSelector]) => {
+        const pin = document.querySelector(pinSelector)?.getBoundingClientRect();
+        const sheet = document.querySelector(panelSelector)?.getBoundingClientRect();
+        return pin && sheet && pin.bottom <= sheet.top && pin.top >= 0 &&
             pin.left >= 0 && pin.right <= innerWidth;
-    }, [MARKERS, PANEL]);
+    }, ['[data-testid="radar-center-pin"]', PANEL]);
     await page.getByTestId("radar-save-inside").click();
 }
 
@@ -207,6 +269,85 @@ async function thermometerClue(page: Page) {
     await popup.waitFor();
     await popup.getByRole("button", { name: "Eliminate", exact: true }).click();
     await popup.waitFor({ state: "hidden" });
+}
+
+async function dismissAskHint(page: Page) {
+    await page.getByTestId("ask-hint-dismiss").click();
+    await page.getByTestId("ask-hint").waitFor({ state: "detached" });
+}
+
+async function panelBack(page: Page) {
+    await page.getByTestId("seeker-panel-back").click();
+    await page.locator(`${PANEL}[data-panel-view="ask"]`).waitFor();
+}
+
+async function collapsePanel(page: Page) {
+    await page.getByTestId("seeker-panel-collapse").click();
+    await page.locator(`${PANEL}[data-collapsed="true"]`).waitFor();
+}
+
+async function reopenPanel(page: Page) {
+    await page.getByTestId("seeker-panel-reopen").click();
+    await page.locator(`${PANEL}[data-collapsed="false"]`).waitFor();
+}
+
+async function askMatchingClue(page: Page) {
+    await openViewNamed(page, "matching");
+    await page.getByTestId("matching-category").filter({ hasText: "Theaters" }).click();
+    await closeCluePanel(page);
+    await page.locator(MARKERS).first().click();
+    const popup = page.locator(POPUP);
+    await popup.waitFor();
+    await popup.getByRole("button", { name: "Eliminate", exact: true }).click();
+    await popup.waitFor({ state: "hidden" });
+}
+
+async function askThermometerClue(page: Page) {
+    // Matching markers would swallow the thermometer's map clicks.
+    await setMapStatus(page, "None");
+    await openViewNamed(page, "thermometer");
+    await page.getByTestId("thermometer-distance").filter({ hasText: "Custom" }).click();
+    await page.getByTestId("thermometer-add").click();
+    await page.getByText("Click to place first point").waitFor();
+    await closeCluePanel(page);
+    await page.mouse.click(250, 200);
+    await page.getByText("Click to place second point").waitFor();
+    await page.mouse.click(500, 200);
+    await page.getByText("Click to place second point").waitFor({ state: "hidden" });
+    await page.locator(MARKERS).first().click();
+    const popup = page.locator(POPUP);
+    await popup.waitFor();
+    await popup.getByRole("button", { name: "Eliminate", exact: true }).click();
+    await popup.waitFor({ state: "hidden" });
+}
+
+async function pickRadarAt(page: Page, at: { x: number; y: number } = DEFAULT_RADAR_POINT) {
+    await openViewNamed(page, "radar");
+    await page.getByTestId("radar-pick-map").click();
+    await page.getByTestId("radar-directions").filter({ hasText: "Click the map" }).waitFor();
+    await page.mouse.click(at.x, at.y);
+    await page.getByTestId("radar-directions").filter({ hasText: "Center pinned" }).waitFor();
+}
+
+async function phonePickRadar(page: Page) {
+    await pickRadarAt(page, { x: 203, y: 200 });
+    await page.waitForFunction(([pinSelector, panelSelector]) => {
+        const pin = document.querySelector(pinSelector)?.getBoundingClientRect();
+        const sheet = document.querySelector(panelSelector)?.getBoundingClientRect();
+        return Boolean(pin && sheet && pin.bottom <= sheet.top && pin.top >= 0);
+    }, ['[data-testid="radar-center-pin"]', PANEL]);
+}
+
+async function dragPanel(page: Page, dy: number) {
+    const handle = page.getByTestId("seeker-panel-handle");
+    const box = await handle.boundingBox();
+    if (!box) throw new Error("The seeker panel handle is not visible.");
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y + dy, { steps: 8 });
+    await page.mouse.up();
 }
 
 /**
@@ -303,7 +444,7 @@ export const seeker = host<
                     return raw ? (JSON.parse(raw) as SavedState).clues.length : 0;
                 });
                 await page
-                    .getByTestId("clue-toolbar-clues")
+                    .getByTestId("nav-clues")
                     .filter({ hasText: String(savedClues) })
                     .waitFor();
                 break;
@@ -316,6 +457,58 @@ export const seeker = host<
                 break;
             case "thermometerClue":
                 await thermometerClue(page);
+                break;
+            case "noop":
+                break;
+            case "dismissAskHint":
+                await dismissAskHint(page);
+                break;
+            case "openAsk":
+                await openAsk(page);
+                break;
+            case "openLayers":
+                await openLayers(page);
+                break;
+            case "askRadar":
+                await openViewNamed(page, "radar");
+                break;
+            case "askMatching":
+                await openViewNamed(page, "matching");
+                break;
+            case "askThermometer":
+                await openViewNamed(page, "thermometer");
+                break;
+            case "panelBack":
+                await panelBack(page);
+                break;
+            case "collapsePanel":
+                await collapsePanel(page);
+                break;
+            case "reopenPanel":
+                await reopenPanel(page);
+                break;
+            case "askMatchingClue":
+                await askMatchingClue(page);
+                break;
+            case "askThermometerClue":
+                await askThermometerClue(page);
+                break;
+            case "toggleLayersOverlay":
+                await openLayers(page);
+                await page.getByTestId("layers-overlay").click();
+                break;
+            case "phoneNav":
+                await page.setViewportSize({ width: 390, height: 844 });
+                await page.getByTestId("nav-ask").waitFor();
+                break;
+            case "phonePickRadar":
+                await phonePickRadar(page);
+                break;
+            case "pickRadarAt":
+                await pickRadarAt(page, action.at);
+                break;
+            case "dragPanel":
+                await dragPanel(page, action.dy);
                 break;
         }
         await page.clock.fastForward(SAVE_DELAY_MS);
@@ -353,6 +546,67 @@ export const seeker = host<
         const activeClues = clues.filter((clue) => clue.enabled).length;
         const overlayVisible = state.saved?.overlayVisible ?? true;
         const expectedOverlay = overlayVisible && activeClues > 0 && !state.conflict;
+        const mapUi = await page.evaluate((panelSelector) => {
+            const hint = document.querySelector('[data-testid="ask-hint"]');
+            const panel = document.querySelector(panelSelector);
+            const buttons = ["nav-clues", "nav-ask", "nav-layers"].map((id) =>
+                document.querySelector(`[data-testid="${id}"]`)
+            );
+            const reachable = buttons.every((button) => {
+                if (!button) return false;
+                const { x, y, width, height } = button.getBoundingClientRect();
+                if (width === 0 || height === 0) return false;
+                if (x < 0 || y < 0 || x + width > innerWidth || y + height > innerHeight) {
+                    return false;
+                }
+                const hit = document.elementFromPoint(x + width / 2, y + height / 2);
+                return Boolean(hit && button.contains(hit));
+            });
+            const lowerHalf = buttons.every((button) => {
+                if (!button) return false;
+                const { y, height } = button.getBoundingClientRect();
+                return y + height / 2 > innerHeight / 2;
+            });
+            const pin = document
+                .querySelector('[data-testid="radar-center-pin"]')
+                ?.getBoundingClientRect();
+            const sheet = panel?.getBoundingClientRect();
+            const pinVisible = Boolean(
+                pin &&
+                    pin.top >= 0 &&
+                    pin.left >= 0 &&
+                    pin.right <= innerWidth &&
+                    pin.bottom <= innerHeight &&
+                    (!sheet ||
+                        pin.bottom <= sheet.top ||
+                        pin.right <= sheet.left ||
+                        pin.left >= sheet.right)
+            );
+            return {
+                askHint: Boolean(hint),
+                hintDismissed:
+                    localStorage.getItem("jetlag-helper-ask-hint-dismissed") === "1",
+                canGoBack: Boolean(document.querySelector('[data-testid="seeker-panel-back"]')),
+                panelCollapsed: panel?.getAttribute("data-collapsed") === "true",
+                panelRect: sheet
+                    ? { left: sheet.left, top: sheet.top, right: sheet.right, bottom: sheet.bottom }
+                    : null,
+                viewport: { width: innerWidth, height: innerHeight },
+                nav: {
+                    reachable,
+                    lowerHalf,
+                    labels: buttons.map((button) => button?.textContent?.trim() ?? ""),
+                },
+                pinVisible,
+                controls: {
+                    ask: Boolean(document.querySelector('[data-testid="ask-panel"]')),
+                    radar: Boolean(document.querySelector('[data-testid="radar-form"]')),
+                    matching: Boolean(document.querySelector('[data-testid="matching-panel"]')),
+                    thermometer: Boolean(document.querySelector('[data-testid="thermometer-panel"]')),
+                    layers: Boolean(document.querySelector('[data-testid="layers-panel"]')),
+                },
+            };
+        }, PANEL);
         return {
             thermometers: state.saved?.thermometerPairs.length ?? 0,
             clues: clues.length,
@@ -373,6 +627,9 @@ export const seeker = host<
             rows: state.rows,
             remainingOverlay: await waitForRemainingOverlay(page, expectedOverlay),
             savedVersion: state.saved?.version ?? null,
+            ...mapUi,
+            overlayVisible,
+            mapStatus: state.saved?.mapStatus ?? null,
         };
     },
     close: ({ browser }) => browser.close(),
