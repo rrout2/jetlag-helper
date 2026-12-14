@@ -22,6 +22,9 @@ function answerLabel(record: AnswerRecord): string {
     if (record.question.kind === "radar") {
         return `${ANSWER_TEXT[record.answer]}, ${record.answer === "keep" ? "inside" : "outside"}`;
     }
+    if (record.question.kind === "thermometer") {
+        return record.answer === "keep" ? "Hotter" : "Colder";
+    }
     return `${ANSWER_TEXT[record.answer]}, ${record.answer === "keep" ? "same" : "different"}`;
 }
 

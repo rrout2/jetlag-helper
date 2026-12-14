@@ -166,7 +166,10 @@ export function recordQuestionAnswer(
     clues: readonly Clue[],
     playableArea: Area,
     answer: QuestionAnswer,
-    { id = crypto.randomUUID(), answeredAt = new Date().toISOString() } = {}
+    {
+        id = crypto.randomUUID(),
+        answeredAt = new Date().toISOString(),
+    }: { id?: string; answeredAt?: string } = {}
 ): { clues: Clue[]; record: AnswerRecord } {
     const preview = previewQuestionOutcomes(question, clues, playableArea);
     const outcome = preview[answer];

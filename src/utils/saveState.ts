@@ -2,6 +2,7 @@ import type { Polygon } from "geojson";
 import { DEFAULT_VIEW_STATE } from "../consts/coordinates.ts";
 import { polygonArea, type Area, type Clue, type CluePoint } from "./clues.ts";
 import { normalizeLandmarkLayers, type LandmarkLayer } from "./landmarkLayers.ts";
+import { isPendingQuestion, type PendingQuestion } from "./pendingQuestions.ts";
 
 export const GAME_STORAGE_KEY = "jetlag-helper-state";
 export const PREFERENCES_STORAGE_KEY = "jetlag-helper-preferences";
@@ -27,6 +28,8 @@ export type SavedState = {
     version: typeof CURRENT_SAVE_VERSION;
     clues: Clue[];
     thermometerPairs: ThermometerPair[];
+    /** Configured questions waiting for a reply; they never constrain the search. */
+    pendingQuestions?: PendingQuestion[];
 };
 
 export type DisplayPreferences = {
@@ -159,12 +162,19 @@ export function loadSavedState(): SavedState | null {
         if (data?.version !== CURRENT_SAVE_VERSION || !Array.isArray(data.clues)) return null;
         const clues = data.clues.filter(isSavedClue) as Clue[];
         if (clues.length !== data.clues.length) preserveRejectedSave(raw);
+        const pendingQuestions = Array.isArray(data.pendingQuestions)
+            ? data.pendingQuestions.filter(isPendingQuestion)
+            : [];
+        if (pendingQuestions.length !== (data.pendingQuestions?.length ?? 0)) {
+            preserveRejectedSave(raw);
+        }
         return {
             version: CURRENT_SAVE_VERSION,
             clues,
             thermometerPairs: Array.isArray(data.thermometerPairs)
                 ? data.thermometerPairs as ThermometerPair[]
                 : [],
+            pendingQuestions,
         };
     } catch (error) {
         console.error("Failed to load state:", error);
