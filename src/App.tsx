@@ -45,9 +45,10 @@ import {
     TOP_LEFT,
     BOTTOM_RIGHT,
 } from "./consts/coordinates";
-import { MapStatus, type MapStatusType } from "./consts/mapLayers";
+import { MapStatus, type MapStatusType, LANDMARK_LAYERS } from "./consts/mapLayers";
 import {
     CLUE_BOUNDARY_COLOR,
+    isLandmarkLayer,
     landmarkCoordinates,
     landmarkMarkerStyle,
     normalizeLandmarkLayers,
@@ -112,6 +113,12 @@ import {
     type RadarDraft,
 } from "./utils/questionDraft";
 import {
+    candidateForSelection,
+    landmarkSourceKey,
+    nearestCandidate,
+    type MatchingCandidate,
+} from "./utils/landmarkMatching";
+import {
     previewQuestionOutcomes,
     recordQuestionAnswer,
     undoQuestionAnswer,
@@ -161,6 +168,7 @@ const RADAR_COLOR = "#d88a27";
 const THERMOMETER_START_COLOR = "#2f6fdf";
 const THERMOMETER_FINISH_COLOR = "#d8382f";
 const OUTCOME_COLOR = "#2f8f5b";
+const MATCHING_COLOR = "#4f8fd8";
 const INSPECTED_CLUE_COLOR = "#d8c88a";
 const ANSWER_SUMMARY_MS = 12_000;
 
@@ -253,10 +261,22 @@ function App({ toggleDarkMode }: AppProps) {
         initialDraft?.kind === "radar" ? initialDraft : null;
     const initialThermometerDraft =
         initialDraft?.kind === "thermometer" ? initialDraft : null;
+    const initialMatchingDraft = initialDraft?.kind === "matching" ? initialDraft : null;
     const [draft, setDraft] = useState<QuestionDraft | null>(initialDraft);
     const [replacingKind, setReplacingKind] = useState<QuestionKind | null>(null);
     const [questionSession, setQuestionSession] = useState(0);
     const [capturedLocation, setCapturedLocation] = useState<CluePoint | null>(null);
+    // Matching keeps one search point and the landmark it proposes, including
+    // an explicit override chosen from a marker.
+    const [matchingAnchor, setMatchingAnchor] = useState<CluePoint | null>(
+        initialMatchingDraft?.anchor ?? null
+    );
+    const [matchingChosenKey, setMatchingChosenKey] = useState<string | null>(
+        initialMatchingDraft?.selection?.sourceKey ?? null
+    );
+    const [isPlacingMatching, setIsPlacingMatching] = useState(false);
+    const [matchingPreviewAnswer, setMatchingPreviewAnswer] =
+        useState<QuestionAnswer>("keep");
     const [radarCenter, setRadarCenter] = useState<CluePoint | null>(
         initialRadarDraft?.center ?? null
     );
@@ -426,6 +446,61 @@ function App({ toggleDarkMode }: AppProps) {
         !thermometerCoincident &&
         thermometerPlacing === null &&
         thermometerPanelError === null;
+    const matchingGroup = useMemo(
+        () => questionCategory === null
+            ? null
+            : layerGroups.find(({ layer }) => layer === questionCategory) ?? null,
+        [layerGroups, questionCategory]
+    );
+    const matchingNearest = useMemo<MatchingCandidate | null>(
+        () => matchingGroup
+            ? nearestCandidate(
+                matchingGroup.layer,
+                matchingGroup.points,
+                matchingGroup.cells,
+                matchingAnchor
+            )
+            : null,
+        [matchingGroup, matchingAnchor]
+    );
+    const matchingSelection = useMemo<MatchingCandidate | null>(() => {
+        if (!matchingGroup || matchingChosenKey === null) return matchingNearest;
+        // An override survives reloads but never outlives its category: fall
+        // back to the nearest landmark when the saved marker is gone.
+        return candidateForSelection(
+            matchingGroup.layer,
+            matchingGroup.points,
+            matchingGroup.cells,
+            matchingAnchor,
+            matchingChosenKey
+        ) ?? matchingNearest;
+    }, [matchingGroup, matchingAnchor, matchingChosenKey, matchingNearest]);
+    const matchingIsOverridden = matchingSelection !== null &&
+        (matchingNearest === null ||
+            matchingSelection.sourceKey !== matchingNearest.sourceKey);
+    const matchingQuestion = useMemo<ConfiguredQuestion | null>(
+        () => matchingSelection
+            ? {
+                kind: "matching",
+                area: matchingSelection.area,
+                label: matchingSelection.label,
+                sourceKey: matchingSelection.sourceKey,
+                location: matchingAnchor
+                    ? { point: matchingAnchor, label: "Search point" }
+                    : undefined,
+            }
+            : null,
+        [matchingSelection, matchingAnchor]
+    );
+    const matchingOutcomes = useMemo(
+        () => matchingQuestion && playableArea
+            ? previewQuestionOutcomes(matchingQuestion, clues, playableArea)
+            : null,
+        [matchingQuestion, playableArea, clues]
+    );
+    const matchingOutcomeArea = panelView === "matching" && matchingOutcomes
+        ? matchingOutcomes[matchingPreviewAnswer].area
+        : null;
 
     const { status: locationStatus } = useOpeningLocation({
         active: panelView === "radar" && editingRadarId === null,
@@ -448,6 +523,17 @@ function App({ toggleDarkMode }: AppProps) {
             // The start is captured once and can be re-placed manually; the
             // finish is never taken from GPS.
             setThermometerStart((current) => current ?? point);
+        },
+    });
+
+    const { status: matchingLocationStatus } = useOpeningLocation({
+        active: panelView === "matching",
+        session: questionSession,
+        hasPoint: matchingAnchor !== null,
+        knownPoint: currentLocation,
+        onLocated: (point) => {
+            // A manual point is captured above; this only fills an empty anchor.
+            setMatchingAnchor((current) => current ?? point);
         },
     });
 
@@ -483,6 +569,30 @@ function App({ toggleDarkMode }: AppProps) {
         else clearQuestionDraft();
         setDraft(next);
     }, [panelView, thermometerStart, thermometerFinish, thermometerTarget, draft]);
+
+    useEffect(() => {
+        if (panelView !== "matching") return;
+        const selection = matchingSelection
+            ? {
+                sourceKey: matchingSelection.sourceKey,
+                label: matchingSelection.label,
+                point: matchingSelection.point,
+            }
+            : null;
+        const next: QuestionDraft | null =
+            questionCategory === null && matchingAnchor === null && selection === null
+                ? null
+                : {
+                    kind: "matching",
+                    category: questionCategory,
+                    anchor: matchingAnchor,
+                    selection,
+                };
+        if (sameQuestionDraft(draft, next)) return;
+        if (next) saveQuestionDraft(next);
+        else clearQuestionDraft();
+        setDraft(next);
+    }, [panelView, questionCategory, matchingAnchor, matchingSelection, draft]);
 
     useEffect(() => {
         if (!radarCenter) return;
@@ -785,6 +895,32 @@ function App({ toggleDarkMode }: AppProps) {
         setUndoRestoresPending(null);
     }
 
+    function resetMatchingQuestion() {
+        setQuestionCategory(null);
+        setMatchingAnchor(null);
+        setMatchingChosenKey(null);
+        setIsPlacingMatching(false);
+        setMatchingPreviewAnswer("keep");
+    }
+
+    function saveMatching(answer: Clue["answer"]) {
+        if (!matchingQuestion || !playableArea || isPlacingMatching) return;
+        // The answer goes through the same preview deduction the map uses, so
+        // the recorded territory cannot drift from the shown region.
+        const { clues: next, record } = recordQuestionAnswer(
+            matchingQuestion,
+            clues,
+            playableArea,
+            answer
+        );
+        setClues(next);
+        setAnswerSummary(record);
+        clearQuestionDraft();
+        setDraft(null);
+        resetMatchingQuestion();
+        setPanelView(null);
+    }
+
     function cancelRadar() {
         setRadarCenter(null);
         setRadarRadius(DEFAULT_RADAR_RADIUS);
@@ -864,6 +1000,11 @@ function App({ toggleDarkMode }: AppProps) {
         setRadarRadius(DEFAULT_RADAR_RADIUS);
         setIsPlacingRadar(false);
         resetThermometerQuestion();
+        setQuestionCategory(null);
+        setMatchingAnchor(null);
+        setMatchingChosenKey(null);
+        setIsPlacingMatching(false);
+        setMatchingPreviewAnswer("keep");
         if (closePanelAfter) setPanelView(null);
     }
 
@@ -871,10 +1012,35 @@ function App({ toggleDarkMode }: AppProps) {
         if (placing) {
             setIsPlacingThermometer(false);
             setThermometerPlacing(null);
+            setIsPlacingMatching(false);
             setFocusedMarker(null);
             setShowPopup(false);
         }
         setIsPlacingRadar(placing);
+    }
+
+    function setMatchingPlacement(placing: boolean) {
+        if (placing) {
+            setIsPlacingRadar(false);
+            setIsPlacingThermometer(false);
+            setFocusedMarker(null);
+            setShowPopup(false);
+        }
+        setIsPlacingMatching(placing);
+    }
+
+    function moveMatchingPoint(point: CluePoint) {
+        // An intentional move recalculates the proposal; a marker override
+        // belongs to the old point and must not silently label the new one.
+        setMatchingAnchor(point);
+        setMatchingChosenKey(null);
+        setIsPlacingMatching(false);
+    }
+
+    function chooseMatchingCategory(category: MapStatusType) {
+        setQuestionCategory(isLandmarkLayer(category) ? category : null);
+        setMatchingChosenKey(null);
+        setMatchingPreviewAnswer("keep");
     }
 
     const editedRadar = clues.find((clue) => clue.id === editingRadarId);
@@ -1024,6 +1190,12 @@ function App({ toggleDarkMode }: AppProps) {
             placeThermometerEndpoint(point);
             return;
         }
+        if (isPlacingMatching) {
+            // Phones confirm a crosshair so a finger never hides the point.
+            if (crosshairMode) return;
+            moveMatchingPoint(point);
+            return;
+        }
         if (isPlacingThermometer) {
             handleThermometerPlacement(e);
             return;
@@ -1108,6 +1280,11 @@ function App({ toggleDarkMode }: AppProps) {
         setRadarRadius(DEFAULT_RADAR_RADIUS);
         setEditingRadarId(null);
         setIsPlacingRadar(false);
+        setIsPlacingMatching(false);
+        setQuestionCategory(null);
+        setMatchingAnchor(null);
+        setMatchingChosenKey(null);
+        setMatchingPreviewAnswer("keep");
         setIsPlacingThermometer(false);
         setThermometerFirstPoint(null);
         setThermometerPreview(null);
@@ -1198,6 +1375,12 @@ function App({ toggleDarkMode }: AppProps) {
         if (panelView === "radar" && editingRadarId !== null) cancelRadar();
         if (panelView === "radar") setIsPlacingRadar(false);
         if (panelView === "thermometer") setThermometerPlacing(null);
+        if (panelView === "matching") {
+            setIsPlacingMatching(false);
+            // Closing exits the question, so its temporary layer and proposal
+            // disappear; the saved draft restores them on resume.
+            setMatchingChosenKey(null);
+        }
         setReplacingKind(null);
         setInspectedClueId(null);
         setViewingPendingId(null);
@@ -1215,6 +1398,7 @@ function App({ toggleDarkMode }: AppProps) {
         // leaves the question itself and restores the chosen layers.
         if (panelView === "radar") setIsPlacingRadar(false);
         if (panelView === "thermometer") setThermometerPlacing(null);
+        if (panelView === "matching") setIsPlacingMatching(false);
         setReplacingKind(null);
         if (view !== "clues") setInspectedClueId(null);
         setViewingPendingId(null);
@@ -1225,7 +1409,9 @@ function App({ toggleDarkMode }: AppProps) {
     function openQuestion(kind: QuestionKind, resumeSavedDraft: boolean) {
         setReplacingKind(null);
         setEditingRadarId(null);
-        if (kind !== "matching") setQuestionCategory(null);
+        setQuestionCategory(null);
+        setIsPlacingMatching(false);
+        setMatchingChosenKey(null);
         if (kind === "radar") {
             const saved =
                 resumeSavedDraft && draft?.kind === "radar" ? draft : null;
@@ -1245,6 +1431,21 @@ function App({ toggleDarkMode }: AppProps) {
             setThermometerPlacing(null);
             setThermometerError(null);
             setThermometerPreviewAnswer("keep");
+            setQuestionSession((session) => session + 1);
+        }
+        if (kind === "matching") {
+            const saved =
+                resumeSavedDraft && draft?.kind === "matching" ? draft : null;
+            setQuestionCategory(
+                saved?.category !== null &&
+                saved?.category !== undefined &&
+                isLandmarkLayer(saved.category)
+                    ? saved.category
+                    : null
+            );
+            setMatchingAnchor(saved?.anchor ?? null);
+            setMatchingChosenKey(saved?.selection?.sourceKey ?? null);
+            setMatchingPreviewAnswer("keep");
             setQuestionSession((session) => session + 1);
         }
         setPanelView(kind);
@@ -1280,15 +1481,24 @@ function App({ toggleDarkMode }: AppProps) {
         setIsPlacingRadar(false);
     }
 
+    function confirmMatchingCrosshair() {
+        mapRef.current?.stop();
+        const point = readMapCenter(mapRef.current);
+        if (!point) return;
+        moveMatchingPoint(point);
+    }
+
     function backToAsk() {
         setQuestionCategory(null);
         setThermometerPlacing(null);
+        setIsPlacingMatching(false);
         setPanelView("ask");
     }
 
     function toggleThermometerPlacement() {
         setIsPlacingRadar(false);
         setThermometerPlacing(null);
+        setIsPlacingMatching(false);
         setIsPlacingThermometer(!isPlacingThermometer);
     }
 
@@ -1309,6 +1519,18 @@ function App({ toggleDarkMode }: AppProps) {
                     draft.start ? "start pinned" : "start pending",
                     draft.finish ? "finish pinned" : "finish pending",
                 ].join(" · "),
+            }
+            : draft?.kind === "matching"
+            ? {
+                kind: "matching" as const,
+                label: "Matching",
+                detail: [
+                    draft.category === null
+                        ? "No category selected"
+                        : LANDMARK_LAYERS.find(({ value }) => value === draft.category)?.label ??
+                          "Category selected",
+                    draft.selection?.label,
+                ].filter(Boolean).join(" · "),
             }
             : null;
     const clueBoundaryCells = layerGroups.flatMap(({ layer, cells }) =>
@@ -1368,7 +1590,7 @@ function App({ toggleDarkMode }: AppProps) {
     return (
         <div className={styles.app}>
             <div
-                className={isPlacingRadar ? `${styles.mapWrapper} ${styles.placingRadar}` : styles.mapWrapper}
+                className={isPlacingRadar || isPlacingMatching ? `${styles.mapWrapper} ${styles.placingRadar}` : styles.mapWrapper}
                 data-landmark-layers={visibleLayers.join(" ")}
                 data-clue-boundaries={clueBoundariesVisible && hasClueBoundaries ? "on" : "off"}
                 data-thermometer-divider={panelView === "thermometer" && thermometerSideAreas ? "on" : "off"}
@@ -1436,6 +1658,26 @@ function App({ toggleDarkMode }: AppProps) {
                             data={{ type: "Feature", geometry: radarOutcomeArea, properties: {} }}
                         >
                             <Layer type="fill" paint={{ "fill-color": OUTCOME_COLOR, "fill-opacity": 0.24 }} />
+                            <Layer type="line" paint={{ "line-color": OUTCOME_COLOR, "line-width": 2 }} />
+                        </Source>
+                    )}
+                    {panelView === "matching" && matchingSelection && (
+                        <Source
+                            id="matching-region"
+                            type="geojson"
+                            data={{ type: "Feature", geometry: matchingSelection.area, properties: {} }}
+                        >
+                            <Layer type="fill" paint={{ "fill-color": MATCHING_COLOR, "fill-opacity": 0.12 }} />
+                            <Layer type="line" paint={{ "line-color": MATCHING_COLOR, "line-width": 2.5 }} />
+                        </Source>
+                    )}
+                    {matchingOutcomeArea && (
+                        <Source
+                            id="matching-outcome-preview"
+                            type="geojson"
+                            data={{ type: "Feature", geometry: matchingOutcomeArea, properties: {} }}
+                        >
+                            <Layer type="fill" paint={{ "fill-color": OUTCOME_COLOR, "fill-opacity": 0.28 }} />
                             <Layer type="line" paint={{ "line-color": OUTCOME_COLOR, "line-width": 2 }} />
                         </Source>
                     )}
@@ -1542,6 +1784,18 @@ function App({ toggleDarkMode }: AppProps) {
                                     setIsPlacingRadar(false);
                                     return;
                                 }
+                                if (
+                                    panelView === "matching" &&
+                                    questionCategory === layer
+                                ) {
+                                    // Tapping a marker overrides the proposed
+                                    // landmark without leaving the question.
+                                    setMatchingChosenKey(
+                                        landmarkSourceKey(layer, coord)
+                                    );
+                                    setIsPlacingMatching(false);
+                                    return;
+                                }
                                 setFocusedMarker(coord);
                                 setFocusedLayer(layer);
                                 setShowPopup(true);
@@ -1549,6 +1803,7 @@ function App({ toggleDarkMode }: AppProps) {
                         >
                             <div
                                 data-landmark-layer={layer}
+                                data-landmark-name={coord.name ?? ""}
                                 style={{
                                     ...landmarkMarkerStyle(layer),
                                     width: "18px",
@@ -1753,6 +2008,7 @@ function App({ toggleDarkMode }: AppProps) {
                 {thermometerPlacing && crosshairMode && (
                     <MapCrosshair testId="thermometer-crosshair" />
                 )}
+                {isPlacingMatching && crosshairMode && <MapCrosshair />}
                 <SeekerNav
                     clueCount={clues.length}
                     pendingCount={pendingQuestions.length}
@@ -1838,9 +2094,21 @@ function App({ toggleDarkMode }: AppProps) {
                         {panelView === "matching" && (
                             <MatchingPanel
                                 category={questionCategory}
-                                onCategoryChange={(value) => setQuestionCategory(
-                                    value === MapStatus.NONE ? null : value as LandmarkLayer
-                                )}
+                                onCategoryChange={chooseMatchingCategory}
+                                selection={matchingSelection}
+                                anchor={matchingAnchor}
+                                isOverridden={matchingIsOverridden}
+                                onUseNearest={() => setMatchingChosenKey(null)}
+                                locationStatus={matchingLocationStatus}
+                                isPlacing={isPlacingMatching}
+                                onPlacementChange={setMatchingPlacement}
+                                crosshairMode={crosshairMode}
+                                onConfirmCrosshair={confirmMatchingCrosshair}
+                                preview={matchingOutcomes}
+                                previewAnswer={matchingPreviewAnswer}
+                                onPreviewAnswerChange={setMatchingPreviewAnswer}
+                                onSave={saveMatching}
+                                onDiscardDraft={() => discardDraft(true)}
                             />
                         )}
                         {panelView === "thermometer" && (
