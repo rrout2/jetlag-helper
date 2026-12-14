@@ -1,0 +1,185 @@
+import assert from "node:assert/strict";
+import test, { type TestContext } from "node:test";
+import {
+    GAME_STORAGE_KEY,
+    PREFERENCES_STORAGE_KEY,
+    loadSavedState,
+    saveState,
+} from "../src/utils/saveState.ts";
+import {
+    ARCHIVES_STORAGE_KEY,
+    archiveGame,
+    clearLocalData,
+    deleteArchive,
+    formatArchiveDate,
+    formatArchiveRemaining,
+    loadArchives,
+    restoreGameSnapshot,
+    saveArchives,
+} from "../src/utils/gameArchives.ts";
+import { DRAFT_STORAGE_KEY } from "../src/utils/questionDraft.ts";
+import type { Clue } from "../src/utils/clues.ts";
+
+const RADAR: Clue = {
+    id: "clue-1",
+    kind: "radar",
+    label: "Radar",
+    center: { longitude: -122.43, latitude: 37.76 },
+    radiusMiles: 1,
+    answer: "keep",
+    enabled: true,
+    answeredAt: "2026-01-01T10:00:00.000Z",
+};
+
+function useStorage(t: TestContext, entries: Record<string, object> = {}) {
+    const stored = new Map(
+        Object.entries(entries).map(([key, value]) => [key, JSON.stringify(value)])
+    );
+    const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+    Object.defineProperty(globalThis, "localStorage", {
+        configurable: true,
+        value: {
+            getItem: (name: string) => stored.get(name) ?? null,
+            setItem: (name: string, value: string) => { stored.set(name, value); },
+            removeItem: (name: string) => { stored.delete(name); },
+        },
+    });
+    t.after(() => {
+        if (original) Object.defineProperty(globalThis, "localStorage", original);
+        else Reflect.deleteProperty(globalThis, "localStorage");
+    });
+    return stored;
+}
+
+test("archiving keeps the full game record, including fields from later tickets", (t) => {
+    useStorage(t, {
+        [GAME_STORAGE_KEY]: {
+            version: 2,
+            clues: [{ ...RADAR, answeredAt: "2026-01-01T09:00:00.000Z" }],
+            thermometerPairs: [],
+            draft: { center: { longitude: -122.4, latitude: 37.7 }, radiusMiles: 2 },
+        },
+    });
+
+    const archive = archiveGame(
+        {
+            clues: [RADAR],
+            thermometerPairs: [],
+            draft: { center: { longitude: -122.4, latitude: 37.7 }, radiusMiles: 2 },
+        },
+        0.25,
+        new Date("2026-01-02T11:30:00.000Z")
+    );
+    assert.ok(archive);
+    assert.equal(archive.clueCount, 1);
+    assert.equal(archive.remainingFraction, 0.25);
+    assert.equal(archive.archivedAt, "2026-01-02T11:30:00.000Z");
+    // The game date comes from the first answer, not from the archive time,
+    // and the live clue wins over the older debounced copy.
+    assert.equal(archive.startedAt, "2026-01-01T10:00:00.000Z");
+    const stored = archive.game as { version?: number; draft?: unknown };
+    assert.equal(stored.version, 2);
+    assert.deepEqual(stored.draft, {
+        center: { longitude: -122.4, latitude: 37.7 },
+        radiusMiles: 2,
+    });
+
+    saveArchives([archive]);
+    const loaded = loadArchives();
+    assert.equal(loaded.length, 1);
+    assert.deepEqual(loaded[0].game, archive.game);
+});
+
+test("a game with no clues or other work is not archived", (t) => {
+    useStorage(t);
+    assert.equal(archiveGame({ clues: [], thermometerPairs: [] }, 1), null);
+});
+
+test("an empty area is archived and displayed as zero rather than unknown", (t) => {
+    useStorage(t, {
+        [GAME_STORAGE_KEY]: { version: 2, clues: [RADAR], thermometerPairs: [] },
+    });
+    const archive = archiveGame({ clues: [RADAR], thermometerPairs: [] }, 0);
+    assert.ok(archive);
+    assert.equal(archive.remainingFraction, 0);
+    assert.equal(formatArchiveRemaining(archive.remainingFraction), "0.0% left");
+    assert.equal(formatArchiveRemaining(null), "remaining area unknown");
+});
+
+test("restoring writes the archived record back as the active game", (t) => {
+    useStorage(t);
+    const archive = archiveGame({ clues: [RADAR], thermometerPairs: [] }, 0.5);
+    assert.ok(archive);
+    assert.equal(restoreGameSnapshot(archive), true);
+    const restored = loadSavedState();
+    assert.ok(restored);
+    assert.equal(restored.clues.length, 1);
+    assert.equal(restored.clues[0].id, "clue-1");
+});
+
+test("archives are listed newest first, deleted one at a time, and invalid entries ignored", (t) => {
+    useStorage(t);
+    const older = archiveGame(
+        { clues: [{ ...RADAR, id: "old" }], thermometerPairs: [] },
+        0.4,
+        new Date("2026-01-01T08:00:00.000Z")
+    );
+    const newer = archiveGame(
+        { clues: [{ ...RADAR, id: "new" }], thermometerPairs: [] },
+        0.2,
+        new Date("2026-01-02T08:00:00.000Z")
+    );
+    assert.ok(older && newer);
+    saveArchives([older, newer]);
+    const raw = JSON.parse(localStorage.getItem(ARCHIVES_STORAGE_KEY) as string);
+    raw.push({ id: "broken" });
+    localStorage.setItem(ARCHIVES_STORAGE_KEY, JSON.stringify(raw));
+
+    assert.deepEqual(loadArchives().map(({ id }) => id), [newer.id, older.id]);
+    const remaining = deleteArchive(loadArchives(), newer.id);
+    assert.deepEqual(remaining.map(({ id }) => id), [older.id]);
+    saveArchives(remaining);
+    assert.deepEqual(loadArchives().map(({ id }) => id), [older.id]);
+});
+
+test("clearing local data removes games, archives and preferences", (t) => {
+    const stored = useStorage(t, {
+        [GAME_STORAGE_KEY]: { version: 2, clues: [RADAR], thermometerPairs: [] },
+        [PREFERENCES_STORAGE_KEY]: { isDarkMode: true },
+        [`${GAME_STORAGE_KEY}-recovery`]: { version: 2 },
+        [ARCHIVES_STORAGE_KEY]: [],
+    });
+    clearLocalData();
+    assert.deepEqual([...stored.keys()], []);
+});
+
+test("an unfinished question draft travels with the archive and comes back on restore", (t) => {
+    const draft = { kind: "radar", center: { longitude: -122.4, latitude: 37.7 }, radius: "2" };
+    useStorage(t, {
+        [GAME_STORAGE_KEY]: { version: 2, clues: [RADAR], thermometerPairs: [] },
+        [DRAFT_STORAGE_KEY]: draft,
+    });
+    const archive = archiveGame({ clues: [RADAR], thermometerPairs: [] }, 0.3);
+    assert.ok(archive);
+    assert.deepEqual(archive.draft, draft);
+
+    saveArchives([archive]);
+    // The displaced game has no draft, so restoring must clear the active slot.
+    localStorage.removeItem(DRAFT_STORAGE_KEY);
+    const [loaded] = loadArchives();
+    assert.equal(restoreGameSnapshot(loaded), true);
+    assert.deepEqual(JSON.parse(localStorage.getItem(DRAFT_STORAGE_KEY) as string), draft);
+});
+
+test("clearing local data removes an unfinished draft", (t) => {
+    const stored = useStorage(t, {
+        [GAME_STORAGE_KEY]: { version: 2, clues: [RADAR], thermometerPairs: [] },
+        [DRAFT_STORAGE_KEY]: { kind: "radar", center: null, radius: "1" },
+    });
+    clearLocalData();
+    assert.deepEqual([...stored.keys()], []);
+});
+
+test("archive dates are shown absolutely", () => {
+    assert.equal(formatArchiveDate("2026-01-02T09:05:00"), "2026-01-02 09:05");
+});

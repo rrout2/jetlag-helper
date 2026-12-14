@@ -31,6 +31,11 @@ import {
     Tooltip,
     Chip,
     Divider,
+    Dialog,
+    DialogTitle,
+    DialogContent,
+    DialogContentText,
+    DialogActions,
 } from "@mui/material";
 import { Settings, Delete } from "@mui/icons-material";
 import "mapbox-gl/dist/mapbox-gl.css";
@@ -51,11 +56,26 @@ import {
     type LandmarkLayer,
 } from "./utils/landmarkLayers";
 import {
+    clearSavedGameRecord,
     loadDisplayPreferences,
     loadSavedState,
     saveDisplayPreferences,
     saveState,
+    suspendLocalSaves,
+    type SavedState,
 } from "./utils/saveState";
+import {
+    appendArchive,
+    archiveGame,
+    deleteArchive,
+    formatArchiveDate,
+    formatArchiveRemaining,
+    loadArchives,
+    restoreGameSnapshot,
+    saveArchives,
+    clearLocalData,
+    type GameArchive,
+} from "./utils/gameArchives";
 import { loadAskHintDismissed, saveAskHintDismissed } from "./utils/uiPreferences";
 import { useDelayedSave } from "./utils/localPersistence";
 import {
@@ -365,6 +385,7 @@ function App({ toggleDarkMode }: AppProps) {
     useEffect(() => {
         const saved = loadSavedState();
         const preferences = loadDisplayPreferences();
+        setArchives(loadArchives());
         if (preferences) {
             setLandmarkLayers(normalizeLandmarkLayers(preferences.landmarkLayers));
             setClueBoundariesVisible(preferences.clueBoundariesVisible);
@@ -374,19 +395,7 @@ function App({ toggleDarkMode }: AppProps) {
             setViewState(preferences.viewState);
         }
         if (!saved) return;
-        // Reserve saved endpoint names, including names kept alive only by
-        // retained elimination records (plain and `-others`), so a new point
-        // cannot reuse a name that deletion logic treats as an exact key.
-        reserveThermometerPointNames([
-            ...saved.clues.map((clue) => clue.kind === "legacy" ? clue.sourceKey : undefined),
-            ...(saved.thermometerPairs ?? []).flatMap((pair) => [
-                pair.pointA.name,
-                pair.pointB.name,
-            ]),
-        ]);
-        setClues(saved.clues);
-        if (saved.thermometerPairs)
-            setThermometerPairs(saved.thermometerPairs);
+        applySavedGame(saved);
     }, []);
 
     useEffect(() => {
@@ -740,10 +749,118 @@ function App({ toggleDarkMode }: AppProps) {
     const [settingsAnchorEl, setSettingsAnchorEl] =
         useState<HTMLElement | null>(null);
     const settingsOpen = Boolean(settingsAnchorEl);
+    const [archives, setArchives] = useState<GameArchive[]>([]);
+    const [viewedArchiveId, setViewedArchiveId] = useState<string | null>(null);
+    const [clearDataOpen, setClearDataOpen] = useState(false);
 
     function dismissAskHint() {
         saveAskHintDismissed(true);
         setAskHintDismissed(true);
+    }
+
+    function currentRemainingFraction(): number | null {
+        if (remaining !== null) return remaining;
+        // A conflicting game still has a final area worth recording: none.
+        return conflictClueId !== null ? 0 : null;
+    }
+
+    function applySavedGame(saved: SavedState) {
+        // Reserve saved endpoint names, including names kept alive only by
+        // retained elimination records (plain and `-others`), so a new point
+        // cannot reuse a name that deletion logic treats as an exact key.
+        reserveThermometerPointNames([
+            ...saved.clues.map((clue) => clue.kind === "legacy" ? clue.sourceKey : undefined),
+            ...(saved.thermometerPairs ?? []).flatMap((pair) => [
+                pair.pointA.name,
+                pair.pointB.name,
+            ]),
+        ]);
+        setClues(saved.clues);
+        setThermometerPairs(saved.thermometerPairs ?? []);
+    }
+
+    function resetTransientQuestionState() {
+        setRadarCenter(null);
+        setRadarRadius(DEFAULT_RADAR_RADIUS);
+        setEditingRadarId(null);
+        setIsPlacingRadar(false);
+        setIsPlacingThermometer(false);
+        setThermometerFirstPoint(null);
+        setThermometerPreview(null);
+        setThermometerLength(1);
+        setFocusedMarker(null);
+        setShowPopup(false);
+        setPanelView(null);
+        setViewedArchiveId(null);
+        setReplacingKind(null);
+        setCapturedLocation(null);
+    }
+
+    function resetGameplay() {
+        clearQuestionDraft();
+        setDraft(null);
+        setClues([]);
+        setThermometerPairs([]);
+        resetTransientQuestionState();
+    }
+
+    function startNewGame() {
+        const archive = archiveGame(gameState, currentRemainingFraction());
+        if (archive) {
+            const next = appendArchive(archives, archive);
+            saveArchives(next);
+            setArchives(next);
+        }
+        // Drop any fields only known to later tickets along with this game.
+        clearSavedGameRecord();
+        saveState({ clues: [], thermometerPairs: [] });
+        resetGameplay();
+        setSettingsAnchorEl(null);
+    }
+
+    function restoreArchive(archive: GameArchive) {
+        const displaced = archiveGame(gameState, currentRemainingFraction());
+        const remainingArchives = deleteArchive(archives, archive.id);
+        const next = displaced ? appendArchive(remainingArchives, displaced) : remainingArchives;
+        if (!restoreGameSnapshot(archive)) return;
+        const restored = loadSavedState();
+        if (!restored) return;
+        saveArchives(next);
+        setArchives(next);
+        applySavedGame(restored);
+        resetTransientQuestionState();
+        setDraft(loadQuestionDraft());
+        setSettingsAnchorEl(null);
+        setViewedArchiveId(null);
+    }
+
+    function removeArchive(id: string) {
+        const next = deleteArchive(archives, id);
+        saveArchives(next);
+        setArchives(next);
+        setViewedArchiveId((current) => current === id ? null : current);
+    }
+
+    function confirmClearLocalData() {
+        suspendLocalSaves();
+        clearLocalData();
+        setClearDataOpen(false);
+        window.location.reload();
+    }
+
+    function archiveClues(archive: GameArchive): { id: string; label: string; answer: string }[] {
+        const stored = (archive.game as { clues?: unknown }).clues;
+        if (!Array.isArray(stored)) return [];
+        return stored.flatMap((clue) => {
+            const entry = clue as { id?: unknown; label?: unknown; answer?: unknown };
+            return typeof entry.id === "string" && typeof entry.label === "string"
+                ? [{
+                    id: entry.id,
+                    label: entry.label,
+                    answer: entry.answer === "keep" ? "Yes" : "No",
+                }]
+                : [];
+        });
     }
 
     function closePanel() {
@@ -1297,173 +1414,312 @@ function App({ toggleDarkMode }: AppProps) {
                         horizontal: "right",
                     }}
                     slotProps={{
-                        paper: { sx: { p: 2, minWidth: 220 } },
+                        paper: {
+                            sx: { p: 2, minWidth: 280, maxHeight: "80vh", overflowY: "auto" },
+                        },
                     }}
                 >
-                    <div className={styles.settingsContent}>
-                        <FormControlLabel
-                            control={
-                                <Switch
-                                    size="small"
-                                    checked={isDarkMode}
-                                    onChange={toggleDarkMode}
-                                />
-                            }
-                            label="Dark Mode"
-                            labelPlacement="end"
-                            className={styles.switchLabel}
-                        />
+                    <div className={styles.settingsContent} data-testid="settings-panel">
+                        <div className={styles.settingsGroup} data-testid="settings-appearance">
+                            <span className={styles.sectionLabel}>
+                                Appearance
+                            </span>
+                            <FormControlLabel
+                                control={
+                                    <Switch
+                                        size="small"
+                                        checked={isDarkMode}
+                                        onChange={toggleDarkMode}
+                                    />
+                                }
+                                label="Dark Mode"
+                                labelPlacement="end"
+                                className={styles.switchLabel}
+                            />
 
-                        <Divider />
-
-                        <FormControl size="small" fullWidth>
-                            <InputLabel>Map</InputLabel>
-                            <Select
-                                value={landmarkLayers[0] ?? MapStatus.NONE}
-                                label="Map"
-                                onChange={(event) => {
-                                    const value = event.target.value as MapStatusType;
-                                    setLandmarkLayers(value === MapStatus.NONE
-                                        ? []
-                                        : [value as LandmarkLayer]);
-                                }}
-                            >
-                                <MenuItem value={MapStatus.NONE}>
-                                    None
-                                </MenuItem>
-                                <MenuItem value={MapStatus.AQUARIUM}>
-                                    Aquariums
-                                </MenuItem>
-                                <MenuItem value={MapStatus.THEATERS}>
-                                    Theaters
-                                </MenuItem>
-                                <MenuItem value={MapStatus.MOUNTAINS}>
-                                    Mountains
-                                </MenuItem>
-                                <MenuItem value={MapStatus.GOLF_COURSES}>
-                                    Golf
-                                </MenuItem>
-                                <MenuItem value={MapStatus.SUPERVISOR_DISTRICTS}>
-                                    Districts
-                                </MenuItem>
-                                <MenuItem value={MapStatus.HOSPITALS}>
-                                    Hospitals
-                                </MenuItem>
-                                <MenuItem value={MapStatus.DOG_PARKS}>
-                                    Dog Parks
-                                </MenuItem>
-                                <MenuItem value={MapStatus.LIBRARIES}>
-                                    Libraries
-                                </MenuItem>
-                                <MenuItem value={MapStatus.FARMERS_MARKETS}>
-                                    Farmers Mkt
-                                </MenuItem>
-                                <MenuItem value={MapStatus.FOREIGN_CONSULATES}>
-                                    Consulates
-                                </MenuItem>
-                            </Select>
-                        </FormControl>
-
-                        <Divider />
-
-                        <span className={styles.sectionLabel}>
-                            Overlays
-                        </span>
-                        <FormControlLabel
-                            control={
-                                <Switch
-                                    size="small"
-                                    checked={zapperMode}
-                                    onChange={(e) =>
-                                        setZapperMode(e.target.checked)
-                                    }
-                                />
-                            }
-                            label="Zapper"
-                            labelPlacement="end"
-                            className={styles.switchLabel}
-                        />
-                        <FormControlLabel
-                            control={
-                                <Switch
-                                    size="small"
-                                    checked={highlightMyPolygon}
-                                    onChange={(e) =>
-                                        setHighlightMyPolygon(
-                                            e.target.checked
-                                        )
-                                    }
-                                />
-                            }
-                            label="Highlight"
-                            labelPlacement="end"
-                            className={styles.switchLabel}
-                        />
-
-                        <Divider />
-
-                        <span className={styles.sectionLabel}>
-                            Thermometer
-                        </span>
-                        <div className={styles.thermoRow}>
-                            <Tooltip title="Add a thermometer pair">
-                                <Button
-                                    variant={
-                                        isPlacingThermometer
-                                            ? "contained"
-                                            : "outlined"
-                                    }
-                                    color={
-                                        isPlacingThermometer
-                                            ? "warning"
-                                            : "secondary"
-                                    }
-                                    size="small"
-                                    onClick={toggleThermometerPlacement}
-                                >
-                                    {isPlacingThermometer
-                                        ? "Adding"
-                                        : "Add"}
-                                </Button>
-                            </Tooltip>
-                            <FormControl size="small">
+                            <FormControl size="small" fullWidth>
+                                <InputLabel>Map</InputLabel>
                                 <Select
-                                    value={thermometerLength}
-                                    onChange={(e) =>
-                                        setThermometerLength(
-                                            e.target.value as number
-                                        )
-                                    }
-                                    disabled={isPlacingThermometer}
+                                    value={landmarkLayers[0] ?? MapStatus.NONE}
+                                    label="Map"
+                                    onChange={(event) => {
+                                        const value = event.target.value as MapStatusType;
+                                        setLandmarkLayers(value === MapStatus.NONE
+                                            ? []
+                                            : [value as LandmarkLayer]);
+                                    }}
                                 >
-                                    <MenuItem value={0.5}>
-                                        0.5 mi
+                                    <MenuItem value={MapStatus.NONE}>
+                                        None
                                     </MenuItem>
-                                    <MenuItem value={1}>1 mi</MenuItem>
-                                    <MenuItem value={2}>2 mi</MenuItem>
-                                    <MenuItem value={0}>Custom</MenuItem>
+                                    <MenuItem value={MapStatus.AQUARIUM}>
+                                        Aquariums
+                                    </MenuItem>
+                                    <MenuItem value={MapStatus.THEATERS}>
+                                        Theaters
+                                    </MenuItem>
+                                    <MenuItem value={MapStatus.MOUNTAINS}>
+                                        Mountains
+                                    </MenuItem>
+                                    <MenuItem value={MapStatus.GOLF_COURSES}>
+                                        Golf
+                                    </MenuItem>
+                                    <MenuItem value={MapStatus.SUPERVISOR_DISTRICTS}>
+                                        Districts
+                                    </MenuItem>
+                                    <MenuItem value={MapStatus.HOSPITALS}>
+                                        Hospitals
+                                    </MenuItem>
+                                    <MenuItem value={MapStatus.DOG_PARKS}>
+                                        Dog Parks
+                                    </MenuItem>
+                                    <MenuItem value={MapStatus.LIBRARIES}>
+                                        Libraries
+                                    </MenuItem>
+                                    <MenuItem value={MapStatus.FARMERS_MARKETS}>
+                                        Farmers Mkt
+                                    </MenuItem>
+                                    <MenuItem value={MapStatus.FOREIGN_CONSULATES}>
+                                        Consulates
+                                    </MenuItem>
                                 </Select>
                             </FormControl>
-                        </div>
-                        {thermometerPairs.length > 0 && (
-                            <div className={styles.thermoChips}>
-                                {thermometerPairs.map((pair, i) => (
-                                    <Chip
-                                        key={pair.id}
-                                        label={`T${i + 1}`}
+
+                            <FormControlLabel
+                                control={
+                                    <Switch
                                         size="small"
-                                        onDelete={() =>
-                                            removeThermometer(pair.id)
+                                        checked={highlightMyPolygon}
+                                        onChange={(e) =>
+                                            setHighlightMyPolygon(
+                                                e.target.checked
+                                            )
                                         }
-                                        deleteIcon={<Delete />}
-                                        color="secondary"
-                                        variant="outlined"
                                     />
-                                ))}
+                                }
+                                label="Highlight"
+                                labelPlacement="end"
+                                className={styles.switchLabel}
+                            />
+                            <FormControlLabel
+                                control={
+                                    <Switch
+                                        size="small"
+                                        checked={zapperMode}
+                                        onChange={(e) =>
+                                            setZapperMode(e.target.checked)
+                                        }
+                                    />
+                                }
+                                label="Zapper"
+                                labelPlacement="end"
+                                className={styles.switchLabel}
+                            />
+                        </div>
+
+                        <Divider />
+
+                        <div className={styles.settingsGroup} data-testid="settings-game">
+                            <span className={styles.sectionLabel}>
+                                Game
+                            </span>
+                            <Button
+                                size="small"
+                                variant="outlined"
+                                data-testid="settings-new-game"
+                                onClick={startNewGame}
+                            >
+                                Start new game
+                            </Button>
+                            <span className={styles.archiveHeading}>
+                                Past games
+                            </span>
+                            {archives.length === 0 && (
+                                <span className={styles.archiveEmpty} data-testid="archive-empty">
+                                    No past games yet
+                                </span>
+                            )}
+                            {archives.map((archive) => {
+                                const archivedClues = archiveClues(archive);
+                                return (
+                                    <div
+                                        key={archive.id}
+                                        className={styles.archiveRow}
+                                        data-testid="archive-row"
+                                        data-archive-id={archive.id}
+                                        data-clue-count={archive.clueCount}
+                                        data-remaining={formatArchiveRemaining(
+                                            archive.remainingFraction
+                                        )}
+                                        data-started-at={formatArchiveDate(
+                                            archive.startedAt
+                                        )}
+                                    >
+                                        <button
+                                            type="button"
+                                            className={styles.archiveSummary}
+                                            data-testid="archive-view"
+                                            aria-expanded={viewedArchiveId === archive.id}
+                                            onClick={() =>
+                                                setViewedArchiveId((current) =>
+                                                    current === archive.id ? null : archive.id
+                                                )
+                                            }
+                                        >
+                                            <span className={styles.archiveDate}>
+                                                {formatArchiveDate(archive.startedAt)}
+                                            </span>
+                                            <span className={styles.archiveMeta}>
+                                                {archive.clueCount}{" "}
+                                                {archive.clueCount === 1 ? "clue" : "clues"} ·{" "}
+                                                {formatArchiveRemaining(
+                                                    archive.remainingFraction
+                                                )}
+                                            </span>
+                                        </button>
+                                        {viewedArchiveId === archive.id && (
+                                            <div
+                                                className={styles.archiveDetails}
+                                                data-testid="archive-details"
+                                            >
+                                                {archivedClues.length === 0 && (
+                                                    <span>No questions recorded</span>
+                                                )}
+                                                {archivedClues.map((clue) => (
+                                                    <span key={clue.id}>
+                                                        {clue.label} — {clue.answer}
+                                                    </span>
+                                                ))}
+                                            </div>
+                                        )}
+                                        <div className={styles.archiveActions}>
+                                            <Button
+                                                size="small"
+                                                data-testid="archive-restore"
+                                                onClick={() => restoreArchive(archive)}
+                                            >
+                                                Restore
+                                            </Button>
+                                            <Button
+                                                size="small"
+                                                color="error"
+                                                data-testid="archive-delete"
+                                                onClick={() => removeArchive(archive.id)}
+                                            >
+                                                Delete
+                                            </Button>
+                                        </div>
+                                    </div>
+                                );
+                            })}
+
+                            <Divider />
+
+                            <span className={styles.sectionLabel}>
+                                Thermometer pair
+                            </span>
+                            <div className={styles.thermoRow}>
+                                <Tooltip title="Add a thermometer pair">
+                                    <Button
+                                        variant={
+                                            isPlacingThermometer
+                                                ? "contained"
+                                                : "outlined"
+                                        }
+                                        color={
+                                            isPlacingThermometer
+                                                ? "warning"
+                                                : "secondary"
+                                        }
+                                        size="small"
+                                        onClick={toggleThermometerPlacement}
+                                    >
+                                        {isPlacingThermometer
+                                            ? "Adding"
+                                            : "Add"}
+                                    </Button>
+                                </Tooltip>
+                                <FormControl size="small">
+                                    <Select
+                                        value={thermometerLength}
+                                        onChange={(e) =>
+                                            setThermometerLength(
+                                                e.target.value as number
+                                            )
+                                        }
+                                        disabled={isPlacingThermometer}
+                                    >
+                                        <MenuItem value={0.5}>
+                                            0.5 mi
+                                        </MenuItem>
+                                        <MenuItem value={1}>1 mi</MenuItem>
+                                        <MenuItem value={2}>2 mi</MenuItem>
+                                        <MenuItem value={0}>Custom</MenuItem>
+                                    </Select>
+                                </FormControl>
                             </div>
-                        )}
+                            {thermometerPairs.length > 0 && (
+                                <div className={styles.thermoChips}>
+                                    {thermometerPairs.map((pair, i) => (
+                                        <Chip
+                                            key={pair.id}
+                                            label={`T${i + 1}`}
+                                            size="small"
+                                            onDelete={() =>
+                                                removeThermometer(pair.id)
+                                            }
+                                            deleteIcon={<Delete />}
+                                            color="secondary"
+                                            variant="outlined"
+                                        />
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+
+                        <Divider />
+
+                        <div className={styles.settingsGroup} data-testid="settings-data">
+                            <span className={styles.sectionLabel}>
+                                Data
+                            </span>
+                            <Button
+                                size="small"
+                                color="error"
+                                variant="outlined"
+                                data-testid="settings-clear-data"
+                                onClick={() => setClearDataOpen(true)}
+                            >
+                                Clear local data
+                            </Button>
+                        </div>
                     </div>
                 </Popover>
+                <Dialog open={clearDataOpen} onClose={() => setClearDataOpen(false)}>
+                    <DialogTitle>Clear local data?</DialogTitle>
+                    <DialogContent>
+                        <DialogContentText>
+                            Removes the active game, past games and display
+                            preferences from this device.
+                        </DialogContentText>
+                    </DialogContent>
+                    <DialogActions>
+                        <Button
+                            data-testid="clear-data-cancel"
+                            onClick={() => setClearDataOpen(false)}
+                        >
+                            Cancel
+                        </Button>
+                        <Button
+                            data-testid="clear-data-confirm"
+                            color="error"
+                            variant="contained"
+                            onClick={confirmClearLocalData}
+                        >
+                            Clear
+                        </Button>
+                    </DialogActions>
+                </Dialog>
             </div>
         </div>
     );
