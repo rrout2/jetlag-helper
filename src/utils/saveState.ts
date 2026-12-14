@@ -1,34 +1,57 @@
 import type { Polygon } from "geojson";
+import { DEFAULT_VIEW_STATE } from "../consts/coordinates.ts";
 import { polygonArea, type Area, type Clue, type CluePoint } from "./clues.ts";
 
-const SAVE_KEY = "jetlag-helper-state";
-const RECOVERY_KEY = `${SAVE_KEY}-recovery`;
+export const GAME_STORAGE_KEY = "jetlag-helper-state";
+export const PREFERENCES_STORAGE_KEY = "jetlag-helper-preferences";
+const RECOVERY_KEY = `${GAME_STORAGE_KEY}-recovery`;
 const CURRENT_VERSION = 2;
 
 type Point = { longitude: number; latitude: number; name?: string };
+type ViewState = { longitude: number; latitude: number; zoom?: number };
 
+export type ThermometerPair = {
+    id: string;
+    pointA: Point;
+    pointB: Point;
+    length: number;
+};
+
+/**
+ * The parts of local storage that belong to the active game. Display
+ * preferences live under their own key so changing them can never alter the
+ * saved deductions.
+ */
 export type SavedState = {
     version: typeof CURRENT_VERSION;
     clues: Clue[];
-    thermometerPairs: {
-        id: string;
-        pointA: Point;
-        pointB: Point;
-        length: number;
-    }[];
+    thermometerPairs: ThermometerPair[];
+};
+
+export type DisplayPreferences = {
+    isDarkMode: boolean;
     mapStatus: number;
     overlayVisible: boolean;
     zapperMode: boolean;
     highlightMyPolygon: boolean;
-    isDarkMode: boolean;
-    viewState: { longitude: number; latitude: number; zoom?: number };
+    viewState: ViewState;
 };
 
-type LegacyState = Omit<SavedState, "version" | "clues" | "overlayVisible"> & {
-    version: 1;
+export const DEFAULT_DISPLAY_PREFERENCES: DisplayPreferences = {
+    isDarkMode: false,
+    mapStatus: 0,
+    overlayVisible: true,
+    zapperMode: false,
+    highlightMyPolygon: false,
+    viewState: DEFAULT_VIEW_STATE,
+};
+
+type LegacyState = {
+    version: 1 | 2;
+    clues?: Clue[];
+    thermometerPairs?: ThermometerPair[];
     eliminatedPolygons?: { name: string; coords: Point[] }[];
     eliminatedMultiPolygons?: { key: string; coordinates: Polygon["coordinates"][] }[];
-    showEliminatedAreas?: boolean;
 };
 
 function hasPolygonRings(coordinates: unknown): boolean {
@@ -50,10 +73,16 @@ function isCluePoint(point: CluePoint | null | undefined): boolean {
     return point != null && Number.isFinite(point.longitude) && Number.isFinite(point.latitude);
 }
 
+function isAnswerTimestamp(value: unknown): boolean {
+    return value === undefined ||
+        (typeof value === "string" && !Number.isNaN(Date.parse(value)));
+}
+
 function isSavedClue(value: unknown): value is Clue {
     const clue = value as Partial<Clue> | null;
     if (!clue || typeof clue.id !== "string" || typeof clue.label !== "string" ||
-        typeof clue.enabled !== "boolean" || (clue.answer !== "keep" && clue.answer !== "exclude")) {
+        typeof clue.enabled !== "boolean" || (clue.answer !== "keep" && clue.answer !== "exclude") ||
+        !isAnswerTimestamp(clue.answeredAt)) {
         return false;
     }
     if (clue.kind === "radar") {
@@ -68,7 +97,7 @@ function isSavedClue(value: unknown): value is Clue {
 }
 
 function migrateState(saved: LegacyState, raw: string): SavedState {
-    const { eliminatedPolygons, eliminatedMultiPolygons, showEliminatedAreas, ...rest } = saved;
+    const { eliminatedPolygons, eliminatedMultiPolygons } = saved;
     const regions = new Map<string, Polygon["coordinates"][]>();
     let skipped = false;
     function addRegion(key: string, coordinates: Polygon["coordinates"][]) {
@@ -99,10 +128,9 @@ function migrateState(saved: LegacyState, raw: string): SavedState {
     });
 
     return {
-        ...rest,
         version: CURRENT_VERSION,
         clues,
-        overlayVisible: showEliminatedAreas ?? true,
+        thermometerPairs: saved.thermometerPairs ?? [],
     };
 }
 
@@ -117,15 +145,20 @@ function preserveRejectedSave(raw: string) {
 
 export function loadSavedState(): SavedState | null {
     try {
-        const raw = localStorage.getItem(SAVE_KEY);
+        const raw = localStorage.getItem(GAME_STORAGE_KEY);
         if (!raw) return null;
         const data = JSON.parse(raw);
         if (data?.version === 1) return migrateState(data as LegacyState, raw);
         if (data?.version !== CURRENT_VERSION || !Array.isArray(data.clues)) return null;
-        const saved = data as SavedState;
-        const clues = saved.clues.filter(isSavedClue);
-        if (clues.length !== saved.clues.length) preserveRejectedSave(raw);
-        return { ...saved, clues };
+        const clues = data.clues.filter(isSavedClue) as Clue[];
+        if (clues.length !== data.clues.length) preserveRejectedSave(raw);
+        return {
+            version: CURRENT_VERSION,
+            clues,
+            thermometerPairs: Array.isArray(data.thermometerPairs)
+                ? data.thermometerPairs as ThermometerPair[]
+                : [],
+        };
     } catch (error) {
         console.error("Failed to load state:", error);
         return null;
@@ -134,19 +167,68 @@ export function loadSavedState(): SavedState | null {
 
 export function saveState(state: Omit<SavedState, "version">) {
     try {
-        localStorage.setItem(SAVE_KEY, JSON.stringify({ ...state, version: CURRENT_VERSION }));
+        localStorage.setItem(GAME_STORAGE_KEY, JSON.stringify({ ...state, version: CURRENT_VERSION }));
     } catch (e) {
         console.error("Failed to save state:", e);
     }
 }
 
-export function loadDarkModeFromStorage(): boolean {
+function isViewState(value: unknown): value is ViewState {
+    const view = value as ViewState | null;
+    return view != null && Number.isFinite(view.longitude) && Number.isFinite(view.latitude) &&
+        (view.zoom === undefined || Number.isFinite(view.zoom));
+}
+
+function hasPreferences(value: unknown): boolean {
+    if (!value || typeof value !== "object") return false;
+    return ["isDarkMode", "mapStatus", "overlayVisible", "showEliminatedAreas",
+        "zapperMode", "highlightMyPolygon", "viewState"]
+        .some((key) => key in value);
+}
+
+/**
+ * Stored display preferences. Saves written before preferences had their own
+ * key keep them beside the game, so fall back to that copy once.
+ */
+export function loadDisplayPreferences(): DisplayPreferences | null {
     try {
-        const raw = localStorage.getItem(SAVE_KEY);
-        if (!raw) return false;
-        const data = JSON.parse(raw);
-        return data?.isDarkMode ?? false;
-    } catch {
-        return false;
+        const raw = localStorage.getItem(PREFERENCES_STORAGE_KEY) ??
+            localStorage.getItem(GAME_STORAGE_KEY);
+        if (!raw) return null;
+        const data = JSON.parse(raw) as
+            (Partial<DisplayPreferences> & { showEliminatedAreas?: boolean }) | null;
+        if (!hasPreferences(data)) return null;
+        return {
+            isDarkMode: typeof data?.isDarkMode === "boolean"
+                ? data.isDarkMode : DEFAULT_DISPLAY_PREFERENCES.isDarkMode,
+            mapStatus: typeof data?.mapStatus === "number" && Number.isInteger(data.mapStatus)
+                ? data.mapStatus : DEFAULT_DISPLAY_PREFERENCES.mapStatus,
+            overlayVisible: typeof data?.overlayVisible === "boolean"
+                ? data.overlayVisible
+                : typeof data?.showEliminatedAreas === "boolean"
+                    ? data.showEliminatedAreas
+                    : DEFAULT_DISPLAY_PREFERENCES.overlayVisible,
+            zapperMode: typeof data?.zapperMode === "boolean"
+                ? data.zapperMode : DEFAULT_DISPLAY_PREFERENCES.zapperMode,
+            highlightMyPolygon: typeof data?.highlightMyPolygon === "boolean"
+                ? data.highlightMyPolygon : DEFAULT_DISPLAY_PREFERENCES.highlightMyPolygon,
+            viewState: isViewState(data?.viewState)
+                ? data.viewState : DEFAULT_DISPLAY_PREFERENCES.viewState,
+        };
+    } catch (error) {
+        console.error("Failed to load display preferences:", error);
+        return null;
     }
+}
+
+export function saveDisplayPreferences(preferences: DisplayPreferences) {
+    try {
+        localStorage.setItem(PREFERENCES_STORAGE_KEY, JSON.stringify(preferences));
+    } catch (e) {
+        console.error("Failed to save display preferences:", e);
+    }
+}
+
+export function loadDarkModeFromStorage(): boolean {
+    return loadDisplayPreferences()?.isDarkMode ?? false;
 }
