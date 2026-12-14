@@ -1,25 +1,48 @@
 import { choice, expect, test } from "@anomaly/tear/mbt";
-import { thermometer, type ThermometerAction } from "./thermometerHost";
 
-export default test<ThermometerAction, undefined, { thermometer: typeof thermometer }>({
+import { seeker, type SeekerAction, type SeekerSnapshot } from "./seekerHost";
+
+const ACTIONS: SeekerAction[] = [
+    { op: "mockLocation", mode: "fixed" },
+    { op: "askThermometerClue" },
+    { op: "openClues" },
+    { op: "removeClue", index: 0 },
+    { op: "reload" },
+    { op: "openClues" },
+];
+
+export default test<SeekerAction, undefined, { seeker: typeof seeker }>({
     id: "thermometer-removal",
-    maxSteps: 10,
-    hosts: { thermometer },
-    choices({ snapshots: { thermometer: snapshot } }) {
-        if (snapshot.markers === 0) return [choice({ op: "place" })];
-        if (snapshot.eliminated > 0) return [choice({ op: "remove" })];
-        return [
-            choice({ op: "eliminate" }),
-            choice({ op: "remove" }),
-            choice({ op: "eliminate", others: true }),
-        ];
+    maxSteps: ACTIONS.length,
+    hosts: { seeker },
+    choices({ step }) {
+        const action = ACTIONS[step - 1];
+        return action ? [choice(action)] : [];
     },
     act({ hosts }, action) {
-        hosts.thermometer.send(action);
+        hosts.seeker.send(action);
     },
-    check({ snapshots: { thermometer: snapshot } }) {
-        if (snapshot.markers === 0) {
-            expect(snapshot.eliminated, "no-elimination-without-a-pair").toEqual(0);
+    check({ step, snapshots: { seeker: snapshot } }: {
+        step: number;
+        snapshots: { seeker: SeekerSnapshot };
+    }) {
+        if (step === 3) {
+            expect(snapshot.rows.map(({ kind }) => kind), "removable-thermometer-in-log").toEqual([
+                "thermometer",
+            ]);
+        }
+        if (step === 4) {
+            expect(snapshot.clues, "removing-thermometer-removes-clue").toEqual(0);
+            expect(snapshot.remainingText?.startsWith("100%"), "area-restored").toEqual(true);
+            expect(snapshot.remainingOverlay, "nothing-left-to-outline").toEqual(false);
+        }
+        if (step === 5) {
+            expect(snapshot.clues, "removal-survives-reload").toEqual(0);
+            expect(snapshot.remainingText?.startsWith("100%"), "restored-area-survives-reload")
+                .toEqual(true);
+        }
+        if (step === 6) {
+            expect(snapshot.rows, "empty-log-after-removal").toEqual([]);
         }
     },
 });

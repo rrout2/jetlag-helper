@@ -34,7 +34,7 @@ function rect(west: number, south: number, east: number, north: number): Polygon
 const PLAYABLE: Area = rect(0, 0, 10, 10);
 const EXISTING: Clue = {
     id: "existing",
-    kind: "legacy",
+    kind: "matching",
     label: "Existing",
     answer: "keep",
     enabled: true,
@@ -75,6 +75,44 @@ test("a pending question freezes the configuration it was given", () => {
 
     assert.equal(pending.question.center.longitude, 2);
     assert.equal(pending.question.radiusMiles, 1);
+});
+
+test("a pending area question freezes its region and metadata", () => {
+    const area = rect(0, 0, 2, 2);
+    const matching: ConfiguredQuestion = {
+        kind: "matching",
+        area,
+        label: "Hospitals",
+        sourceKey: "landmark:6:-122.4:37.7",
+        location: {
+            point: { longitude: -122.4, latitude: 37.7 },
+            label: "Search point",
+        },
+        matching: {
+            category: 6,
+            sourceKey: "landmark:6:-122.4:37.7",
+            label: "Hospitals",
+            anchor: { longitude: -122.4, latitude: 37.7 },
+        },
+    };
+    const [pending] = addPendingQuestion([], matching, {
+        id: "p1",
+        askedAt: "2026-01-01T10:00:00.000Z",
+    });
+    if (pending.question.kind !== "matching") {
+        assert.fail("expected a frozen matching question");
+    }
+
+    area.coordinates[0][0][0] = 9;
+    matching.kind === "matching" && matching.matching &&
+        (matching.matching.label = "Changed");
+
+    assert.deepEqual(pending.question.area, rect(0, 0, 2, 2));
+    assert.equal(pending.question.matching?.label, "Hospitals");
+    assert.deepEqual(pending.question.location?.point, {
+        longitude: -122.4,
+        latitude: 37.7,
+    });
 });
 
 test("answering one pending question applies it to the current clues and leaves the others", () => {

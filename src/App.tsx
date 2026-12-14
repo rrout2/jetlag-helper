@@ -6,7 +6,6 @@ import Map, {
     Layer,
     Marker,
     NavigationControl,
-    Popup,
     Source,
 } from "react-map-gl/mapbox";
 import type {
@@ -22,14 +21,8 @@ import {
     useTheme,
     IconButton,
     Popover,
-    FormControl,
-    InputLabel,
-    Select,
-    MenuItem,
     FormControlLabel,
     Switch,
-    Tooltip,
-    Chip,
     Divider,
     Dialog,
     DialogTitle,
@@ -37,7 +30,7 @@ import {
     DialogContentText,
     DialogActions,
 } from "@mui/material";
-import { Settings, Delete } from "@mui/icons-material";
+import { Settings } from "@mui/icons-material";
 import "mapbox-gl/dist/mapbox-gl.css";
 import {
     DEFAULT_VIEW_STATE,
@@ -99,7 +92,7 @@ import ThermometerPanel, {
 } from "./components/SeekerPanel/ThermometerPanel";
 import RemainingAreaBadge from "./components/RemainingAreaBadge/RemainingAreaBadge";
 import {
-    areaBounds, areaContains, clueArea, parseRadarRadius, polygonArea, radarArea,
+    areaBounds, clueArea, parseRadarRadius, radarArea,
     remainingFraction, searchAreaForClues,
     type Area, type Clue, type CluePoint,
 } from "./utils/clues";
@@ -192,6 +185,7 @@ const THERMOMETER_START_COLOR = "#2f6fdf";
 const THERMOMETER_FINISH_COLOR = "#d8382f";
 const OUTCOME_COLOR = "#2f8f5b";
 const MATCHING_COLOR = "#4f8fd8";
+const PENDING_COLOR = "#7a5cd8";
 const INSPECTED_CLUE_COLOR = "#d8c88a";
 const RECORDED_CLUE_BOUNDARY_HIT_LAYER = "recorded-clue-boundary-hit";
 const ANSWER_SUMMARY_MS = 12_000;
@@ -219,27 +213,6 @@ function voronoiCells(points: MapCoordinates[]): (CluePoint[] | null)[] {
         })) ?? null;
     });
 }
-
-type RegionTarget = {
-    kind: "matching" | "thermometer";
-    label: string;
-    sourceKey: string;
-    legacyKeys: [string, string];
-    area: Area;
-    location: { point: CluePoint; label: string };
-};
-
-function matchesRegionAnswer(clue: Clue, target: RegionTarget, answer: Clue["answer"]): boolean {
-    if (clue.kind === "radar") return false;
-    if (clue.kind !== "legacy") return clue.sourceKey === target.sourceKey && clue.answer === answer;
-    // A legacy "Eliminate Others" saved the complement as an exclusion.
-    const [region, complement] = target.legacyKeys;
-    if (clue.sourceKey === complement) return clue.answer !== answer;
-    return clue.sourceKey === region && clue.answer === answer;
-}
-
-// Version 1 used endpoint names (with or without "-others") as exclusion keys.
-const THERMO_POINT_NAME_PATTERN = /^tp-(\d+)(?:-others)?$/;
 
 type PanelView = "ask" | "radar" | "clues" | "layers" | "matching" | "thermometer" | "pending";
 
@@ -269,10 +242,6 @@ function App({ toggleDarkMode }: AppProps) {
     const [questionCategory, setQuestionCategory] = useState<LandmarkLayer | null>(null);
     const [panelView, setPanelView] = useState<PanelView | null>(null);
     const [askHintDismissed, setAskHintDismissed] = useState(loadAskHintDismissed);
-    const [focusedMarker, setFocusedMarker] = useState<MapCoordinates | null>(
-        null
-    );
-    const [focusedLayer, setFocusedLayer] = useState<MapStatusType | null>(null);
     const [currentLocation, setCurrentLocation] = useState<CluePoint | null>(null);
     const [clues, setClues] = useState<Clue[]>([]);
     const [inspectedClueId, setInspectedClueId] = useState<string | null>(null);
@@ -329,27 +298,9 @@ function App({ toggleDarkMode }: AppProps) {
     const [thermometerPreviewAnswer, setThermometerPreviewAnswer] =
         useState<QuestionAnswer>("keep");
     const crosshairMode = useCrosshairPlacement();
-    const [highlightMyPolygon, setHighlightMyPolygon] = useState(false);
-    // TODO: remove in favor of focusedMarker
-    const [showPopup, setShowPopup] = useState(false);
     const [supDistrictData, setSupDistrictData] =
         useState<FeatureCollection | null>(null);
     const [playableArea, setPlayableArea] = useState<Area | null>(null);
-
-    const [thermometerPairs, setThermometerPairs] = useState<
-        Array<{
-            id: string;
-            pointA: MapCoordinates;
-            pointB: MapCoordinates;
-            length: number;
-        }>
-    >([]);
-    const [isPlacingThermometer, setIsPlacingThermometer] = useState(false);
-    const [thermometerFirstPoint, setThermometerFirstPoint] =
-        useState<MapCoordinates | null>(null);
-    const [thermometerLength, setThermometerLength] = useState<number>(1);
-    const [thermometerPreview, setThermometerPreview] =
-        useState<MapCoordinates | null>(null);
     const visibleLayers = useMemo(
         () => withTemporaryLayer(landmarkLayers, questionCategory),
         [landmarkLayers, questionCategory]
@@ -360,10 +311,6 @@ function App({ toggleDarkMode }: AppProps) {
             return { layer, points, cells: voronoiCells(points) };
         }),
         [visibleLayers]
-    );
-    const thermometerCells = useMemo(
-        () => thermometerPairs.map(({ pointA, pointB }) => voronoiCells([pointA, pointB])),
-        [thermometerPairs]
     );
     const { area: searchArea } = useMemo(
         () => playableArea
@@ -781,7 +728,6 @@ function App({ toggleDarkMode }: AppProps) {
             setLandmarkLayers(normalizeLandmarkLayers(preferences.landmarkLayers));
             setClueBoundariesVisible(preferences.clueBoundariesVisible);
             setOverlayVisible(preferences.overlayVisible);
-            setHighlightMyPolygon(preferences.highlightMyPolygon);
             setViewState(preferences.viewState);
         }
         if (!saved) return;
@@ -789,30 +735,21 @@ function App({ toggleDarkMode }: AppProps) {
     }, []);
 
     useEffect(() => {
-        if (!isPlacingThermometer) {
-            setThermometerFirstPoint(null);
-            setThermometerPreview(null);
-        }
-    }, [isPlacingThermometer]);
-
-    useEffect(() => {
         // Activate as soon as the control is loaded
         geoControlRef.current?.trigger();
     }, [geoControlRef.current]);
 
     const gameState = useMemo(
-        () => ({ clues, thermometerPairs, pendingQuestions }),
-        [clues, thermometerPairs, pendingQuestions]
+        () => ({ clues, pendingQuestions }),
+        [clues, pendingQuestions]
     );
     const preferences = useMemo(() => ({
         isDarkMode,
-        mapStatus: landmarkLayers[0] ?? MapStatus.NONE,
         landmarkLayers,
         overlayVisible,
         clueBoundariesVisible,
-        highlightMyPolygon,
         viewState,
-    }), [isDarkMode, landmarkLayers, overlayVisible, clueBoundariesVisible, highlightMyPolygon, viewState]);
+    }), [isDarkMode, landmarkLayers, overlayVisible, clueBoundariesVisible, viewState]);
     // Display preferences are saved separately from the game, and both flush
     // their latest value when the page is hidden or closed.
     useDelayedSave(gameState, saveState);
@@ -837,92 +774,6 @@ function App({ toggleDarkMode }: AppProps) {
             setEditingClueId(null);
         }
     }, [clues, inspectedClueId, editingClueId]);
-
-    useEffect(() => {
-        setShowPopup(false);
-        setFocusedMarker(null);
-    }, [visibleLayers]);
-
-    function getRegionTarget(
-        point: MapCoordinates,
-        layer: MapStatusType | null
-    ): RegionTarget | null {
-        const thermometerIndex = thermometerPairs.findIndex(({ pointA, pointB }) =>
-            point === pointA || point === pointB
-        );
-        if (thermometerIndex !== -1) {
-            const pair = thermometerPairs[thermometerIndex];
-            const endpoint = point === pair.pointA ? 0 : 1;
-            const cell = thermometerCells[thermometerIndex][endpoint];
-            const area = cell && polygonArea(cell);
-            if (!area) return null;
-            return {
-                kind: "thermometer",
-                label: `T${thermometerIndex + 1} · ${endpoint === 0 ? "Start" : "Finish"}`,
-                sourceKey: `thermometer:${pair.id}:${endpoint}`,
-                legacyKeys: [point.name || "no name", `${point.name}-others`],
-                area,
-                location: { point: pair.pointB, label: "Finish" },
-            };
-        }
-
-        const location = currentLocation
-            ? { point: currentLocation, label: "Logged location" }
-            : { point, label: "Map reference" };
-
-        if (layer === MapStatus.SUPERVISOR_DISTRICTS) {
-            const geometry = supDistrictData?.features.find(({ properties }) =>
-                String(properties?.sup_dist_num) === point.name
-            )?.geometry;
-            if (geometry?.type !== "Polygon" && geometry?.type !== "MultiPolygon") return null;
-            const sourceKey = `district-${point.name}`;
-            return {
-                kind: "matching",
-                label: `District ${point.name}`,
-                sourceKey,
-                legacyKeys: [sourceKey, `${sourceKey}-others`],
-                area: geometry,
-                location,
-            };
-        }
-
-        const group = layerGroups.find((candidate) => candidate.layer === layer);
-        const index = group?.points.indexOf(point) ?? -1;
-        const cell = index >= 0 ? group?.cells[index] : null;
-        const area = cell && polygonArea(cell);
-        if (!area) return null;
-        return {
-            kind: "matching",
-            label: point.name || "Landmark",
-            sourceKey: `landmark:${layer}:${point.longitude}:${point.latitude}`,
-            legacyKeys: [point.name || "no name", `${point.name}-others`],
-            area,
-            location,
-        };
-    }
-
-    const focusedTarget = focusedMarker && getRegionTarget(focusedMarker, focusedLayer);
-
-    function toggleRegionClue(answer: Clue["answer"]) {
-        if (!focusedTarget) return;
-        const { kind, label, area, sourceKey, location } = focusedTarget;
-        const newClue: Clue = {
-            id: crypto.randomUUID(), kind, label, area, sourceKey, location, answer, enabled: true,
-            answeredAt: new Date().toISOString(),
-        };
-        setClues((current) => {
-            if (current.some((clue) => clue.enabled && matchesRegionAnswer(clue, focusedTarget, answer))) {
-                return current.filter((clue) => !clue.enabled || !matchesRegionAnswer(clue, focusedTarget, answer));
-            }
-            const existing = current.find((clue) => matchesRegionAnswer(clue, focusedTarget, answer));
-            if (!existing) return [...current, newClue];
-            return current.map((clue) => clue === existing ? { ...clue, enabled: true } : clue);
-        });
-        setFocusedMarker(null);
-        setFocusedLayer(null);
-        setShowPopup(false);
-        setQuestionCategory(null);
-    }
 
     function saveRadar(answer: Clue["answer"]) {
         if (!radarCenter || radarRadiusMiles === null) return;
@@ -1034,6 +885,17 @@ function App({ toggleDarkMode }: AppProps) {
         );
         setClues(next);
         setAnswerSummary(record);
+        setUndoRestoresPending(null);
+        clearQuestionDraft();
+        setDraft(null);
+        resetMatchingQuestion();
+        setPanelView(null);
+    }
+
+    /** Freeze the proposed landmark or district without recording a reply. */
+    function setAsideMatching() {
+        if (!matchingQuestion) return;
+        setPendingQuestions((current) => addPendingQuestion(current, matchingQuestion));
         clearQuestionDraft();
         setDraft(null);
         resetMatchingQuestion();
@@ -1154,9 +1016,7 @@ function App({ toggleDarkMode }: AppProps) {
     function setThermometerEndpointPlacement(endpoint: ThermometerEndpoint | null) {
         if (endpoint) {
             setIsPlacingRadar(false);
-            setIsPlacingThermometer(false);
-            setFocusedMarker(null);
-            setShowPopup(false);
+            setIsPlacingMatching(false);
         }
         setThermometerPlacing(endpoint);
         setThermometerError(null);
@@ -1216,8 +1076,12 @@ function App({ toggleDarkMode }: AppProps) {
         setClues(next);
         setAnswerSummary(record);
         setUndoRestoresPending(null);
-        clearQuestionDraft();
-        setDraft(null);
+        // A live walk lives outside the draft slot, so another question's
+        // draft must survive answering it.
+        if (activeWalk === null) {
+            clearQuestionDraft();
+            setDraft(null);
+        }
         clearActiveWalk();
         setActiveWalk(null);
         resetThermometerQuestion();
@@ -1229,8 +1093,11 @@ function App({ toggleDarkMode }: AppProps) {
     function setAsideThermometer() {
         if (!thermometer || !canAnswerThermometer) return;
         setPendingQuestions((current) => addPendingQuestion(current, thermometer));
-        clearQuestionDraft();
-        setDraft(null);
+        // The walk never owned the draft slot, so keep a separate draft.
+        if (activeWalk === null) {
+            clearQuestionDraft();
+            setDraft(null);
+        }
         clearActiveWalk();
         setActiveWalk(null);
         resetThermometerQuestion();
@@ -1262,11 +1129,8 @@ function App({ toggleDarkMode }: AppProps) {
 
     function setRadarPlacement(placing: boolean) {
         if (placing) {
-            setIsPlacingThermometer(false);
             setThermometerPlacing(null);
             setIsPlacingMatching(false);
-            setFocusedMarker(null);
-            setShowPopup(false);
         }
         setIsPlacingRadar(placing);
     }
@@ -1274,9 +1138,7 @@ function App({ toggleDarkMode }: AppProps) {
     function setMatchingPlacement(placing: boolean) {
         if (placing) {
             setIsPlacingRadar(false);
-            setIsPlacingThermometer(false);
-            setFocusedMarker(null);
-            setShowPopup(false);
+            setThermometerPlacing(null);
         }
         setIsPlacingMatching(placing);
     }
@@ -1352,130 +1214,6 @@ function App({ toggleDarkMode }: AppProps) {
         }
     }
 
-    const thermoPointIdRef = useRef(0);
-
-    function nextThermometerPointName() {
-        return `tp-${thermoPointIdRef.current++}`;
-    }
-
-    // Keep new endpoints from claiming the names of legacy exclusions.
-    function reserveThermometerPointNames(names: Array<string | undefined>) {
-        for (const name of names) {
-            const match = THERMO_POINT_NAME_PATTERN.exec(name ?? "");
-            if (!match) continue;
-            const id = Number(match[1]);
-            if (id >= thermoPointIdRef.current) {
-                thermoPointIdRef.current = id + 1;
-            }
-        }
-    }
-
-    function handleThermometerPlacement(e: MapMouseEvent) {
-        if (!thermometerFirstPoint) {
-            const pointA: MapCoordinates = {
-                longitude: e.lngLat.lng,
-                latitude: e.lngLat.lat,
-                name: nextThermometerPointName(),
-            };
-            setThermometerFirstPoint(pointA);
-        } else {
-            let pointB: MapCoordinates = {
-                longitude: e.lngLat.lng,
-                latitude: e.lngLat.lat,
-                name: nextThermometerPointName(),
-            };
-
-            if (thermometerLength > 0) {
-                const from = turf.point([
-                    thermometerFirstPoint.longitude,
-                    thermometerFirstPoint.latitude,
-                ]);
-                const to = turf.point([
-                    pointB.longitude,
-                    pointB.latitude,
-                ]);
-                const dist = turf.distance(from, to, { units: "miles" });
-                if (dist > 0) {
-                    const bearing = turf.bearing(from, to);
-                    const dest = turf.destination(
-                        from,
-                        thermometerLength,
-                        bearing,
-                        { units: "miles" }
-                    );
-                    pointB = {
-                        longitude: dest.geometry.coordinates[0],
-                        latitude: dest.geometry.coordinates[1],
-                        name: nextThermometerPointName(),
-                    };
-                }
-            }
-
-            setThermometerPairs((prev) => [
-                ...prev,
-                {
-                    id: `thermo-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-                    pointA: { ...thermometerFirstPoint },
-                    pointB,
-                    length: thermometerLength,
-                },
-            ]);
-            setThermometerFirstPoint(null);
-            setThermometerPreview(null);
-            setIsPlacingThermometer(false);
-        }
-    }
-
-    function removeThermometer(id: string) {
-        const removed = thermometerPairs.find((pair) => pair.id === id);
-        if (!removed) return;
-
-        const remaining = thermometerPairs.filter((pair) => pair.id !== id);
-
-        // Legacy exclusions can belong to more than one saved endpoint.
-        const eliminationKeys = (point: MapCoordinates) => [
-            point.name || "no name",
-            `${point.name}-others`,
-        ];
-        const keysStillInUse = new Set(
-            remaining.flatMap(({ pointA, pointB }) =>
-                [pointA, pointB].flatMap(eliminationKeys)
-            )
-        );
-        const keysToRemove = new Set(
-            [removed.pointA, removed.pointB]
-                .flatMap(eliminationKeys)
-                .filter((key) => !keysStillInUse.has(key))
-        );
-
-        setThermometerPairs(remaining);
-        if (focusedMarker === removed.pointA || focusedMarker === removed.pointB) {
-            setFocusedMarker(null);
-            setFocusedLayer(null);
-            setShowPopup(false);
-        }
-        setClues((current) => current.filter((clue) => {
-            if (clue.kind === "thermometer") {
-                return !clue.sourceKey?.startsWith(`thermometer:${id}:`);
-            }
-            return clue.kind !== "legacy" || !keysToRemove.has(clue.sourceKey ?? "");
-        }));
-    }
-
-    function handleSupervisorClick(e: MapMouseEvent) {
-        if (showPopup || !supDistrictData) return;
-        const point = { longitude: e.lngLat.lng, latitude: e.lngLat.lat };
-        const district = supDistrictData.features.find(({ geometry, properties }) => {
-            return properties?.sup_dist_num != null &&
-                (geometry?.type === "Polygon" || geometry?.type === "MultiPolygon") &&
-                areaContains(geometry, point);
-        });
-        if (!district) return;
-        setFocusedMarker({ ...point, name: String(district.properties!.sup_dist_num) });
-        setFocusedLayer(MapStatus.SUPERVISOR_DISTRICTS);
-        setShowPopup(true);
-    }
-
     /**
      * Resolve a map tap on a painted clue outline back to that clue. The hit
      * layer is deliberately wider than the visible stroke, but it is still the
@@ -1497,9 +1235,6 @@ function App({ toggleDarkMode }: AppProps) {
     }
 
     function inspectClueFromMap(id: string) {
-        setFocusedMarker(null);
-        setFocusedLayer(null);
-        setShowPopup(false);
         setReplacingKind(null);
         setViewingPendingId(null);
         setInspectedClueId(id);
@@ -1538,46 +1273,10 @@ function App({ toggleDarkMode }: AppProps) {
                 return;
             }
         }
-        if (isPlacingThermometer) {
-            handleThermometerPlacement(e);
-            return;
-        }
         if (panelView === null || panelView === "clues" || panelView === "layers") {
             const clueId = clueIdAtMapPoint(e);
             if (clueId !== null) {
                 inspectClueFromMap(clueId);
-                return;
-            }
-        }
-        if (visibleLayers.includes(MapStatus.SUPERVISOR_DISTRICTS)) {
-            handleSupervisorClick(e);
-        }
-    }
-
-    function handleMapMouseMove(e: MapMouseEvent) {
-        if (
-            isPlacingThermometer &&
-            thermometerFirstPoint &&
-            thermometerLength > 0
-        ) {
-            const from = turf.point([
-                thermometerFirstPoint.longitude,
-                thermometerFirstPoint.latitude,
-            ]);
-            const to = turf.point([e.lngLat.lng, e.lngLat.lat]);
-            const dist = turf.distance(from, to, { units: "miles" });
-            if (dist > 0) {
-                const bearing = turf.bearing(from, to);
-                const dest = turf.destination(
-                    from,
-                    thermometerLength,
-                    bearing,
-                    { units: "miles" }
-                );
-                setThermometerPreview({
-                    longitude: dest.geometry.coordinates[0],
-                    latitude: dest.geometry.coordinates[1],
-                });
             }
         }
     }
@@ -1601,18 +1300,7 @@ function App({ toggleDarkMode }: AppProps) {
     }
 
     function applySavedGame(saved: SavedState) {
-        // Reserve saved endpoint names, including names kept alive only by
-        // retained elimination records (plain and `-others`), so a new point
-        // cannot reuse a name that deletion logic treats as an exact key.
-        reserveThermometerPointNames([
-            ...saved.clues.map((clue) => clue.kind === "legacy" ? clue.sourceKey : undefined),
-            ...(saved.thermometerPairs ?? []).flatMap((pair) => [
-                pair.pointA.name,
-                pair.pointB.name,
-            ]),
-        ]);
         setClues(saved.clues);
-        setThermometerPairs(saved.thermometerPairs ?? []);
         setPendingQuestions(saved.pendingQuestions ?? []);
     }
 
@@ -1626,13 +1314,7 @@ function App({ toggleDarkMode }: AppProps) {
         setMatchingAnchor(null);
         setMatchingChosenKey(null);
         setMatchingPreviewAnswer("keep");
-        setIsPlacingThermometer(false);
-        setThermometerFirstPoint(null);
-        setThermometerPreview(null);
-        setThermometerLength(1);
         resetThermometerQuestion();
-        setFocusedMarker(null);
-        setShowPopup(false);
         setPanelView(null);
         setViewedArchiveId(null);
         setReplacingKind(null);
@@ -1648,7 +1330,6 @@ function App({ toggleDarkMode }: AppProps) {
         setDraft(null);
         setActiveWalk(null);
         setClues([]);
-        setThermometerPairs([]);
         setPendingQuestions([]);
         resetTransientQuestionState();
     }
@@ -1662,7 +1343,7 @@ function App({ toggleDarkMode }: AppProps) {
         }
         // Drop any fields only known to later tickets along with this game.
         clearSavedGameRecord();
-        saveState({ clues: [], thermometerPairs: [], pendingQuestions: [] });
+        saveState({ clues: [], pendingQuestions: [] });
         resetGameplay();
         setSettingsAnchorEl(null);
     }
@@ -1865,13 +1546,6 @@ function App({ toggleDarkMode }: AppProps) {
         setPanelView("ask");
     }
 
-    function toggleThermometerPlacement() {
-        setIsPlacingRadar(false);
-        setThermometerPlacing(null);
-        setIsPlacingMatching(false);
-        setIsPlacingThermometer(!isPlacingThermometer);
-    }
-
     const draftSummary: DraftSummary | null = draft?.kind === "radar"
         ? {
             kind: "radar",
@@ -1909,11 +1583,23 @@ function App({ toggleDarkMode }: AppProps) {
             : [{ key: `clue-${layer}-${index}`, cell }])
     );
     const hasClueBoundaries = clueBoundaryCells.length > 0 ||
-        thermometerCells.some((cells) => cells.some((cell) => cell !== null)) ||
         (recordedClueBoundaries?.features.length ?? 0) > 0;
     const viewedPending = viewingPendingId === null
         ? null
         : pendingQuestions.find((question) => question.id === viewingPendingId) ?? null;
+    // A pending question keeps its whole frozen configuration; draw it on the
+    // map while its detail is open so the seeker can verify what was asked.
+    const viewedPendingArea = viewedPending === null
+        ? null
+        : viewedPending.question.kind === "radar"
+            ? playableArea
+                ? radarArea(
+                    viewedPending.question.center,
+                    viewedPending.question.radiusMiles,
+                    playableArea
+                )
+                : null
+            : viewedPending.question.area;
     const panelMeta = panelView === null
         ? null
         : panelView === "clues"
@@ -1936,25 +1622,6 @@ function App({ toggleDarkMode }: AppProps) {
                         title: matchingIsDistrict ? "District" : "Landmark",
                     }
                     : PANEL_TITLES[panelView];
-    const highlightedArea = (() => {
-        if (!highlightMyPolygon || !currentLocation) return null;
-        if (visibleLayers.includes(MapStatus.SUPERVISOR_DISTRICTS)) {
-            const district = supDistrictData?.features.find(({ geometry }) =>
-                (geometry?.type === "Polygon" || geometry?.type === "MultiPolygon") &&
-                areaContains(geometry, currentLocation)
-            )?.geometry;
-            if (district) return district;
-        }
-        for (const { cells } of layerGroups) {
-            const area = cells
-                .filter((cell): cell is CluePoint[] => cell !== null)
-                .map(polygonArea)
-                .find((candidate) => candidate && areaContains(candidate, currentLocation));
-            if (area) return area;
-        }
-        return null;
-    })();
-
     function fitRemainingArea() {
         const bounds = searchArea && areaBounds(searchArea);
         if (!bounds) return;
@@ -1972,6 +1639,9 @@ function App({ toggleDarkMode }: AppProps) {
                 data-thermometer-divider={panelView === "thermometer" && thermometerSideAreas ? "on" : "off"}
                 data-active-walk={activeWalk ? "on" : "off"}
                 data-inspected-clue={inspectedClueId ?? undefined}
+                data-pending-question={
+                    panelView === "pending" ? viewedPending?.question.kind : undefined
+                }
             >
                 <Map
                     {...viewState}
@@ -1983,7 +1653,6 @@ function App({ toggleDarkMode }: AppProps) {
                     style={{ width: "100%", height: "100%" }}
                     mapStyle={isDarkMode ? mapboxDarkStyle : mapboxLightStyle}
                     onClick={handleMapClick}
-                    onMouseMove={handleMapMouseMove}
                     maxPitch={0}
                 >
                     {overlayVisible && hasActiveClues && eliminatedArea && (
@@ -2008,15 +1677,6 @@ function App({ toggleDarkMode }: AppProps) {
                             data={{ type: "Feature", geometry: searchArea, properties: {} }}
                         >
                             <Layer type="line" paint={{ "line-color": REMAINING_AREA_COLOR, "line-width": 3 }} />
-                        </Source>
-                    )}
-                    {highlightedArea && (
-                        <Source
-                            id="current-location-area"
-                            type="geojson"
-                            data={{ type: "Feature", geometry: highlightedArea, properties: {} }}
-                        >
-                            <Layer type="fill" paint={{ "fill-color": theme.palette.primary.main, "fill-opacity": 0.2 }} />
                         </Source>
                     )}
                     {radarPreview && (
@@ -2056,6 +1716,22 @@ function App({ toggleDarkMode }: AppProps) {
                         >
                             <Layer type="fill" paint={{ "fill-color": OUTCOME_COLOR, "fill-opacity": 0.28 }} />
                             <Layer type="line" paint={{ "line-color": OUTCOME_COLOR, "line-width": 2 }} />
+                        </Source>
+                    )}
+                    {panelView === "pending" && viewedPendingArea && (
+                        <Source
+                            id="pending-question-area"
+                            type="geojson"
+                            data={{ type: "Feature", geometry: viewedPendingArea, properties: {} }}
+                        >
+                            <Layer
+                                type="fill"
+                                paint={{ "fill-color": PENDING_COLOR, "fill-opacity": 0.16 }}
+                            />
+                            <Layer
+                                type="line"
+                                paint={{ "line-color": PENDING_COLOR, "line-width": 2.5 }}
+                            />
                         </Source>
                     )}
                     {inspectedClueArea && (
@@ -2206,6 +1882,11 @@ function App({ toggleDarkMode }: AppProps) {
                                     setIsPlacingRadar(false);
                                     return;
                                 }
+                                if (thermometerPlacing) {
+                                    if (crosshairMode) return;
+                                    placeThermometerEndpoint(coord);
+                                    return;
+                                }
                                 if (
                                     panelView === "matching" &&
                                     questionCategory === layer
@@ -2216,11 +1897,7 @@ function App({ toggleDarkMode }: AppProps) {
                                         landmarkSourceKey(layer, coord)
                                     );
                                     setIsPlacingMatching(false);
-                                    return;
                                 }
-                                setFocusedMarker(coord);
-                                setFocusedLayer(layer);
-                                setShowPopup(true);
                             }}
                         >
                             <div
@@ -2236,95 +1913,6 @@ function App({ toggleDarkMode }: AppProps) {
                             />
                         </Marker>
                     )))}
-                    {isPlacingThermometer && (
-                        <div
-                            style={{
-                                position: "absolute",
-                                top: "10px",
-                                left: "50%",
-                                transform: "translateX(-50%)",
-                                background: "rgba(0,0,0,0.7)",
-                                color: "#fff",
-                                padding: "6px 14px",
-                                borderRadius: "6px",
-                                zIndex: 10,
-                                fontSize: "14px",
-                                fontWeight: 600,
-                                pointerEvents: "none",
-                            }}
-                        >
-                            {thermometerFirstPoint
-                                ? "Click to place second point"
-                                : "Click to place first point"}
-                        </div>
-                    )}
-                    {thermometerFirstPoint && (
-                        <Marker
-                            longitude={thermometerFirstPoint.longitude}
-                            latitude={thermometerFirstPoint.latitude}
-                            anchor="center"
-                        >
-                            <div
-                                style={{
-                                    background: "#ffaa00",
-                                    width: "18px",
-                                    height: "18px",
-                                    borderRadius: "50%",
-                                    border: "3px solid #fff",
-                                }}
-                            />
-                        </Marker>
-                    )}
-                    {thermometerPreview && (
-                        <Marker
-                            longitude={thermometerPreview.longitude}
-                            latitude={thermometerPreview.latitude}
-                            anchor="center"
-                        >
-                            <div
-                                style={{
-                                    background: "rgba(255, 68, 255, 0.4)",
-                                    width: "16px",
-                                    height: "16px",
-                                    borderRadius: "50%",
-                                    border: "2px dashed rgba(255, 68, 255, 0.6)",
-                                }}
-                            />
-                        </Marker>
-                    )}
-                    {thermometerPairs
-                        .flatMap((pair) => [pair.pointA, pair.pointB])
-                        .map((point, idx) => (
-                            <Marker
-                                key={`thermo-${idx}`}
-                                longitude={point.longitude}
-                                latitude={point.latitude}
-                                anchor="center"
-                                onClick={(e) => {
-                                    e.originalEvent.stopPropagation();
-                                    if (isPlacingRadar) {
-                                        if (crosshairMode) return;
-                                        setRadarCenter(point);
-                                        setIsPlacingRadar(false);
-                                        return;
-                                    }
-                                    setFocusedMarker(point);
-                                    setFocusedLayer(null);
-                                    setShowPopup(true);
-                                }}
-                            >
-                                <div
-                                    style={{
-                                        background: "#ff44ff",
-                                        width: "16px",
-                                        height: "16px",
-                                        borderRadius: "50%",
-                                        border: "2px solid #fff",
-                                        cursor: "pointer",
-                                    }}
-                                />
-                            </Marker>
-                        ))}
                     {clueBoundariesVisible && clueBoundaryCells.map(({ key, cell }) => (
                         <Line
                             key={key}
@@ -2333,52 +1921,6 @@ function App({ toggleDarkMode }: AppProps) {
                             width={2}
                         />
                     ))}
-                    {clueBoundariesVisible && thermometerCells.flat().filter((cell) => cell !== null).map((cell, i) => (
-                        <Line
-                            key={`thermo-cell-${i}`}
-                            coords={cell}
-                            color={"#ff44ff"}
-                            width={3}
-                        />
-                    ))}
-                    {focusedMarker && focusedTarget && showPopup && (
-                        <Popup
-                            longitude={focusedMarker.longitude}
-                            latitude={focusedMarker.latitude}
-                            onClose={() => {
-                                setFocusedMarker(null);
-                                setFocusedLayer(null);
-                                setShowPopup(false);
-                            }}
-                            closeButton={false}
-                        >
-                            <div
-                                className={styles.popup}
-                                style={{
-                                    background:
-                                        theme.palette.background.default,
-                                }}
-                            >
-                                {focusedTarget.label}
-                                <Button
-                                    onClick={() => toggleRegionClue("exclude")}
-                                    variant="outlined"
-                                >
-                                    {clues.some((clue) => clue.enabled && matchesRegionAnswer(clue, focusedTarget, "exclude"))
-                                        ? "Undo"
-                                        : "Eliminate"}
-                                </Button>
-                                <Button
-                                    onClick={() => toggleRegionClue("keep")}
-                                    variant="outlined"
-                                >
-                                    {clues.some((clue) => clue.enabled && matchesRegionAnswer(clue, focusedTarget, "keep"))
-                                        ? "Undo"
-                                        : "Eliminate Others"}
-                                </Button>
-                            </div>
-                        </Popup>
-                    )}
                     {visibleLayers.includes(MapStatus.SUPERVISOR_DISTRICTS) &&
                         supDistrictData && (
                             <Source
@@ -2538,6 +2080,7 @@ function App({ toggleDarkMode }: AppProps) {
                                 previewAnswer={matchingPreviewAnswer}
                                 onPreviewAnswerChange={setMatchingPreviewAnswer}
                                 onSave={saveMatching}
+                                onSetAside={setAsideMatching}
                                 onDiscardDraft={() => discardDraft(true)}
                                 editing={editingClue?.kind === "matching"}
                                 canSaveEdits={
@@ -2662,70 +2205,6 @@ function App({ toggleDarkMode }: AppProps) {
                                 className={styles.switchLabel}
                             />
 
-                            <FormControl size="small" fullWidth>
-                                <InputLabel>Map</InputLabel>
-                                <Select
-                                    value={landmarkLayers[0] ?? MapStatus.NONE}
-                                    label="Map"
-                                    onChange={(event) => {
-                                        const value = event.target.value as MapStatusType;
-                                        setLandmarkLayers(value === MapStatus.NONE
-                                            ? []
-                                            : [value as LandmarkLayer]);
-                                    }}
-                                >
-                                    <MenuItem value={MapStatus.NONE}>
-                                        None
-                                    </MenuItem>
-                                    <MenuItem value={MapStatus.AQUARIUM}>
-                                        Aquariums
-                                    </MenuItem>
-                                    <MenuItem value={MapStatus.THEATERS}>
-                                        Theaters
-                                    </MenuItem>
-                                    <MenuItem value={MapStatus.MOUNTAINS}>
-                                        Mountains
-                                    </MenuItem>
-                                    <MenuItem value={MapStatus.GOLF_COURSES}>
-                                        Golf
-                                    </MenuItem>
-                                    <MenuItem value={MapStatus.SUPERVISOR_DISTRICTS}>
-                                        Districts
-                                    </MenuItem>
-                                    <MenuItem value={MapStatus.HOSPITALS}>
-                                        Hospitals
-                                    </MenuItem>
-                                    <MenuItem value={MapStatus.DOG_PARKS}>
-                                        Dog Parks
-                                    </MenuItem>
-                                    <MenuItem value={MapStatus.LIBRARIES}>
-                                        Libraries
-                                    </MenuItem>
-                                    <MenuItem value={MapStatus.FARMERS_MARKETS}>
-                                        Farmers Mkt
-                                    </MenuItem>
-                                    <MenuItem value={MapStatus.FOREIGN_CONSULATES}>
-                                        Consulates
-                                    </MenuItem>
-                                </Select>
-                            </FormControl>
-
-                            <FormControlLabel
-                                control={
-                                    <Switch
-                                        size="small"
-                                        checked={highlightMyPolygon}
-                                        onChange={(e) =>
-                                            setHighlightMyPolygon(
-                                                e.target.checked
-                                            )
-                                        }
-                                    />
-                                }
-                                label="Highlight"
-                                labelPlacement="end"
-                                className={styles.switchLabel}
-                            />
                         </div>
 
                         <Divider />
@@ -2823,69 +2302,6 @@ function App({ toggleDarkMode }: AppProps) {
                                     </div>
                                 );
                             })}
-
-                            <Divider />
-
-                            <span className={styles.sectionLabel}>
-                                Thermometer pair
-                            </span>
-                            <div className={styles.thermoRow}>
-                                <Tooltip title="Add a thermometer pair">
-                                    <Button
-                                        variant={
-                                            isPlacingThermometer
-                                                ? "contained"
-                                                : "outlined"
-                                        }
-                                        color={
-                                            isPlacingThermometer
-                                                ? "warning"
-                                                : "secondary"
-                                        }
-                                        size="small"
-                                        onClick={toggleThermometerPlacement}
-                                    >
-                                        {isPlacingThermometer
-                                            ? "Adding"
-                                            : "Add"}
-                                    </Button>
-                                </Tooltip>
-                                <FormControl size="small">
-                                    <Select
-                                        value={thermometerLength}
-                                        onChange={(e) =>
-                                            setThermometerLength(
-                                                e.target.value as number
-                                            )
-                                        }
-                                        disabled={isPlacingThermometer}
-                                    >
-                                        <MenuItem value={0.5}>
-                                            0.5 mi
-                                        </MenuItem>
-                                        <MenuItem value={1}>1 mi</MenuItem>
-                                        <MenuItem value={2}>2 mi</MenuItem>
-                                        <MenuItem value={0}>Custom</MenuItem>
-                                    </Select>
-                                </FormControl>
-                            </div>
-                            {thermometerPairs.length > 0 && (
-                                <div className={styles.thermoChips}>
-                                    {thermometerPairs.map((pair, i) => (
-                                        <Chip
-                                            key={pair.id}
-                                            label={`T${i + 1}`}
-                                            size="small"
-                                            onDelete={() =>
-                                                removeThermometer(pair.id)
-                                            }
-                                            deleteIcon={<Delete />}
-                                            color="secondary"
-                                            variant="outlined"
-                                        />
-                                    ))}
-                                </div>
-                            )}
                         </div>
 
                         <Divider />

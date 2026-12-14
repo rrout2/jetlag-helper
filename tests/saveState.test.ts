@@ -10,7 +10,7 @@ import {
     saveDisplayPreferences,
     saveState,
 } from "../src/utils/saveState.ts";
-import { areaContains, searchAreaForClues } from "../src/utils/clues.ts";
+import { searchAreaForClues } from "../src/utils/clues.ts";
 import { MapStatus } from "../src/consts/mapLayers.ts";
 import { TEST_PLAYABLE_AREA as PLAYABLE } from "./playableFixture.ts";
 
@@ -37,49 +37,13 @@ function useStorage(t: TestContext, initial: object) {
     return useStorageEntries(t, { [GAME_STORAGE_KEY]: initial });
 }
 
-test("version 1 eliminations migrate to editable clues and round-trip", (t) => {
-    const west = -122.51;
-    const east = -122.49;
-    const south = 37.75;
-    const north = 37.77;
-    const ring = [
-        [west, south], [east, south], [east, north], [west, north], [west, south],
-    ];
-    const pointA = { longitude: west, latitude: south, name: "tp-1" };
-    const pointB = { longitude: east, latitude: south, name: "tp-2" };
-    const pair = { id: "thermo-1", pointA, pointB, length: 1 };
+test("a version 1 save is not migrated", (t) => {
     useStorage(t, {
         version: 1,
-        eliminatedPolygons: [{
-            name: "tp-1-others",
-            coords: ring.map(([longitude, latitude]) => ({ longitude, latitude })),
-        }],
-        eliminatedMultiPolygons: [
-            { key: "district-1-others", type: "MultiPolygon", coordinates: [[ring]] },
-            { key: "district-1-others", type: "MultiPolygon", coordinates: [[
-                ring.map(([longitude, latitude]) => [longitude + 0.03, latitude]),
-            ]] },
-        ],
-        thermometerPairs: [pair],
+        eliminatedPolygons: [{ name: "old", coords: [] }],
         showEliminatedAreas: false,
     });
-    const saved = loadSavedState();
-    assert.ok(saved);
-    assert.equal(saved.version, 2);
-    assert.deepEqual(saved.thermometerPairs, [pair]);
-    assert.equal(loadDisplayPreferences()?.overlayVisible, false);
-    assert.deepEqual(saved.clues.map((clue) => [clue.kind, clue.answer, clue.enabled]), [
-        ["legacy", "exclude", true],
-        ["legacy", "exclude", true],
-    ]);
-    const remaining = searchAreaForClues(saved.clues, PLAYABLE).area;
-    assert.ok(remaining);
-    assert.equal(areaContains(remaining, { longitude: -122.5, latitude: 37.76 }), false);
-    assert.equal(areaContains(remaining, { longitude: -122.47, latitude: 37.76 }), false);
-    assert.equal(areaContains(remaining, { longitude: -122.43, latitude: 37.76 }), true);
-
-    saveState(saved);
-    assert.deepEqual(loadSavedState(), saved);
+    assert.equal(loadSavedState(), null);
 });
 
 test("unusable v2 clues are preserved for recovery without blocking valid clues", (t) => {
@@ -120,7 +84,7 @@ test("the active game keeps answer order, timestamps and enabled states across r
             answeredAt: "2026-01-01T10:05:00.000Z",
         },
     ];
-    saveState({ clues, thermometerPairs: [] });
+    saveState({ clues });
 
     const saved = loadSavedState();
     assert.ok(saved);
@@ -162,7 +126,7 @@ test("a matching clue keeps the category and selection needed to edit it later",
         },
         answeredAt: "2026-01-01T10:00:00.000Z",
     };
-    saveState({ clues: [clue], thermometerPairs: [] });
+    saveState({ clues: [clue] });
 
     const saved = loadSavedState();
     assert.ok(saved);
@@ -194,7 +158,7 @@ test("pending questions survive a reload without becoming clues", (t) => {
         },
     ];
 
-    saveState({ clues: [], thermometerPairs: [], pendingQuestions: pending });
+    saveState({ clues: [], pendingQuestions: pending });
 
     const saved = loadSavedState();
     assert.ok(saved);
@@ -210,28 +174,24 @@ test("display preferences save independently of the active game", (t) => {
         center: { longitude: -122.43, latitude: 37.76 }, radiusMiles: 1,
         answeredAt: "2026-01-01T10:00:00.000Z",
     };
-    saveState({ clues: [radar], thermometerPairs: [] });
+    saveState({ clues: [radar] });
     const gameBefore = stored.get(GAME_STORAGE_KEY);
 
     saveDisplayPreferences({
         ...DEFAULT_DISPLAY_PREFERENCES,
         isDarkMode: true,
-        mapStatus: 6,
         landmarkLayers: [6, 8],
         overlayVisible: false,
         clueBoundariesVisible: false,
-        highlightMyPolygon: true,
         viewState: { longitude: -122.4, latitude: 37.75, zoom: 14 },
     });
 
     const preferences = loadDisplayPreferences();
     assert.deepEqual(preferences, {
         isDarkMode: true,
-        mapStatus: 6,
         landmarkLayers: [6, 8],
         overlayVisible: false,
         clueBoundariesVisible: false,
-        highlightMyPolygon: true,
         viewState: { longitude: -122.4, latitude: 37.75, zoom: 14 },
     });
     assert.equal(loadDarkModeFromStorage(), true);

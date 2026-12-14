@@ -26,6 +26,8 @@ export type MatchingPanelProps = {
     previewAnswer: QuestionAnswer;
     onPreviewAnswerChange: (answer: QuestionAnswer) => void;
     onSave: (answer: Clue["answer"]) => void;
+    onSetAside: () => void;
+    /** Leave the question without recording it. */
     onDiscardDraft: () => void;
     /** The panel is correcting a recorded clue rather than a draft. */
     editing: boolean;
@@ -92,6 +94,7 @@ export default function MatchingPanel({
     previewAnswer,
     onPreviewAnswerChange,
     onSave,
+    onSetAside,
     onDiscardDraft,
     editing,
     canSaveEdits,
@@ -303,6 +306,22 @@ export default function MatchingPanel({
                             </button>
                         ))}
                     </div>
+                    {!editing && (
+                        <div className={styles.setAside}>
+                            <button
+                                type="button"
+                                className={styles.button}
+                                disabled={!canSave}
+                                onClick={onSetAside}
+                                data-testid="matching-save-pending"
+                            >
+                                Awaiting answer
+                            </button>
+                            <span className={styles.hint}>
+                                Set the question aside and record the reply later.
+                            </span>
+                        </div>
+                    )}
                 </>
             )}
             <div className={styles.footer}>

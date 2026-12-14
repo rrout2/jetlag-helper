@@ -69,7 +69,7 @@ function locationText(status: LocationStatus, hasCenter: boolean): string {
 type RadarClue = Extract<Clue, { kind: "radar" }>;
 
 const KINDS: Record<Clue["kind"], string> = {
-    radar: "Radar", matching: "Match", thermometer: "Thermo", legacy: "Area",
+    radar: "Radar", matching: "Match", thermometer: "Thermo",
 };
 const PRESETS = [[0.25, "¼"], [0.5, "½"], [1, "1"], [3, "3"], [5, "5"],
     [10, "10"], [25, "25"], [50, "50"], [100, "100"]] as const;
@@ -94,8 +94,6 @@ function replyText(clue: Clue): string {
             return clue.answer === "keep" ? "Yes, same" : "No, different";
         case "thermometer":
             return clue.answer === "keep" ? "Yes, hotter" : "No, colder";
-        default:
-            return clue.answer === "keep" ? "Kept" : "Eliminated";
     }
 }
 
@@ -484,18 +482,16 @@ function ClueLog(props: CluePanelProps) {
                                 Remove
                             </button>
                         </div>
-                        {clue.kind !== "legacy" && (
-                            <div className={styles.rowMeta}>
-                                <button type="button" className={styles.text}
-                                    onClick={() => props.onEditClue(clue)}
-                                    aria-label={`Edit ${name}`}
-                                    data-testid="clue-edit">
-                                    {clue.kind === "radar" ? (
-                                        <span data-testid="clue-edit-center">Edit center</span>
-                                    ) : "Edit question"}
-                                </button>
-                            </div>
-                        )}
+                        <div className={styles.rowMeta}>
+                            <button type="button" className={styles.text}
+                                onClick={() => props.onEditClue(clue)}
+                                aria-label={`Edit ${name}`}
+                                data-testid="clue-edit">
+                                {clue.kind === "radar" ? (
+                                    <span data-testid="clue-edit-center">Edit center</span>
+                                ) : "Edit question"}
+                            </button>
+                        </div>
                         {clue.kind !== "radar" && clue.location && (
                             <div className={styles.rowMeta}>
                                 <span>{clue.location.label}</span>

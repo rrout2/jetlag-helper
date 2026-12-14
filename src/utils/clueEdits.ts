@@ -1,5 +1,5 @@
 import { MapStatus, type MapStatusType } from "../consts/mapLayers.ts";
-import type { Clue, CluePoint } from "./clues.ts";
+import type { Area, Clue, CluePoint } from "./clues.ts";
 import { districtNumberFromKey } from "./districtMatching.ts";
 import { isLandmarkLayer } from "./landmarkLayers.ts";
 import type { MatchingMetadata } from "./matchingMetadata.ts";
@@ -9,8 +9,9 @@ import {
     type ThermometerDraft,
 } from "./thermometerQuestion.ts";
 
-type MatchingClue = Extract<Clue, { kind: "matching" | "thermometer" | "legacy" }>;
-type ThermometerClue = Extract<Clue, { kind: "matching" | "thermometer" | "legacy" }>;
+type AreaClue = Extract<Clue, { area: Area }>;
+type MatchingClue = AreaClue & { kind: "matching" };
+type ThermometerClue = AreaClue & { kind: "thermometer" };
 
 export type MatchingEditState = {
     category: MapStatusType | null;

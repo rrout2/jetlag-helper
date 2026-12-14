@@ -4,7 +4,6 @@ import test, { type TestContext } from "node:test";
 import { MapStatus } from "../src/consts/mapLayers.ts";
 import {
     DEFAULT_DISPLAY_PREFERENCES,
-    PREFERENCES_STORAGE_KEY,
     loadDisplayPreferences,
     saveDisplayPreferences,
 } from "../src/utils/saveState.ts";
@@ -94,7 +93,6 @@ test("display preferences save independent layers and boundary visibility", (t) 
     useStorage(t);
     saveDisplayPreferences({
         ...DEFAULT_DISPLAY_PREFERENCES,
-        mapStatus: MapStatus.LIBRARIES,
         landmarkLayers: [MapStatus.THEATERS, MapStatus.LIBRARIES],
         overlayVisible: false,
         clueBoundariesVisible: false,
@@ -105,33 +103,4 @@ test("display preferences save independent layers and boundary visibility", (t) 
     assert.deepEqual(preferences.landmarkLayers, [MapStatus.THEATERS, MapStatus.LIBRARIES]);
     assert.equal(preferences.clueBoundariesVisible, false);
     assert.equal(preferences.overlayVisible, false);
-    assert.equal(preferences.mapStatus, MapStatus.LIBRARIES);
-});
-
-test("legacy single-category preferences seed one landmark layer", (t) => {
-    const stored = useStorage(t);
-    stored.set(PREFERENCES_STORAGE_KEY, JSON.stringify({
-        isDarkMode: false,
-        mapStatus: MapStatus.HOSPITALS,
-        overlayVisible: true,
-    }));
-
-    const preferences = loadDisplayPreferences();
-    assert.ok(preferences);
-    assert.deepEqual(preferences.landmarkLayers, [MapStatus.HOSPITALS]);
-    assert.equal(preferences.clueBoundariesVisible, true);
-});
-
-test("saving preferences keeps a non-category mapStatus in sync", (t) => {
-    useStorage(t);
-    saveDisplayPreferences({
-        ...DEFAULT_DISPLAY_PREFERENCES,
-        mapStatus: MapStatus.NONE,
-        landmarkLayers: [MapStatus.HOSPITALS],
-    });
-
-    const preferences = loadDisplayPreferences();
-    assert.ok(preferences);
-    assert.equal(preferences.mapStatus, MapStatus.NONE);
-    assert.deepEqual(preferences.landmarkLayers, [MapStatus.HOSPITALS]);
 });

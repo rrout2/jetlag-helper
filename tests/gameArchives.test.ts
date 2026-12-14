@@ -61,7 +61,6 @@ test("archiving keeps the full game record, including fields from later tickets"
         [GAME_STORAGE_KEY]: {
             version: 2,
             clues: [{ ...RADAR, answeredAt: "2026-01-01T09:00:00.000Z" }],
-            thermometerPairs: [],
             draft: { center: { longitude: -122.4, latitude: 37.7 }, radiusMiles: 2 },
         },
     });
@@ -69,7 +68,6 @@ test("archiving keeps the full game record, including fields from later tickets"
     const archive = archiveGame(
         {
             clues: [RADAR],
-            thermometerPairs: [],
             draft: { center: { longitude: -122.4, latitude: 37.7 }, radiusMiles: 2 },
         },
         0.25,
@@ -97,14 +95,38 @@ test("archiving keeps the full game record, including fields from later tickets"
 
 test("a game with no clues or other work is not archived", (t) => {
     useStorage(t);
-    assert.equal(archiveGame({ clues: [], thermometerPairs: [] }, 1), null);
+    assert.equal(archiveGame({ clues: [] }, 1), null);
+});
+
+test("pending questions and drafts are enough to archive a game", (t) => {
+    useStorage(t, {
+        [DRAFT_STORAGE_KEY]: { kind: "radar", center: null, radius: "1" },
+    });
+    const pendingOnly = archiveGame({
+        clues: [],
+        pendingQuestions: [{
+            id: "p1",
+            askedAt: "2026-01-01T10:00:00.000Z",
+            question: {
+                kind: "radar",
+                center: { longitude: -122.43, latitude: 37.76 },
+                radiusMiles: 1,
+            },
+        }],
+    }, 1);
+    assert.ok(pendingOnly);
+    assert.equal(pendingOnly.clueCount, 0);
+
+    const draftOnly = archiveGame({ clues: [] }, 1);
+    assert.ok(draftOnly);
+    assert.deepEqual(draftOnly.draft, { kind: "radar", center: null, radius: "1" });
 });
 
 test("an empty area is archived and displayed as zero rather than unknown", (t) => {
     useStorage(t, {
-        [GAME_STORAGE_KEY]: { version: 2, clues: [RADAR], thermometerPairs: [] },
+        [GAME_STORAGE_KEY]: { version: 2, clues: [RADAR] },
     });
-    const archive = archiveGame({ clues: [RADAR], thermometerPairs: [] }, 0);
+    const archive = archiveGame({ clues: [RADAR] }, 0);
     assert.ok(archive);
     assert.equal(archive.remainingFraction, 0);
     assert.equal(formatArchiveRemaining(archive.remainingFraction), "0.0% left");
@@ -113,7 +135,7 @@ test("an empty area is archived and displayed as zero rather than unknown", (t) 
 
 test("restoring writes the archived record back as the active game", (t) => {
     useStorage(t);
-    const archive = archiveGame({ clues: [RADAR], thermometerPairs: [] }, 0.5);
+    const archive = archiveGame({ clues: [RADAR] }, 0.5);
     assert.ok(archive);
     assert.equal(restoreGameSnapshot(archive), true);
     const restored = loadSavedState();
@@ -125,12 +147,12 @@ test("restoring writes the archived record back as the active game", (t) => {
 test("archives are listed newest first, deleted one at a time, and invalid entries ignored", (t) => {
     useStorage(t);
     const older = archiveGame(
-        { clues: [{ ...RADAR, id: "old" }], thermometerPairs: [] },
+        { clues: [{ ...RADAR, id: "old" }] },
         0.4,
         new Date("2026-01-01T08:00:00.000Z")
     );
     const newer = archiveGame(
-        { clues: [{ ...RADAR, id: "new" }], thermometerPairs: [] },
+        { clues: [{ ...RADAR, id: "new" }] },
         0.2,
         new Date("2026-01-02T08:00:00.000Z")
     );
@@ -149,7 +171,7 @@ test("archives are listed newest first, deleted one at a time, and invalid entri
 
 test("clearing local data removes games, archives and preferences", (t) => {
     const stored = useStorage(t, {
-        [GAME_STORAGE_KEY]: { version: 2, clues: [RADAR], thermometerPairs: [] },
+        [GAME_STORAGE_KEY]: { version: 2, clues: [RADAR] },
         [PREFERENCES_STORAGE_KEY]: { isDarkMode: true },
         [`${GAME_STORAGE_KEY}-recovery`]: { version: 2 },
         [ARCHIVES_STORAGE_KEY]: [],
@@ -174,10 +196,10 @@ test("an active live walk travels with the archive and comes back on restore", (
         finishConfirmed: true,
     };
     useStorage(t, {
-        [GAME_STORAGE_KEY]: { version: 2, clues: [RADAR], thermometerPairs: [] },
+        [GAME_STORAGE_KEY]: { version: 2, clues: [RADAR] },
         [ACTIVE_WALK_STORAGE_KEY]: walk,
     });
-    const archive = archiveGame({ clues: [RADAR], thermometerPairs: [] }, 0.3);
+    const archive = archiveGame({ clues: [RADAR] }, 0.3);
     assert.ok(archive);
     assert.deepEqual(archive.activeWalk, walk);
 
@@ -189,8 +211,8 @@ test("an active live walk travels with the archive and comes back on restore", (
 });
 
 test("restoring a game without a walk clears the current walk", (t) => {
-    useStorage(t, { [GAME_STORAGE_KEY]: { version: 2, clues: [RADAR], thermometerPairs: [] } });
-    const archive = archiveGame({ clues: [RADAR], thermometerPairs: [] }, 0.3);
+    useStorage(t, { [GAME_STORAGE_KEY]: { version: 2, clues: [RADAR] } });
+    const archive = archiveGame({ clues: [RADAR] }, 0.3);
     assert.ok(archive);
     assert.equal(archive.activeWalk, null);
 
@@ -208,10 +230,10 @@ test("restoring a game without a walk clears the current walk", (t) => {
 test("an unfinished question draft travels with the archive and comes back on restore", (t) => {
     const draft = { kind: "radar", center: { longitude: -122.4, latitude: 37.7 }, radius: "2" };
     useStorage(t, {
-        [GAME_STORAGE_KEY]: { version: 2, clues: [RADAR], thermometerPairs: [] },
+        [GAME_STORAGE_KEY]: { version: 2, clues: [RADAR] },
         [DRAFT_STORAGE_KEY]: draft,
     });
-    const archive = archiveGame({ clues: [RADAR], thermometerPairs: [] }, 0.3);
+    const archive = archiveGame({ clues: [RADAR] }, 0.3);
     assert.ok(archive);
     assert.deepEqual(archive.draft, draft);
 
@@ -225,7 +247,7 @@ test("an unfinished question draft travels with the archive and comes back on re
 
 test("clearing local data removes an unfinished draft", (t) => {
     const stored = useStorage(t, {
-        [GAME_STORAGE_KEY]: { version: 2, clues: [RADAR], thermometerPairs: [] },
+        [GAME_STORAGE_KEY]: { version: 2, clues: [RADAR] },
         [DRAFT_STORAGE_KEY]: { kind: "radar", center: null, radius: "1" },
     });
     clearLocalData();

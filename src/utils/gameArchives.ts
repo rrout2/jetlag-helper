@@ -1,12 +1,12 @@
 import type { Clue } from "./clues.ts";
 import { DRAFT_STORAGE_KEY } from "./questionDraft.ts";
 import { ACTIVE_WALK_STORAGE_KEY } from "./liveWalk.ts";
+import type { PendingQuestion } from "./pendingQuestions.ts";
 import {
     CURRENT_SAVE_VERSION,
     GAME_STORAGE_KEY,
     clearLocalData as clearSavedGameAndPreferences,
     loadSavedGameRecord,
-    type ThermometerPair,
 } from "./saveState.ts";
 
 export const ARCHIVES_STORAGE_KEY = "jetlag-helper-archives";
@@ -14,7 +14,7 @@ export const ARCHIVES_STORAGE_KEY = "jetlag-helper-archives";
 /** The parts of the active game that every question type shares. */
 export type GameSnapshot = {
     clues: Clue[];
-    thermometerPairs: ThermometerPair[];
+    pendingQuestions?: PendingQuestion[];
 };
 
 /**
@@ -36,15 +36,21 @@ export type GameArchive = {
     activeWalk?: Record<string, unknown> | null;
 };
 
-const CORE_GAME_KEYS = new Set(["version", "clues", "thermometerPairs"]);
+const CORE_GAME_KEYS = new Set(["version", "clues", "pendingQuestions"]);
 
 function isTimestamp(value: unknown): value is string {
     return typeof value === "string" && !Number.isNaN(Date.parse(value));
 }
 
-function hasGameplay(game: GameSnapshot & Record<string, unknown>): boolean {
+function hasGameplay(
+    game: GameSnapshot & Record<string, unknown>,
+    draft: Record<string, unknown> | null,
+    activeWalk: Record<string, unknown> | null
+): boolean {
     if (Array.isArray(game.clues) && game.clues.length > 0) return true;
-    if (Array.isArray(game.thermometerPairs) && game.thermometerPairs.length > 0) return true;
+    if (Array.isArray(game.pendingQuestions) && game.pendingQuestions.length > 0) return true;
+    if (draft) return true;
+    if (activeWalk) return true;
     return Object.keys(game).some((key) => !CORE_GAME_KEYS.has(key));
 }
 
@@ -76,9 +82,11 @@ export function archiveGame(
     remainingFraction: number | null,
     now: Date = new Date()
 ): GameArchive | null {
-    if (!hasGameplay(game)) return null;
-
     const stored = loadSavedGameRecord();
+    const draft = readStoredRecord(DRAFT_STORAGE_KEY);
+    const activeWalk = readStoredRecord(ACTIVE_WALK_STORAGE_KEY);
+    if (!hasGameplay(game, draft, activeWalk)) return null;
+
     const archivedAt = now.toISOString();
     const clues = Array.isArray(game.clues) ? game.clues : [];
     return {
@@ -96,8 +104,8 @@ export function archiveGame(
             ...game,
             version: stored?.version ?? CURRENT_SAVE_VERSION,
         },
-        draft: readStoredRecord(DRAFT_STORAGE_KEY),
-        activeWalk: readStoredRecord(ACTIVE_WALK_STORAGE_KEY),
+        draft,
+        activeWalk,
     };
 }
 

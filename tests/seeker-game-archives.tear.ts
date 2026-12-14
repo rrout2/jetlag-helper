@@ -1,5 +1,6 @@
 import { choice, expect, test } from "@anomaly/tear/mbt";
 
+import { MapStatus } from "../src/consts/mapLayers";
 import {
     seeker,
     type SeekerAction,
@@ -9,7 +10,7 @@ import {
 const ACTIONS: SeekerAction[] = [
     // Display preferences that a fresh game must keep.
     { op: "setDarkMode", dark: true },
-    { op: "setMapStyle", status: "Theaters" },
+    { op: "toggleLandmark", category: MapStatus.THEATERS },
     // Game A: two answered questions.
     { op: "addRadar", answer: "keep", radius: { preset: 1 } },
     { op: "addRadar", answer: "exclude", radius: { custom: "2" } },
@@ -58,7 +59,7 @@ export default test<SeekerAction, WorldState, { seeker: typeof seeker }>({
             expect(snapshot.isDarkMode, "dark-mode-saved").toEqual(true);
         }
         if (step === 2) {
-            expect(snapshot.mapStatus, "map-style-saved").toEqual(2);
+            expect(snapshot.landmarkLayers, "map-layer-saved").toEqual([MapStatus.THEATERS]);
         }
         if (step === 5) {
             expect(snapshot.settingsGroups, "settings-has-three-groups").toEqual({
@@ -73,7 +74,7 @@ export default test<SeekerAction, WorldState, { seeker: typeof seeker }>({
             expect(snapshot.remainingText?.startsWith("100%"), "fresh-game-is-100-percent")
                 .toEqual(true);
             expect(snapshot.isDarkMode, "fresh-game-keeps-dark-mode").toEqual(true);
-            expect(snapshot.mapStatus, "fresh-game-keeps-map-style").toEqual(2);
+            expect(snapshot.landmarkLayers, "fresh-game-keeps-map-layer").toEqual([MapStatus.THEATERS]);
             expect(snapshot.savedArchives.map(({ clueCount }) => clueCount), "old-game-archived")
                 .toEqual([2]);
             expect(
@@ -86,7 +87,7 @@ export default test<SeekerAction, WorldState, { seeker: typeof seeker }>({
             expect(snapshot.clues, "fresh-game-survives-reload").toEqual(0);
             expect(snapshot.savedArchives.length, "archive-survives-reload").toEqual(1);
             expect(snapshot.isDarkMode, "preferences-survive-reload").toEqual(true);
-            expect(snapshot.mapStatus, "map-style-survives-reload").toEqual(2);
+            expect(snapshot.landmarkLayers, "map-layer-survives-reload").toEqual([MapStatus.THEATERS]);
         }
         if (step === 8) {
             expect(snapshot.clues, "new-game-has-its-own-question").toEqual(1);
@@ -110,7 +111,7 @@ export default test<SeekerAction, WorldState, { seeker: typeof seeker }>({
             expect(snapshot.savedArchives.map(({ clueCount }) => clueCount),
                 "restore-preserves-displaced-game").toEqual([1]);
             expect(snapshot.isDarkMode, "restore-keeps-preferences").toEqual(true);
-            expect(snapshot.mapStatus, "restore-keeps-map-style").toEqual(2);
+            expect(snapshot.landmarkLayers, "restore-keeps-map-layer").toEqual([MapStatus.THEATERS]);
         }
         if (step === 11) {
             expect(snapshot.clues, "restored-game-survives-reload").toEqual(2);
@@ -133,7 +134,7 @@ export default test<SeekerAction, WorldState, { seeker: typeof seeker }>({
             expect(snapshot.remainingText?.startsWith("100%"), "clear-shows-fresh-area")
                 .toEqual(true);
             expect(snapshot.isDarkMode, "clear-restores-default-dark-mode").toEqual(false);
-            expect(snapshot.mapStatus, "clear-restores-default-map-style").toEqual(0);
+            expect(snapshot.landmarkLayers, "clear-restores-default-layers").toEqual([]);
             expect(snapshot.overlayVisible, "clear-restores-default-overlay").toEqual(true);
         }
     },
