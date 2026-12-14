@@ -3,13 +3,22 @@ import type { Browser, Page } from "playwright-core";
 
 import type { SavedState } from "../src/utils/saveState";
 import { DRAFT_STORAGE_KEY, type QuestionDraft } from "../src/utils/questionDraft";
+import { ACTIVE_WALK_STORAGE_KEY } from "../src/utils/liveWalk";
 import { SAVE_DELAY_MS, launchPage } from "./thermometerHost";
 
 export type ManualThermometerAction =
     | { op: "mockLocation"; mode: "fixed" | "denied" }
+    | { op: "moveLocation"; at: { latitude: number; longitude: number } }
     | { op: "openThermometer" }
+    | { op: "openRadar" }
+    | { op: "createRadarDraft" }
     | { op: "resume" }
     | { op: "discardAndStart" }
+    | { op: "startWalk" }
+    | { op: "confirmFinish" }
+    | { op: "adjustFinish" }
+    | { op: "cancelWalk" }
+    | { op: "setAside" }
     | { op: "setTargetPreset"; miles: number }
     | { op: "setTargetCustom"; miles: string }
     | { op: "placeStart"; at?: { x: number; y: number } }
@@ -37,6 +46,25 @@ export type ManualThermometerSnapshot = {
     panelRect: { left: number; top: number; right: number; bottom: number } | null;
     viewport: { width: number; height: number };
     draft: QuestionDraft | null;
+    walk: {
+        start: { longitude: number; latitude: number };
+        target: string;
+        finish: { longitude: number; latitude: number } | null;
+        finishSource: string;
+        finishConfirmed: boolean;
+    } | null;
+    walkPresent: boolean;
+    walkConfirmed: boolean;
+    startWalkDisabled: boolean;
+    confirmFinishVisible: boolean;
+    confirmFinishDisabled: boolean;
+    adjustFinishVisible: boolean;
+    cancelWalkVisible: boolean;
+    targetReached: boolean;
+    progressText: string | null;
+    progressMiles: number | null;
+    pendingCount: number;
+    directions: string | null;
     kinds: string[];
     answers: string[];
     labels: string[];
@@ -80,7 +108,16 @@ async function mockLocation(page: Page, mode: "fixed" | "denied") {
     await page.evaluate(({ mode, point }) => {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const scope = window as any;
+        const watchers = new Set<(position: unknown) => void>();
+        let current = {
+            coords: { ...point, accuracy: 8 },
+            timestamp: Date.now(),
+        };
         scope.__thermometerGeoMode = mode;
+        scope.__emitThermometerLocation = (latitude: number, longitude: number) => {
+            current = { coords: { latitude, longitude, accuracy: 8 }, timestamp: Date.now() };
+            watchers.forEach((success) => success(current));
+        };
         Object.defineProperty(navigator, "geolocation", {
             configurable: true,
             value: {
@@ -92,18 +129,34 @@ async function mockLocation(page: Page, mode: "fixed" | "denied") {
                         error?.({ code: 1, message: "denied" });
                         return;
                     }
-                    success({
-                        coords: { ...point, accuracy: 8 },
-                        timestamp: Date.now(),
-                    });
+                    success(current);
                 },
-                watchPosition() {
-                    return 0;
+                watchPosition(
+                    success: (position: unknown) => void,
+                    error?: (reason: { code: number; message: string }) => void
+                ) {
+                    if (mode === "denied") {
+                        error?.({ code: 1, message: "denied" });
+                        return 0;
+                    }
+                    watchers.add(success);
+                    success(current);
+                    return watchers.size;
                 },
                 clearWatch() {},
             },
         });
     }, { mode, point: GPS_POINT });
+}
+
+async function moveLocation(
+    page: Page,
+    at: { latitude: number; longitude: number }
+) {
+    await page.evaluate(({ latitude, longitude }) => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (window as any).__emitThermometerLocation?.(latitude, longitude);
+    }, at);
 }
 
 async function openThermometer(page: Page) {
@@ -118,6 +171,85 @@ async function openThermometer(page: Page) {
         )
         .first()
         .waitFor();
+}
+
+async function openRadar(page: Page) {
+    if ((await panelView(page)) !== "ask") {
+        await page.getByTestId("nav-ask").click();
+    }
+    await page.locator(`${PANEL}[data-panel-view="ask"]`).waitFor();
+    await page.getByTestId("ask-radar").click();
+    await page
+        .locator(`${PANEL}[data-panel-view="radar"], [data-testid="draft-replace"]`)
+        .first()
+        .waitFor();
+}
+
+async function createRadarDraft(page: Page) {
+    await openRadar(page);
+    await page.getByTestId("radar-pick-map").click();
+    await page.getByTestId("radar-directions").filter({ hasText: "Click the map" }).waitFor();
+    await page.mouse.click(650, 140);
+    await page.getByTestId("radar-directions").filter({ hasText: "Center pinned" }).waitFor();
+    await page.getByTestId("clue-panel-close").click();
+    await page.locator(PANEL).waitFor({ state: "detached" });
+}
+
+async function startWalk(page: Page) {
+    const button = page.getByTestId("thermometer-start-walk");
+    await button.waitFor();
+    await page.waitForFunction((selector) => {
+        return document.querySelector<HTMLButtonElement>(selector)?.disabled === false;
+    }, '[data-testid="thermometer-start-walk"]');
+    await button.click();
+    await page.getByTestId("thermometer-progress").waitFor();
+}
+
+async function confirmFinish(page: Page) {
+    await page.getByTestId("thermometer-confirm-finish").click();
+    await page.getByTestId("thermometer-adjust-finish").waitFor();
+}
+
+async function adjustFinish(page: Page) {
+    await page.getByTestId("thermometer-adjust-finish").click();
+    await page.getByTestId("thermometer-confirm-finish").waitFor();
+}
+
+async function cancelWalk(page: Page) {
+    await page.getByTestId("thermometer-cancel-walk").click();
+    await page.getByTestId("thermometer-start-walk").waitFor();
+}
+
+async function setAside(page: Page) {
+    await page.getByTestId("thermometer-set-aside").click();
+    await page.locator(PANEL).waitFor({ state: "detached" });
+}
+
+async function moveLocation(
+    page: Page,
+    at: { latitude: number; longitude: number }
+) {
+    await page.evaluate(({ latitude, longitude }) => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (window as any).__emitThermometerLocation?.(latitude, longitude);
+    }, at);
+    // A live, unconfirmed walk must show the fix; manual and confirmed
+    // finishes deliberately keep their old point.
+    await page.waitForFunction(({ key, latitude, longitude }) => {
+        const raw = localStorage.getItem(key);
+        if (!raw) return true;
+        const walk = JSON.parse(raw) as {
+            finish: { latitude: number; longitude: number } | null;
+            finishSource: string;
+            finishConfirmed: boolean;
+        };
+        if (walk.finishSource !== "live" || walk.finishConfirmed) return true;
+        return Boolean(
+            walk.finish &&
+                Math.abs(walk.finish.latitude - latitude) < 1e-9 &&
+                Math.abs(walk.finish.longitude - longitude) < 1e-9
+        );
+    }, { key: ACTIVE_WALK_STORAGE_KEY, ...at });
 }
 
 async function placeEndpoint(
@@ -224,8 +356,17 @@ export const manualThermometer = host<
             case "mockLocation":
                 await mockLocation(page, action.mode);
                 break;
+            case "moveLocation":
+                await moveLocation(page, action.at);
+                break;
             case "openThermometer":
                 await openThermometer(page);
+                break;
+            case "openRadar":
+                await openRadar(page);
+                break;
+            case "createRadarDraft":
+                await createRadarDraft(page);
                 break;
             case "resume":
                 await page.getByTestId("draft-resume").click();
@@ -234,6 +375,21 @@ export const manualThermometer = host<
             case "discardAndStart":
                 await page.getByTestId("draft-discard-and-start").click();
                 await page.locator(`${PANEL}[data-panel-view="thermometer"]`).waitFor();
+                break;
+            case "startWalk":
+                await startWalk(page);
+                break;
+            case "confirmFinish":
+                await confirmFinish(page);
+                break;
+            case "adjustFinish":
+                await adjustFinish(page);
+                break;
+            case "cancelWalk":
+                await cancelWalk(page);
+                break;
+            case "setAside":
+                await setAside(page);
                 break;
             case "setTargetPreset":
                 await page
@@ -295,10 +451,12 @@ export const manualThermometer = host<
     },
     async observe({ page }) {
         await page.locator('[data-testid="remaining-percent"]').waitFor();
-        const data = await page.evaluate((draftKey) => {
+        const data = await page.evaluate(({ draftKey, walkKey }) => {
             const savedRaw = localStorage.getItem("jetlag-helper-state");
             const saved = savedRaw ? (JSON.parse(savedRaw) as SavedState) : null;
             const draftRaw = localStorage.getItem(draftKey);
+            const walkRaw = localStorage.getItem(walkKey);
+            const walk = walkRaw ? JSON.parse(walkRaw) : null;
             const clues = saved?.clues ?? [];
             const panel = document.querySelector('[data-testid="clue-panel-body"]');
             const previewRoot = document.querySelector('[data-testid="thermometer-outcomes"]');
@@ -319,6 +477,8 @@ export const manualThermometer = host<
             );
             const text = (selector: string) =>
                 document.querySelector(selector)?.textContent?.replace(/\s+/g, " ").trim() ?? null;
+            const progressText = text('[data-testid="thermometer-progress"]');
+            const progressMatch = /([\d.]+) mi/.exec(progressText ?? "");
             return {
                 panel: panel?.getAttribute("data-panel-view") ?? null,
                 collapsed: panel?.getAttribute("data-collapsed") === "true",
@@ -335,6 +495,35 @@ export const manualThermometer = host<
                     : null,
                 viewport: { width: innerWidth, height: innerHeight },
                 draft: draftRaw ? JSON.parse(draftRaw) : null,
+                walk,
+                walkPresent: Boolean(walk),
+                walkConfirmed: walk?.finishConfirmed === true,
+                startWalkDisabled:
+                    document.querySelector<HTMLButtonElement>(
+                        '[data-testid="thermometer-start-walk"]'
+                    )?.disabled ?? false,
+                confirmFinishVisible: Boolean(
+                    document.querySelector('[data-testid="thermometer-confirm-finish"]')
+                ),
+                confirmFinishDisabled:
+                    document.querySelector<HTMLButtonElement>(
+                        '[data-testid="thermometer-confirm-finish"]'
+                    )?.disabled ?? false,
+                adjustFinishVisible: Boolean(
+                    document.querySelector('[data-testid="thermometer-adjust-finish"]')
+                ),
+                cancelWalkVisible: Boolean(
+                    document.querySelector('[data-testid="thermometer-cancel-walk"]')
+                ),
+                targetReached: Boolean(
+                    document.querySelector('[data-testid="thermometer-target-reached"]')
+                ),
+                progressText,
+                progressMiles: progressMatch ? Number(progressMatch[1]) : null,
+                pendingCount: Array.isArray(saved?.pendingQuestions)
+                    ? saved.pendingQuestions.length
+                    : 0,
+                directions: text('[data-testid="thermometer-directions"]'),
                 kinds: clues.map((clue) => clue.kind),
                 answers: clues.map((clue) => clue.answer),
                 labels: clues.map((clue) => clue.label),
@@ -377,7 +566,7 @@ export const manualThermometer = host<
                       }
                     : null,
             };
-        }, DRAFT_STORAGE_KEY);
+        }, { draftKey: DRAFT_STORAGE_KEY, walkKey: ACTIVE_WALK_STORAGE_KEY });
 
         return {
             ...data,

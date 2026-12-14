@@ -103,6 +103,7 @@ export type SeekerAction =
     | { op: "openPending"; index: number }
     | { op: "answerPending"; index: number; answer: "keep" | "exclude" }
     | { op: "undoAnswer" }
+    | { op: "reviewConflict" }
     | {
           op: "phoneConfirmCrosshair";
           drag?: { dx: number; dy: number };
@@ -123,6 +124,7 @@ type ClueRow = {
     answer: string | null;
     enabled: boolean;
     conflictCause: boolean;
+    conflicting: boolean;
     /** Absolute answer time as rendered and as an ISO attribute. */
     timestamp: string | null;
     timestampIso: string | null;
@@ -154,6 +156,10 @@ export type SeekerSnapshot = {
     centers: { longitude: number; latitude: number }[];
     radii: number[];
     conflict: boolean;
+    /** The rendered explanation of an empty search area, or null. */
+    conflictDetail: string | null;
+    /** A Review clues action is reachable from the result or the badge. */
+    reviewAvailable: boolean;
     panel: string | null;
     rows: ClueRow[];
     /** Clue whose details are open and whose area is highlighted on the map. */
@@ -1145,8 +1151,25 @@ async function answerPending(
 }
 
 async function undoAnswer(page: Page) {
-    await page.getByTestId("answer-summary-undo").click();
+    // The clue log covers the brief result on a narrow screen; its conflict
+    // banner exposes the same Undo while the result is still recent.
+    const conflictUndo = page.getByTestId("clue-conflict-undo");
+    if (await conflictUndo.count()) {
+        await conflictUndo.click();
+    } else {
+        await page.getByTestId("answer-summary-undo").click();
+    }
     await page.getByTestId("answer-summary").waitFor({ state: "detached" });
+}
+
+async function reviewConflict(page: Page) {
+    const fromResult = page.getByTestId("answer-summary-review");
+    if (await fromResult.count()) {
+        await fromResult.click();
+    } else {
+        await page.getByTestId("conflict-review").click();
+    }
+    await page.locator(`${PANEL}[data-panel-view="clues"]`).waitFor();
 }
 
 /**
@@ -1450,6 +1473,9 @@ export const seeker = host<
             case "undoAnswer":
                 await undoAnswer(page);
                 break;
+            case "reviewConflict":
+                await reviewConflict(page);
+                break;
             case "phoneConfirmCrosshair":
                 await confirmCrosshair(page, action.drag);
                 break;
@@ -1503,6 +1529,7 @@ export const seeker = host<
                         conflictCause: Boolean(
                             row.querySelector('[data-testid="clue-conflict-cause"]')
                         ),
+                        conflicting: row.getAttribute("data-conflicting") === "true",
                         timestamp: time?.textContent?.replace(/\s+/g, " ").trim() ?? null,
                         timestampIso: time?.getAttribute("datetime") ?? null,
                         impact:
@@ -1645,6 +1672,13 @@ export const seeker = host<
                     );
                     return badge ? !badge.disabled : false;
                 })(),
+                conflictDetail:
+                    document
+                        .querySelector('[data-testid="clue-conflict"]')
+                        ?.textContent?.replace(/\s+/g, " ").trim() ?? null,
+                reviewAvailable:
+                    Boolean(document.querySelector('[data-testid="answer-summary-review"]')) ||
+                    Boolean(document.querySelector('[data-testid="conflict-review"]')),
             };
         }, DRAFT_STORAGE_KEY);
 
@@ -1782,6 +1816,8 @@ export const seeker = host<
                 clue.kind === "radar" ? [clue.radiusMiles] : []
             ),
             conflict: state.conflict,
+            conflictDetail: state.conflictDetail,
+            reviewAvailable: state.reviewAvailable,
             panel: state.panel,
             rows: state.rows,
             inspectedClue: mapUi.inspectedClue,
