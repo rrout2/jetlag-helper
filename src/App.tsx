@@ -57,10 +57,16 @@ import {
 import Line from "./components/Line/Line";
 import type { FeatureCollection } from "geojson";
 import CluePanel from "./components/CluePanel/CluePanel";
+import RemainingAreaBadge from "./components/RemainingAreaBadge/RemainingAreaBadge";
 import {
-    areaContains, clueArea, parseRadarRadius, polygonArea, radarArea, searchAreaForClues,
+    areaBounds, areaContains, clueArea, parseRadarRadius, polygonArea, radarArea,
+    remainingFraction, searchAreaForClues,
     type Area, type Clue, type CluePoint,
 } from "./utils/clues";
+import {
+    loadPlayableArea,
+    playableAreaUrl,
+} from "./utils/playableArea";
 import { revealOffset } from "./utils/mapViewport";
 
 const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN as string;
@@ -84,6 +90,8 @@ const mapboxLightStyle = "mapbox://styles/mapbox/streets-v12";
 const mapboxDarkStyle = "mapbox://styles/mapbox/dark-v10";
 const DEFAULT_RADAR_RADIUS = "1";
 const REMAINING_AREA_COLOR = "#168579";
+const ELIMINATED_AREA_COLOR = "#0b0f12";
+const REMOVED_AREA_OPACITY = 0.5;
 const RADAR_COLOR = "#d88a27";
 
 const radiansPerDegree = Math.PI / 180;
@@ -162,6 +170,7 @@ function App({ toggleDarkMode }: AppProps) {
     const [showPopup, setShowPopup] = useState(false);
     const [supDistrictData, setSupDistrictData] =
         useState<FeatureCollection | null>(null);
+    const [playableArea, setPlayableArea] = useState<Area | null>(null);
 
     const [thermometerPairs, setThermometerPairs] = useState<
         Array<{
@@ -182,14 +191,33 @@ function App({ toggleDarkMode }: AppProps) {
         () => thermometerPairs.map(({ pointA, pointB }) => voronoiCells([pointA, pointB])),
         [thermometerPairs]
     );
-    const { area: searchArea, conflictClueId } = useMemo(() => searchAreaForClues(clues), [clues]);
+    const { area: searchArea, conflictClueId } = useMemo(
+        () => playableArea
+            ? searchAreaForClues(clues, playableArea)
+            : { area: null, conflictClueId: null },
+        [clues, playableArea]
+    );
     const hasActiveClues = clues.some(({ enabled }) => enabled);
+    const remaining = useMemo(
+        () => playableArea ? remainingFraction(playableArea, searchArea) : null,
+        [playableArea, searchArea]
+    );
+    const eliminatedArea = useMemo(() => {
+        // The boundary itself measures the whole city, so it is not clipped.
+        if (!playableArea || !searchArea) return null;
+        return turf.difference(
+            turf.featureCollection([
+                turf.feature(playableArea),
+                turf.feature(searchArea),
+            ])
+        )?.geometry ?? null;
+    }, [playableArea, searchArea]);
     const radarRadiusMiles = parseRadarRadius(radarRadius);
     const radarPreview = useMemo(
-        () => radarCenter && radarRadiusMiles !== null
-            ? radarArea(radarCenter, radarRadiusMiles)
+        () => radarCenter && radarRadiusMiles !== null && playableArea
+            ? radarArea(radarCenter, radarRadiusMiles, playableArea)
             : null,
-        [radarCenter, radarRadiusMiles]
+        [radarCenter, radarRadiusMiles, playableArea]
     );
 
     useEffect(() => {
@@ -236,6 +264,18 @@ function App({ toggleDarkMode }: AppProps) {
                 if (!cancelled) setSupDistrictData(data);
             })
             .catch((error) => console.error("Error loading supervisor districts:", error));
+        return () => {
+            cancelled = true;
+        };
+    }, []);
+
+    useEffect(() => {
+        let cancelled = false;
+        loadPlayableArea(playableAreaUrl(import.meta.env.BASE_URL))
+            .then((area) => {
+                if (!cancelled) setPlayableArea(area);
+            })
+            .catch((error) => console.error("Error loading the playable area:", error));
         return () => {
             cancelled = true;
         };
@@ -595,11 +635,11 @@ function App({ toggleDarkMode }: AppProps) {
             handleThermometerPlacement(e);
             return;
         }
-        if (zapperMode && overlayVisible) {
+        if (zapperMode && overlayVisible && playableArea) {
             if (point.longitude < TOP_LEFT.longitude || point.longitude > BOTTOM_RIGHT.longitude ||
                 point.latitude < BOTTOM_RIGHT.latitude || point.latitude > TOP_LEFT.latitude) return;
             setClues((current) => current.filter((clue) =>
-                !clue.enabled || areaContains(clueArea(clue), point) === (clue.answer === "keep")
+                !clue.enabled || areaContains(clueArea(clue, playableArea), point) === (clue.answer === "keep")
             ));
             return;
         }
@@ -650,6 +690,14 @@ function App({ toggleDarkMode }: AppProps) {
             : matchingLines.map(polygonArea).find((area) => area && areaContains(area, currentLocation))
         : null;
 
+    function fitRemainingArea() {
+        const bounds = searchArea && areaBounds(searchArea);
+        if (!bounds) return;
+        // A fixed padding keeps disconnected regions fully visible; an empty
+        // result has no bounds and is never fitted.
+        mapRef.current?.fitBounds(bounds, { padding: 48, maxZoom: 16, duration: 0 });
+    }
+
     return (
         <div className={styles.app}>
             <div className={isPlacingRadar ? `${styles.mapWrapper} ${styles.placingRadar}` : styles.mapWrapper}>
@@ -666,14 +714,28 @@ function App({ toggleDarkMode }: AppProps) {
                     onMouseMove={handleMapMouseMove}
                     maxPitch={0}
                 >
+                    {overlayVisible && hasActiveClues && eliminatedArea && (
+                        <Source
+                            id="eliminated-area"
+                            type="geojson"
+                            data={{ type: "Feature", geometry: eliminatedArea, properties: {} }}
+                        >
+                            <Layer
+                                type="fill"
+                                paint={{
+                                    "fill-color": ELIMINATED_AREA_COLOR,
+                                    "fill-opacity": REMOVED_AREA_OPACITY,
+                                }}
+                            />
+                        </Source>
+                    )}
                     {overlayVisible && hasActiveClues && searchArea && (
                         <Source
                             id="remaining-search-area"
                             type="geojson"
                             data={{ type: "Feature", geometry: searchArea, properties: {} }}
                         >
-                            <Layer type="fill" paint={{ "fill-color": REMAINING_AREA_COLOR, "fill-opacity": 0.24 }} />
-                            <Layer type="line" paint={{ "line-color": REMAINING_AREA_COLOR, "line-width": 2 }} />
+                            <Layer type="line" paint={{ "line-color": REMAINING_AREA_COLOR, "line-width": 3 }} />
                         </Source>
                     )}
                     {highlightedArea && (
@@ -958,6 +1020,12 @@ function App({ toggleDarkMode }: AppProps) {
                     overlayVisible={overlayVisible}
                     onOverlayVisibleChange={setOverlayVisible}
                     isPlacingRadar={isPlacingRadar}
+                />
+                <RemainingAreaBadge
+                    fraction={remaining}
+                    conflict={conflictClueId !== null}
+                    canFit={searchArea !== null && remaining !== null}
+                    onFit={fitRemainingArea}
                 />
                 <Popover
                     open={settingsOpen}

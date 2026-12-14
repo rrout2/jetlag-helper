@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { loadSavedState, saveState } from "../src/utils/saveState.ts";
 import { areaContains, searchAreaForClues } from "../src/utils/clues.ts";
+import { TEST_PLAYABLE_AREA as PLAYABLE } from "./playableFixture.ts";
 
 function useStorage(t: TestContext, initial: object) {
     const key = "jetlag-helper-state";
@@ -56,7 +57,7 @@ test("version 1 eliminations migrate to editable clues and round-trip", (t) => {
         ["legacy", "exclude", true],
         ["legacy", "exclude", true],
     ]);
-    const remaining = searchAreaForClues(saved.clues).area;
+    const remaining = searchAreaForClues(saved.clues, PLAYABLE).area;
     assert.ok(remaining);
     assert.equal(areaContains(remaining, { longitude: -122.5, latitude: 37.76 }), false);
     assert.equal(areaContains(remaining, { longitude: -122.47, latitude: 37.76 }), false);
@@ -78,6 +79,6 @@ test("unusable v2 clues are preserved for recovery without blocking valid clues"
     const saved = loadSavedState();
     assert.ok(saved);
     assert.deepEqual(saved.clues, [radar]);
-    assert.ok(searchAreaForClues(saved.clues).area);
+    assert.ok(searchAreaForClues(saved.clues, PLAYABLE).area);
     assert.equal(stored.get("jetlag-helper-state-recovery"), JSON.stringify(initial));
 });

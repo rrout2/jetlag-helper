@@ -7,6 +7,7 @@ const pwaManifest: Partial<VitePWAOptions> = {
     includeAssets: [
         "favicon.ico", "apple-touc-icon.png", "masked-icon.svg",
         "data/sf-supervisor-districts.geojson",
+        "data/sf-playable-area.geojson",
     ],
     manifest: {
         name: "Jetlag Helper",
