@@ -64,6 +64,7 @@ import {
 } from "./utils/supervisorDistricts";
 import Line from "./components/Line/Line";
 import type { FeatureCollection } from "geojson";
+import AnswerSummary from "./components/AnswerSummary/AnswerSummary";
 import CluePanel from "./components/CluePanel/CluePanel";
 import MapCrosshair from "./components/MapCrosshair/MapCrosshair";
 import SeekerNav from "./components/SeekerNav/SeekerNav";
@@ -87,6 +88,14 @@ import {
     type RadarDraft,
 } from "./utils/questionDraft";
 import {
+    previewQuestionOutcomes,
+    recordQuestionAnswer,
+    undoQuestionAnswer,
+    type AnswerRecord,
+    type ConfiguredQuestion,
+    type QuestionAnswer,
+} from "./utils/questionOutcome";
+import {
     readMapCenter,
     useCrosshairPlacement,
     useOpeningLocation,
@@ -109,6 +118,8 @@ const REMAINING_AREA_COLOR = "#168579";
 const ELIMINATED_AREA_COLOR = "#0b0f12";
 const REMOVED_AREA_OPACITY = 0.5;
 const RADAR_COLOR = "#d88a27";
+const OUTCOME_COLOR = "#2f8f5b";
+const ANSWER_SUMMARY_MS = 12_000;
 
 const radiansPerDegree = Math.PI / 180;
 const mercatorY = (latitude: number) =>
@@ -274,6 +285,26 @@ function App({ toggleDarkMode }: AppProps) {
             : null,
         [radarCenter, radarRadiusMiles, playableArea]
     );
+    const [radarPreviewAnswer, setRadarPreviewAnswer] =
+        useState<QuestionAnswer>("keep");
+    const [answerSummary, setAnswerSummary] = useState<AnswerRecord | null>(null);
+    const radarQuestion = useMemo<ConfiguredQuestion | null>(
+        () => radarCenter && radarRadiusMiles !== null
+            ? { kind: "radar", center: radarCenter, radiusMiles: radarRadiusMiles }
+            : null,
+        [radarCenter, radarRadiusMiles]
+    );
+    const radarOutcomes = useMemo(() => {
+        if (!radarQuestion || !playableArea) return null;
+        // Editing a clue previews the recalculation without its old version.
+        const previewClues = editingRadarId === null
+            ? clues
+            : clues.filter((clue) => clue.id !== editingRadarId);
+        return previewQuestionOutcomes(radarQuestion, previewClues, playableArea);
+    }, [radarQuestion, playableArea, clues, editingRadarId]);
+    const radarOutcomeArea = panelView === "radar" && radarOutcomes
+        ? radarOutcomes[radarPreviewAnswer].area
+        : null;
 
     const { status: locationStatus } = useOpeningLocation({
         active: panelView === "radar" && editingRadarId === null,
@@ -418,6 +449,12 @@ function App({ toggleDarkMode }: AppProps) {
     useDelayedSave(preferences, saveDisplayPreferences);
 
     useEffect(() => {
+        if (!answerSummary) return;
+        const timer = window.setTimeout(() => setAnswerSummary(null), ANSWER_SUMMARY_MS);
+        return () => window.clearTimeout(timer);
+    }, [answerSummary]);
+
+    useEffect(() => {
         setShowPopup(false);
         setFocusedMarker(null);
     }, [visibleLayers]);
@@ -510,17 +547,34 @@ function App({ toggleDarkMode }: AppProps) {
             setClues((current) => current.map((clue) =>
                 clue.kind === "radar" && clue.id === editingRadarId ? { ...clue, ...radar } : clue
             ));
-        } else {
-            const clue: Clue = {
-                id: crypto.randomUUID(), kind: "radar", label: "Radar", enabled: true, ...radar,
-                answeredAt: new Date().toISOString(),
-            };
-            setClues((current) => [...current, clue]);
-            clearQuestionDraft();
-            setDraft(null);
+            cancelRadar();
+            setPanelView("clues");
+            return;
         }
+        if (!radarQuestion || !playableArea) return;
+
+        // The answer is recorded through the same preview deduction, then the
+        // panel closes to the map with a brief result and Undo.
+        const { clues: next, record } = recordQuestionAnswer(
+            radarQuestion,
+            clues,
+            playableArea,
+            answer
+        );
+        setClues(next);
+        setAnswerSummary(record);
+        clearQuestionDraft();
+        setDraft(null);
         cancelRadar();
-        setPanelView("clues");
+        setRadarPreviewAnswer("keep");
+        setQuestionCategory(null);
+        setPanelView(null);
+    }
+
+    function undoAnswer() {
+        if (!answerSummary) return;
+        setClues((current) => undoQuestionAnswer(current, answerSummary));
+        setAnswerSummary(null);
     }
 
     function cancelRadar() {
@@ -779,6 +833,7 @@ function App({ toggleDarkMode }: AppProps) {
                 resumeSavedDraft && draft?.kind === "radar" ? draft : null;
             setRadarCenter(saved?.center ?? null);
             setRadarRadius(saved?.radius ?? DEFAULT_RADAR_RADIUS);
+            setRadarPreviewAnswer("keep");
             setIsPlacingRadar(false);
             setCapturedLocation(null);
             setQuestionSession((session) => session + 1);
@@ -937,6 +992,16 @@ function App({ toggleDarkMode }: AppProps) {
                             data={{ type: "Feature", geometry: radarPreview, properties: {} }}
                         >
                             <Layer type="line" paint={{ "line-color": RADAR_COLOR, "line-width": 2, "line-dasharray": [2, 2] }} />
+                        </Source>
+                    )}
+                    {radarOutcomeArea && (
+                        <Source
+                            id="radar-outcome-preview"
+                            type="geojson"
+                            data={{ type: "Feature", geometry: radarOutcomeArea, properties: {} }}
+                        >
+                            <Layer type="fill" paint={{ "fill-color": OUTCOME_COLOR, "fill-opacity": 0.24 }} />
+                            <Layer type="line" paint={{ "line-color": OUTCOME_COLOR, "line-width": 2 }} />
                         </Source>
                     )}
                     {radarCenter && (
@@ -1198,6 +1263,9 @@ function App({ toggleDarkMode }: AppProps) {
                     canFit={searchArea !== null && remaining !== null}
                     onFit={fitRemainingArea}
                 />
+                {answerSummary && (
+                    <AnswerSummary record={answerSummary} onUndo={undoAnswer} />
+                )}
                 {panelView && panelMeta && (
                     <SeekerPanel
                         key={panelView}
@@ -1249,6 +1317,9 @@ function App({ toggleDarkMode }: AppProps) {
                                 locationStatus={locationStatus}
                                 crosshairMode={crosshairMode}
                                 onConfirmCrosshair={confirmCrosshair}
+                                preview={radarOutcomes}
+                                previewAnswer={radarPreviewAnswer}
+                                onPreviewAnswerChange={setRadarPreviewAnswer}
                             />
                         )}
                         {panelView === "matching" && (
