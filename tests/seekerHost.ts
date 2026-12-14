@@ -79,6 +79,9 @@ export type SeekerAction =
     | { op: "discardRadarDraft" }
     | { op: "closePanel" }
     | { op: "setRadarRadius"; preset?: number; custom?: string }
+    | { op: "selectRadarPreview"; answer: "keep" | "exclude" }
+    | { op: "answerRadar"; answer: "keep" | "exclude" }
+    | { op: "undoAnswer" }
     | {
           op: "phoneConfirmCrosshair";
           drag?: { dx: number; dy: number };
@@ -159,6 +162,23 @@ export type SeekerSnapshot = {
     visibleLayers: number[];
     clueBoundariesDrawn: boolean;
     markerColors: { layer: number; color: string }[];
+    /** Reversible radar outcome previews, as user-visible percentages. */
+    preview: {
+        keep: number | null;
+        exclude: number | null;
+        selected: string | null;
+    } | null;
+    /** Brief post-answer result shown over the map. */
+    summary: {
+        answer: string | null;
+        conflict: boolean;
+        impact: string | null;
+        remaining: string | null;
+        impactPercent: number | null;
+        remainingPercent: number | null;
+    } | null;
+    radarSaveDisabled: boolean;
+    radarRadiusError: string | null;
 };
 
 const PANEL = '[data-testid="clue-panel-body"]';
@@ -167,6 +187,14 @@ const SOURCE_COLOR_TOLERANCE = 50;
 const DEFAULT_RADAR_POINT = { x: 650, y: 140 };
 const SECOND_RADAR_POINT = { x: 650, y: 500 };
 const THIRD_RADAR_POINT = { x: 650, y: 300 };
+
+/** Read a user-visible percentage for comparisons between previews and results. */
+function percentValue(text: string | null | undefined): number | null {
+    const match = /([<>]?[\d.]+)%/.exec(text ?? "");
+    if (!match) return null;
+    const value = Number(match[1].replace(/[<>]/g, ""));
+    return match[1].startsWith("<") ? value / 2 : value;
+}
 
 async function panelView(page: Page): Promise<string | null> {
     return page.evaluate((selector) =>
@@ -252,7 +280,8 @@ async function addRadar(
     await page
         .getByTestId(action.answer === "keep" ? "radar-save-inside" : "radar-save-outside")
         .click();
-    await page.locator(`${PANEL}[data-panel-view="clues"]`).waitFor();
+    await page.getByTestId("answer-summary").waitFor();
+    await page.locator(PANEL).waitFor({ state: "detached" });
 }
 
 async function toggleClue(page: Page, index: number) {
@@ -764,6 +793,31 @@ async function setRadarRadius(
     }
 }
 
+async function selectRadarPreview(
+    page: Page,
+    answer: "keep" | "exclude"
+) {
+    await openView(page, "radar");
+    await page.getByTestId(`radar-preview-${answer}`).click();
+}
+
+async function answerRadar(
+    page: Page,
+    answer: "keep" | "exclude"
+) {
+    await openView(page, "radar");
+    await page
+        .getByTestId(answer === "keep" ? "radar-save-inside" : "radar-save-outside")
+        .click();
+    await page.getByTestId("answer-summary").waitFor();
+    await page.locator(PANEL).waitFor({ state: "detached" });
+}
+
+async function undoAnswer(page: Page) {
+    await page.getByTestId("answer-summary-undo").click();
+    await page.getByTestId("answer-summary").waitFor({ state: "detached" });
+}
+
 /**
  * The remaining-area source is only painted on the map canvas, so verify it
  * black-box: screenshot the canvas and look for its teal stroke color.
@@ -1005,6 +1059,15 @@ export const seeker = host<
             case "setRadarRadius":
                 await setRadarRadius(page, action);
                 break;
+            case "selectRadarPreview":
+                await selectRadarPreview(page, action.answer);
+                break;
+            case "answerRadar":
+                await answerRadar(page, action.answer);
+                break;
+            case "undoAnswer":
+                await undoAnswer(page);
+                break;
             case "phoneConfirmCrosshair":
                 await confirmCrosshair(page, action.drag);
                 break;
@@ -1020,6 +1083,16 @@ export const seeker = host<
             const preferences = preferencesRaw ? JSON.parse(preferencesRaw) : null;
             const draftRaw = localStorage.getItem(draftKey);
             const draft = draftRaw ? JSON.parse(draftRaw) : null;
+            const summaryEl = document.querySelector('[data-testid="answer-summary"]');
+            const previewRoot = document.querySelector('[data-testid="radar-outcomes"]');
+            const previewShare = (answer: string) =>
+                previewRoot
+                    ?.querySelector(`[data-testid="radar-preview-${answer}"] strong`)
+                    ?.textContent ?? null;
+            const selectedPreview = previewRoot
+                ?.querySelector('[data-testid^="radar-preview-"][aria-pressed="true"]')
+                ?.getAttribute("data-testid")
+                ?.replace("radar-preview-", "") ?? null;
             const rows = Array.from(document.querySelectorAll('[data-testid="clue-row"]')).map(
                 (row) => ({
                     kind: row.getAttribute("data-clue-kind"),
@@ -1040,11 +1113,34 @@ export const seeker = host<
                 archivesRaw: localStorage.getItem("jetlag-helper-archives"),
                 draft,
                 rows,
+                summary: summaryEl
+                    ? {
+                          answer: summaryEl.getAttribute("data-answer"),
+                          conflict: summaryEl.getAttribute("data-conflict") === "true",
+                          impact:
+                              summaryEl.querySelector('[data-testid="answer-summary-impact"]')
+                                  ?.textContent ?? null,
+                          remaining:
+                              summaryEl.querySelector('[data-testid="answer-summary-remaining"]')
+                                  ?.textContent ?? null,
+                      }
+                    : null,
+                preview: previewRoot
+                    ? {
+                          keep: previewShare("keep"),
+                          exclude: previewShare("exclude"),
+                          selected: selectedPreview,
+                      }
+                    : null,
                 panel:
                     document
                         .querySelector('[data-testid="clue-panel-body"]')
                         ?.getAttribute("data-panel-view") ?? null,
-                conflict: Boolean(document.querySelector('[data-testid="clue-conflict"]')),
+                conflict:
+                    Boolean(document.querySelector('[data-testid="clue-conflict"]')) ||
+                    document
+                        .querySelector('[data-testid="remaining-percent"]')
+                        ?.getAttribute("data-conflict") === "true",
                 locationStatus:
                     document
                         .querySelector('[data-testid="radar-location-status"]')
@@ -1114,8 +1210,15 @@ export const seeker = host<
                         pin.right <= sheet.left ||
                         pin.left >= sheet.right)
             );
+            const radarSave = document.querySelector<HTMLButtonElement>(
+                '[data-testid="radar-save-inside"]'
+            );
             return {
                 askHint: Boolean(hint),
+                radarSaveDisabled: radarSave ? radarSave.disabled : false,
+                radarRadiusError:
+                    document.querySelector('[data-testid="radar-radius-error"]')
+                        ?.textContent ?? null,
                 hintDismissed:
                     localStorage.getItem("jetlag-helper-ask-hint-dismissed") === "1",
                 canGoBack: Boolean(document.querySelector('[data-testid="seeker-panel-back"]')),
@@ -1204,6 +1307,20 @@ export const seeker = host<
             landmarkLayers: state.preferences?.landmarkLayers ??
                 (state.preferences?.mapStatus ? [state.preferences.mapStatus] : []),
             clueBoundariesVisible: state.preferences?.clueBoundariesVisible ?? true,
+            preview: state.preview
+                ? {
+                      keep: percentValue(state.preview.keep),
+                      exclude: percentValue(state.preview.exclude),
+                      selected: state.preview.selected,
+                  }
+                : null,
+            summary: state.summary
+                ? {
+                      ...state.summary,
+                      impactPercent: percentValue(state.summary.impact),
+                      remainingPercent: percentValue(state.summary.remaining),
+                  }
+                : null,
         };
     },
     close: ({ browser }) => browser.close(),

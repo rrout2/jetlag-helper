@@ -16,6 +16,8 @@ const ACTIONS: SeekerAction[] = [
         radius: { preset: 0.25 },
         at: SECOND_RADAR_POINT,
     },
+    // Answers now close to the map, so open the log before reading clue rows.
+    { op: "openClues" },
     {
         op: "addRadar",
         answer: "keep",
@@ -43,26 +45,24 @@ export default test<SeekerAction, undefined, { seeker: typeof seeker }>({
     }) {
         if (step === 2) {
             expect(snapshot.conflict, "disjoint-keeps-conflict").toEqual(true);
+            expect(snapshot.remainingOverlay, "conflict-hides-area").toEqual(false);
+        }
+        if (step === 3) {
             expect(
                 snapshot.rows.map(({ conflictCause }) => conflictCause),
                 "later-clue-is-first-cause"
             ).toEqual([false, true]);
-            expect(snapshot.remainingOverlay, "conflict-hides-area").toEqual(false);
         }
-        if (step === 3) {
+        if (step === 4) {
             expect(snapshot.conflict, "third-keep-keeps-conflict").toEqual(true);
+        }
+        if (step === 5) {
             expect(
                 snapshot.rows.map(({ conflictCause }) => conflictCause),
                 "later-clues-do-not-steal-cause"
             ).toEqual([false, true, false]);
         }
-        if (step === 4) {
-            expect(
-                snapshot.rows.map(({ conflictCause }) => conflictCause),
-                "open-log-keeps-single-cause"
-            ).toEqual([false, true, false]);
-        }
-        if (step === 5) {
+        if (step === 6) {
             expect(snapshot.conflict, "remaining-keeps-still-conflict").toEqual(true);
             expect(
                 snapshot.rows.map(({ conflictCause }) => conflictCause),

@@ -1,6 +1,11 @@
 import { useRef } from "react";
 import { parseRadarRadius, type Clue, type CluePoint } from "../../utils/clues";
 import type { LocationStatus } from "../../utils/pointPlacement";
+import type {
+    QuestionAnswer,
+    QuestionPreview,
+} from "../../utils/questionOutcome";
+import { formatRemainingPercent } from "../RemainingAreaBadge/RemainingAreaBadge";
 import styles from "../SeekerPanel/panel.module.css";
 
 export type CluePanelProps = {
@@ -24,6 +29,10 @@ export type CluePanelProps = {
     locationStatus: LocationStatus;
     crosshairMode: boolean;
     onConfirmCrosshair: () => void;
+    /** Both answers measured against the current possible area, or null. */
+    preview: QuestionPreview | null;
+    previewAnswer: QuestionAnswer;
+    onPreviewAnswerChange: (answer: QuestionAnswer) => void;
 };
 
 function locationText(status: LocationStatus, hasCenter: boolean): string {
@@ -87,7 +96,8 @@ function RadarForm(props: CluePanelProps) {
     const customRadius = useRef<HTMLInputElement>(null);
     const radius = parseRadarRadius(props.radarRadius);
     const radiusError = props.radarRadius.trim() !== "" && radius === null;
-    const canSave = props.radarCenter !== null && !props.isPlacingRadar && radius !== null;
+    const canSave = props.radarCenter !== null && !props.isPlacingRadar &&
+        radius !== null && (props.editedRadar !== null || props.preview !== null);
     const selected = PRESETS.some(([preset]) => preset === radius) ? radius : null;
 
     function cancelPick() {
@@ -186,6 +196,35 @@ function RadarForm(props: CluePanelProps) {
                                 : props.radarCenter === null ? "Pin a center."
                                     : `${radius} mi · preview on map.`}
                     </p>
+                    {props.preview && (
+                        <div className={styles.outcomes} role="group"
+                            aria-label="Preview each answer without recording it"
+                            data-testid="radar-outcomes">
+                            <span className={styles.label}>Preview · share of current area</span>
+                            <div className={styles.outcomeButtons}>
+                                {([["keep", "Inside"], ["exclude", "Outside"]] as const).map(([answer, label]) => {
+                                    const outcome = props.preview![answer];
+                                    const share = outcome.fractionOfCurrent === null
+                                        ? "—"
+                                        : `${formatRemainingPercent(outcome.fractionOfCurrent)} remains`;
+                                    return (
+                                        <button key={answer} type="button"
+                                            className={styles.outcomeButton}
+                                            aria-pressed={props.previewAnswer === answer}
+                                            onClick={() => props.onPreviewAnswerChange(answer)}
+                                            data-testid={`radar-preview-${answer}`}>
+                                            <span>{label} preview</span>
+                                            <strong>{share}</strong>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                            <p className={styles.hint} data-testid="radar-preview-note">
+                                Showing where the hider could be for this answer. No clue is
+                                recorded until you answer.
+                            </p>
+                        </div>
+                    )}
                     {props.editedRadar ? (
                         <div className={styles.answers}>
                             <button type="button" disabled={!canSave}
@@ -193,11 +232,11 @@ function RadarForm(props: CluePanelProps) {
                                 data-testid="radar-save-edits">Save changes</button>
                         </div>
                     ) : (
-                        <div className={styles.answers} role="group" aria-label="Keep which side?">
-                            {([["keep", "Inside"], ["exclude", "Outside"]] as const).map(([answer, label]) => (
+                        <div className={styles.answers} role="group" aria-label="Record the hider's answer">
+                            {([["keep", "Yes, inside"], ["exclude", "No, outside"]] as const).map(([answer, label]) => (
                                 <button key={answer} type="button" disabled={!canSave} onClick={() => save(answer)}
-                                    data-testid={`radar-save-${label.toLowerCase()}`}>
-                                    <span>Keep</span><strong>{label}</strong>
+                                    data-testid={`radar-save-${answer === "keep" ? "inside" : "outside"}`}>
+                                    <span>Answer</span><strong>{label}</strong>
                                 </button>
                             ))}
                         </div>

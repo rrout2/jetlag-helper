@@ -149,6 +149,22 @@ export function searchAreaForClues(
 }
 
 /**
+ * Share of `base` covered by `part`, measured on the deduction grid. Returns
+ * null when the denominator is unusable so callers never divide by zero.
+ */
+export function areaFraction(base: Area, part: Area | null): number | null {
+    if (!part) return null;
+    // Measure both areas on the same coordinate grid used for deductions, so
+    // an untouched city is exactly 100% rather than a rounding artifact.
+    const total = turfArea(alignArea(base));
+    const covered = turfArea(alignArea(part));
+    if (!Number.isFinite(total) || total <= 0 || !Number.isFinite(covered)) {
+        return null;
+    }
+    return Math.min(1, Math.max(0, covered / total));
+}
+
+/**
  * Fraction of the original playable area that is still possible. Returns null
  * when nothing remains (a conflict) or when the denominator is unusable.
  */
@@ -156,15 +172,7 @@ export function remainingFraction(
     playableArea: Area,
     remainingArea: Area | null
 ): number | null {
-    if (!remainingArea) return null;
-    // Measure both areas on the same coordinate grid used for deductions, so
-    // an untouched city is exactly 100% rather than a rounding artifact.
-    const total = turfArea(alignArea(playableArea));
-    const remaining = turfArea(alignArea(remainingArea));
-    if (!Number.isFinite(total) || total <= 0 || !Number.isFinite(remaining)) {
-        return null;
-    }
-    return Math.min(1, Math.max(0, remaining / total));
+    return areaFraction(playableArea, remainingArea);
 }
 
 /** South-west and north-east corners that fit every part of an area. */
