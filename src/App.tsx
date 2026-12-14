@@ -105,6 +105,12 @@ import {
 } from "./utils/clues";
 import { buildClueHistory } from "./utils/clueHistory";
 import {
+    applyQuestionEdit,
+    matchingEditState,
+    thermometerEditState,
+} from "./utils/clueEdits";
+import { buildClueBoundaries } from "./utils/clueBoundaries";
+import {
     clearQuestionDraft,
     loadQuestionDraft,
     sameQuestionDraft,
@@ -187,6 +193,7 @@ const THERMOMETER_FINISH_COLOR = "#d8382f";
 const OUTCOME_COLOR = "#2f8f5b";
 const MATCHING_COLOR = "#4f8fd8";
 const INSPECTED_CLUE_COLOR = "#d8c88a";
+const RECORDED_CLUE_BOUNDARY_HIT_LAYER = "recorded-clue-boundary-hit";
 const ANSWER_SUMMARY_MS = 12_000;
 
 const radiansPerDegree = Math.PI / 180;
@@ -304,7 +311,7 @@ function App({ toggleDarkMode }: AppProps) {
         initialRadarDraft?.radius ?? DEFAULT_RADAR_RADIUS
     );
     const [isPlacingRadar, setIsPlacingRadar] = useState(false);
-    const [editingRadarId, setEditingRadarId] = useState<string | null>(null);
+    const [editingClueId, setEditingClueId] = useState<string | null>(null);
     // A manual Thermometer walk: two fixed endpoints, a target distance, and
     // the same one persisted draft slot as every other question type.
     const [thermometerStart, setThermometerStart] = useState<CluePoint | null>(
@@ -322,7 +329,6 @@ function App({ toggleDarkMode }: AppProps) {
     const [thermometerPreviewAnswer, setThermometerPreviewAnswer] =
         useState<QuestionAnswer>("keep");
     const crosshairMode = useCrosshairPlacement();
-    const [zapperMode, setZapperMode] = useState(false);
     const [highlightMyPolygon, setHighlightMyPolygon] = useState(false);
     // TODO: remove in favor of focusedMarker
     const [showPopup, setShowPopup] = useState(false);
@@ -377,9 +383,23 @@ function App({ toggleDarkMode }: AppProps) {
     const inspectedClue = inspectedClueId === null
         ? null
         : clues.find((clue) => clue.id === inspectedClueId) ?? null;
+    const editingClue = editingClueId === null
+        ? null
+        : clues.find((clue) => clue.id === editingClueId) ?? null;
+    const editingRadarId = editingClue?.kind === "radar" ? editingClue.id : null;
     const inspectedClueArea = inspectedClue && playableArea
         ? clueArea(inspectedClue, playableArea)
         : null;
+    const previewClues = useMemo(
+        () => editingClueId === null
+            ? clues
+            : clues.filter((clue) => clue.id !== editingClueId),
+        [clues, editingClueId]
+    );
+    const recordedClueBoundaries = useMemo(
+        () => playableArea ? buildClueBoundaries(clues, playableArea) : null,
+        [clues, playableArea]
+    );
     const hasActiveClues = clues.some(({ enabled }) => enabled);
     const remaining = useMemo(
         () => playableArea ? remainingFraction(playableArea, searchArea) : null,
@@ -422,22 +442,26 @@ function App({ toggleDarkMode }: AppProps) {
     const radarOutcomes = useMemo(() => {
         if (!radarQuestion || !playableArea) return null;
         // Editing a clue previews the recalculation without its old version.
-        const previewClues = editingRadarId === null
-            ? clues
-            : clues.filter((clue) => clue.id !== editingRadarId);
         return previewQuestionOutcomes(radarQuestion, previewClues, playableArea);
-    }, [radarQuestion, playableArea, clues, editingRadarId]);
+    }, [radarQuestion, playableArea, previewClues]);
     const radarOutcomeArea = panelView === "radar" && radarOutcomes
         ? radarOutcomes[radarPreviewAnswer].area
         : null;
 
     // A live walk owns its fixed start and target, so panel fields and map
     // geometry read the walk while it exists and the manual draft otherwise.
-    const thermometerStartPoint = activeWalk ? activeWalk.start : thermometerStart;
-    const thermometerFinishPoint = activeWalk ? activeWalk.finish : thermometerFinish;
-    const thermometerTargetValue = activeWalk
-        ? activeWalk.target
-        : thermometerTarget;
+    // Correcting a recorded clue borrows the same fields without touching the
+    // walk or any open draft.
+    const editingThermometer = editingClue?.kind === "thermometer" ? editingClue : null;
+    const thermometerStartPoint = editingThermometer
+        ? thermometerStart
+        : activeWalk ? activeWalk.start : thermometerStart;
+    const thermometerFinishPoint = editingThermometer
+        ? thermometerFinish
+        : activeWalk ? activeWalk.finish : thermometerFinish;
+    const thermometerTargetValue = editingThermometer
+        ? thermometerTarget
+        : activeWalk ? activeWalk.target : thermometerTarget;
     const thermometerTargetMiles = parseThermometerTarget(thermometerTargetValue);
     const thermometerMiles = thermometerStartPoint && thermometerFinishPoint
         ? thermometerDistanceMiles(thermometerStartPoint, thermometerFinishPoint)
@@ -463,8 +487,8 @@ function App({ toggleDarkMode }: AppProps) {
     );
     const thermometerOutcomes = useMemo(() => {
         if (!thermometer || !playableArea) return null;
-        return previewQuestionOutcomes(thermometer, clues, playableArea);
-    }, [thermometer, playableArea, clues]);
+        return previewQuestionOutcomes(thermometer, previewClues, playableArea);
+    }, [thermometer, playableArea, previewClues]);
     const thermometerOutcomeArea = panelView === "thermometer" && thermometerOutcomes
         ? thermometerOutcomes[thermometerPreviewAnswer].area
         : null;
@@ -476,6 +500,7 @@ function App({ toggleDarkMode }: AppProps) {
     const liveWalkFraction = activeWalk ? walkProgressFraction(activeWalk) : null;
     const liveWalkReachedTarget = activeWalk ? walkReachedTarget(activeWalk) : false;
     const canStartWalk = activeWalk === null &&
+        editingClueId === null &&
         thermometerStart !== null &&
         thermometerTargetMiles !== null;
     const canConfirmWalkFinish = activeWalk !== null &&
@@ -571,9 +596,9 @@ function App({ toggleDarkMode }: AppProps) {
     );
     const matchingOutcomes = useMemo(
         () => matchingQuestion && playableArea
-            ? previewQuestionOutcomes(matchingQuestion, clues, playableArea)
+            ? previewQuestionOutcomes(matchingQuestion, previewClues, playableArea)
             : null,
-        [matchingQuestion, playableArea, clues]
+        [matchingQuestion, playableArea, previewClues]
     );
     const matchingOutcomeArea = panelView === "matching" && matchingOutcomes
         ? matchingOutcomes[matchingPreviewAnswer].area
@@ -592,7 +617,7 @@ function App({ toggleDarkMode }: AppProps) {
     });
 
     const { status: thermometerLocationStatus } = useOpeningLocation({
-        active: panelView === "thermometer",
+        active: panelView === "thermometer" && editingClueId === null,
         session: questionSession,
         hasPoint: activeWalk !== null || thermometerStart !== null,
         knownPoint: currentLocation,
@@ -604,7 +629,7 @@ function App({ toggleDarkMode }: AppProps) {
     });
 
     const { status: matchingLocationStatus } = useOpeningLocation({
-        active: panelView === "matching",
+        active: panelView === "matching" && editingClueId === null,
         session: questionSession,
         hasPoint: matchingAnchor !== null,
         knownPoint: currentLocation,
@@ -617,7 +642,7 @@ function App({ toggleDarkMode }: AppProps) {
     useEffect(() => {
         // Only the new-question form writes the draft. Editing an existing clue
         // borrows the same fields but must never replace saved work.
-        if (panelView !== "radar" || editingRadarId !== null) return;
+        if (panelView !== "radar" || editingClueId !== null) return;
         const next: QuestionDraft | null =
             radarCenter === null && radarRadius === DEFAULT_RADAR_RADIUS
                 ? null
@@ -630,7 +655,7 @@ function App({ toggleDarkMode }: AppProps) {
             clearQuestionDraft();
             setDraft(null);
         }
-    }, [panelView, editingRadarId, radarCenter, radarRadius, draft]);
+    }, [panelView, editingClueId, radarCenter, radarRadius, draft]);
 
     useEffect(() => {
         if (!activeWalk || !trackedWalkLocation) return;
@@ -641,7 +666,7 @@ function App({ toggleDarkMode }: AppProps) {
     }, [activeWalk, trackedWalkLocation]);
 
     useEffect(() => {
-        if (panelView !== "thermometer" || activeWalk) return;
+        if (panelView !== "thermometer" || activeWalk || editingClueId !== null) return;
         const next: QuestionDraft | null =
             thermometerStart === null &&
             thermometerFinish === null &&
@@ -661,10 +686,10 @@ function App({ toggleDarkMode }: AppProps) {
             clearQuestionDraft();
             setDraft(null);
         }
-    }, [panelView, activeWalk, thermometerStart, thermometerFinish, thermometerTarget, draft]);
+    }, [panelView, activeWalk, editingClueId, thermometerStart, thermometerFinish, thermometerTarget, draft]);
 
     useEffect(() => {
-        if (panelView !== "matching") return;
+        if (panelView !== "matching" || editingClueId !== null) return;
         const selection = matchingSelection
             ? {
                 sourceKey: matchingSelection.sourceKey,
@@ -685,7 +710,7 @@ function App({ toggleDarkMode }: AppProps) {
         if (next) saveQuestionDraft(next);
         else clearQuestionDraft();
         setDraft(next);
-    }, [panelView, questionCategory, matchingAnchor, matchingSelection, draft]);
+    }, [panelView, editingClueId, questionCategory, matchingAnchor, matchingSelection, draft]);
 
     useEffect(() => {
         if (!radarCenter) return;
@@ -756,7 +781,6 @@ function App({ toggleDarkMode }: AppProps) {
             setLandmarkLayers(normalizeLandmarkLayers(preferences.landmarkLayers));
             setClueBoundariesVisible(preferences.clueBoundariesVisible);
             setOverlayVisible(preferences.overlayVisible);
-            setZapperMode(preferences.zapperMode);
             setHighlightMyPolygon(preferences.highlightMyPolygon);
             setViewState(preferences.viewState);
         }
@@ -786,10 +810,9 @@ function App({ toggleDarkMode }: AppProps) {
         landmarkLayers,
         overlayVisible,
         clueBoundariesVisible,
-        zapperMode,
         highlightMyPolygon,
         viewState,
-    }), [isDarkMode, landmarkLayers, overlayVisible, clueBoundariesVisible, zapperMode, highlightMyPolygon, viewState]);
+    }), [isDarkMode, landmarkLayers, overlayVisible, clueBoundariesVisible, highlightMyPolygon, viewState]);
     // Display preferences are saved separately from the game, and both flush
     // their latest value when the page is hidden or closed.
     useDelayedSave(gameState, saveState);
@@ -809,7 +832,11 @@ function App({ toggleDarkMode }: AppProps) {
         if (inspectedClueId !== null && !clues.some((clue) => clue.id === inspectedClueId)) {
             setInspectedClueId(null);
         }
-    }, [clues, inspectedClueId]);
+        // A clue cannot stay in an editor after it has been deleted or replaced.
+        if (editingClueId !== null && !clues.some((clue) => clue.id === editingClueId)) {
+            setEditingClueId(null);
+        }
+    }, [clues, inspectedClueId, editingClueId]);
 
     useEffect(() => {
         setShowPopup(false);
@@ -899,13 +926,12 @@ function App({ toggleDarkMode }: AppProps) {
 
     function saveRadar(answer: Clue["answer"]) {
         if (!radarCenter || radarRadiusMiles === null) return;
-        const radar = { center: radarCenter, radiusMiles: radarRadiusMiles, answer };
-        if (editingRadarId) {
-            setClues((current) => current.map((clue) =>
-                clue.kind === "radar" && clue.id === editingRadarId ? { ...clue, ...radar } : clue
+        if (editingClue?.kind === "radar") {
+            finishClueEdit(applyQuestionEdit(
+                editingClue,
+                { kind: "radar", center: radarCenter, radiusMiles: radarRadiusMiles },
+                answer
             ));
-            cancelRadar();
-            setPanelView("clues");
             return;
         }
         if (!radarQuestion || !playableArea) return;
@@ -1018,7 +1044,50 @@ function App({ toggleDarkMode }: AppProps) {
         setRadarCenter(null);
         setRadarRadius(DEFAULT_RADAR_RADIUS);
         setIsPlacingRadar(false);
-        setEditingRadarId(null);
+    }
+
+    /** Clear only the borrowed editor fields; saved drafts and walks stay put. */
+    function resetClueEditFields() {
+        setEditingClueId(null);
+        setRadarCenter(null);
+        setRadarRadius(DEFAULT_RADAR_RADIUS);
+        setIsPlacingRadar(false);
+        setQuestionCategory(null);
+        setMatchingAnchor(null);
+        setMatchingChosenKey(null);
+        setIsPlacingMatching(false);
+        setMatchingPreviewAnswer("keep");
+        setThermometerStart(null);
+        setThermometerFinish(null);
+        setThermometerTarget(DEFAULT_THERMOMETER_TARGET);
+        setThermometerPlacing(null);
+        setThermometerError(null);
+        setThermometerPreviewAnswer("keep");
+    }
+
+    /** Persist an in-place correction without moving the answer in history. */
+    function finishClueEdit(updated: Clue) {
+        setClues((current) => current.map((clue) =>
+            clue.id === updated.id ? updated : clue
+        ));
+        resetClueEditFields();
+        setInspectedClueId(updated.id);
+        setPanelView("clues");
+    }
+
+    function cancelClueEdit() {
+        resetClueEditFields();
+        setPanelView("clues");
+    }
+
+    function saveMatchingEdits() {
+        if (editingClue?.kind !== "matching" || !matchingQuestion) return;
+        finishClueEdit(applyQuestionEdit(editingClue, matchingQuestion));
+    }
+
+    function saveThermometerEdits() {
+        if (editingClue?.kind !== "thermometer" || !thermometer) return;
+        finishClueEdit(applyQuestionEdit(editingClue, thermometer));
     }
 
     function resetThermometerQuestion() {
@@ -1096,7 +1165,7 @@ function App({ toggleDarkMode }: AppProps) {
     function placeThermometerEndpoint(point: CluePoint) {
         const endpoint = thermometerPlacing;
         if (!endpoint) return;
-        if (activeWalk) {
+        if (activeWalk && editingClue?.kind !== "thermometer") {
             // A live walk keeps its start fixed; only the finish may be
             // corrected, and a manual correction still needs confirming.
             if (endpoint !== "finish") return;
@@ -1177,6 +1246,7 @@ function App({ toggleDarkMode }: AppProps) {
         clearQuestionDraft();
         setDraft(null);
         setReplacingKind(null);
+        setEditingClueId(null);
         setCapturedLocation(null);
         setRadarCenter(null);
         setRadarRadius(DEFAULT_RADAR_RADIUS);
@@ -1239,13 +1309,47 @@ function App({ toggleDarkMode }: AppProps) {
         setIsPlacingMatching(false);
     }
 
-    const editedRadar = clues.find((clue) => clue.id === editingRadarId);
-    function editRadar(clue: Extract<Clue, { kind: "radar" }>) {
-        setEditingRadarId(clue.id);
-        setRadarCenter(clue.center);
-        setRadarRadius(String(clue.radiusMiles));
-        setRadarPlacement(true);
-        setPanelView("radar");
+    const editedRadar = editingClue?.kind === "radar" ? editingClue : null;
+    /**
+     * Open the shared editor for any recorded question. Each editor borrows
+     * that question type's form while leaving the saved draft and live walk
+     * untouched; only Save writes a corrected clue back.
+     */
+    function editClue(clue: Clue) {
+        setEditingClueId(clue.id);
+        setInspectedClueId(clue.id);
+        setReplacingKind(null);
+        if (clue.kind === "radar") {
+            setRadarCenter(clue.center);
+            setRadarRadius(String(clue.radiusMiles));
+            setRadarPlacement(true);
+            setPanelView("radar");
+            return;
+        }
+        if (clue.kind === "matching") {
+            const state = matchingEditState(clue);
+            setQuestionCategory(
+                state.category !== null && isLandmarkLayer(state.category)
+                    ? state.category
+                    : null
+            );
+            setMatchingAnchor(state.anchor);
+            setMatchingChosenKey(state.sourceKey);
+            setMatchingPreviewAnswer(clue.answer);
+            setIsPlacingMatching(false);
+            setPanelView("matching");
+            return;
+        }
+        if (clue.kind === "thermometer") {
+            const state = thermometerEditState(clue);
+            setThermometerStart(state.start);
+            setThermometerFinish(state.finish);
+            setThermometerTarget(state.target);
+            setThermometerPlacing(null);
+            setThermometerError(null);
+            setThermometerPreviewAnswer(clue.answer);
+            setPanelView("thermometer");
+        }
     }
 
     const thermoPointIdRef = useRef(0);
@@ -1372,6 +1476,36 @@ function App({ toggleDarkMode }: AppProps) {
         setShowPopup(true);
     }
 
+    /**
+     * Resolve a map tap on a painted clue outline back to that clue. The hit
+     * layer is deliberately wider than the visible stroke, but it is still the
+     * real rendered boundary rather than a point-in-region shortcut.
+     */
+    function clueIdAtMapPoint(e: MapMouseEvent): string | null {
+        if (!clueBoundariesVisible) return null;
+        const features = e.target.queryRenderedFeatures(e.point, {
+            layers: [RECORDED_CLUE_BOUNDARY_HIT_LAYER],
+        });
+        for (const feature of features) {
+            const clueId = feature.properties?.clueId;
+            if (typeof clueId === "string" &&
+                clues.some((clue) => clue.id === clueId)) {
+                return clueId;
+            }
+        }
+        return null;
+    }
+
+    function inspectClueFromMap(id: string) {
+        setFocusedMarker(null);
+        setFocusedLayer(null);
+        setShowPopup(false);
+        setReplacingKind(null);
+        setViewingPendingId(null);
+        setInspectedClueId(id);
+        setPanelView("clues");
+    }
+
     function handleMapClick(e: MapMouseEvent) {
         const point = { longitude: e.lngLat.lng, latitude: e.lngLat.lat };
         if (isPlacingRadar) {
@@ -1408,13 +1542,12 @@ function App({ toggleDarkMode }: AppProps) {
             handleThermometerPlacement(e);
             return;
         }
-        if (zapperMode && overlayVisible && playableArea) {
-            if (point.longitude < TOP_LEFT.longitude || point.longitude > BOTTOM_RIGHT.longitude ||
-                point.latitude < BOTTOM_RIGHT.latitude || point.latitude > TOP_LEFT.latitude) return;
-            setClues((current) => current.filter((clue) =>
-                !clue.enabled || areaContains(clueArea(clue, playableArea), point) === (clue.answer === "keep")
-            ));
-            return;
+        if (panelView === null || panelView === "clues" || panelView === "layers") {
+            const clueId = clueIdAtMapPoint(e);
+            if (clueId !== null) {
+                inspectClueFromMap(clueId);
+                return;
+            }
         }
         if (visibleLayers.includes(MapStatus.SUPERVISOR_DISTRICTS)) {
             handleSupervisorClick(e);
@@ -1486,7 +1619,7 @@ function App({ toggleDarkMode }: AppProps) {
     function resetTransientQuestionState() {
         setRadarCenter(null);
         setRadarRadius(DEFAULT_RADAR_RADIUS);
-        setEditingRadarId(null);
+        setEditingClueId(null);
         setIsPlacingRadar(false);
         setIsPlacingMatching(false);
         setQuestionCategory(null);
@@ -1583,7 +1716,13 @@ function App({ toggleDarkMode }: AppProps) {
     function closePanel() {
         // Closing a new question keeps its draft. Only leaving an edit resets
         // the borrowed form fields.
-        if (panelView === "radar" && editingRadarId !== null) cancelRadar();
+        if (editingClueId !== null) {
+            resetClueEditFields();
+            setInspectedClueId(null);
+            setViewingPendingId(null);
+            setPanelView(null);
+            return;
+        }
         if (panelView === "radar") setIsPlacingRadar(false);
         if (panelView === "thermometer") setThermometerPlacing(null);
         if (panelView === "matching") {
@@ -1606,7 +1745,9 @@ function App({ toggleDarkMode }: AppProps) {
             return;
         }
         // Navigation never discards the question being configured. Only Ask
-        // leaves the question itself and restores the chosen layers.
+        // leaves the question itself and restores the chosen layers. Leaving an
+        // editor abandons the correction, never the saved draft.
+        if (editingClueId !== null) resetClueEditFields();
         if (panelView === "radar") setIsPlacingRadar(false);
         if (panelView === "thermometer") setThermometerPlacing(null);
         if (panelView === "matching") setIsPlacingMatching(false);
@@ -1631,7 +1772,7 @@ function App({ toggleDarkMode }: AppProps) {
 
     function openQuestion(kind: QuestionKind, resumeSavedDraft: boolean) {
         setReplacingKind(null);
-        setEditingRadarId(null);
+        setEditingClueId(null);
         setQuestionCategory(null);
         setIsPlacingMatching(false);
         setMatchingChosenKey(null);
@@ -1768,7 +1909,8 @@ function App({ toggleDarkMode }: AppProps) {
             : [{ key: `clue-${layer}-${index}`, cell }])
     );
     const hasClueBoundaries = clueBoundaryCells.length > 0 ||
-        thermometerCells.some((cells) => cells.some((cell) => cell !== null));
+        thermometerCells.some((cells) => cells.some((cell) => cell !== null)) ||
+        (recordedClueBoundaries?.features.length ?? 0) > 0;
     const viewedPending = viewingPendingId === null
         ? null
         : pendingQuestions.find((question) => question.id === viewingPendingId) ?? null;
@@ -1924,6 +2066,44 @@ function App({ toggleDarkMode }: AppProps) {
                         >
                             <Layer type="fill" paint={{ "fill-color": INSPECTED_CLUE_COLOR, "fill-opacity": 0.14 }} />
                             <Layer type="line" paint={{ "line-color": INSPECTED_CLUE_COLOR, "line-width": 3 }} />
+                        </Source>
+                    )}
+                    {clueBoundariesVisible &&
+                        recordedClueBoundaries &&
+                        recordedClueBoundaries.features.length > 0 && (
+                        <Source
+                            id="recorded-clue-boundaries"
+                            type="geojson"
+                            data={recordedClueBoundaries}
+                        >
+                            <Layer
+                                id={RECORDED_CLUE_BOUNDARY_HIT_LAYER}
+                                type="line"
+                                paint={{
+                                    "line-color": "#0b0f12",
+                                    "line-width": 18,
+                                    "line-opacity": 0.01,
+                                }}
+                            />
+                            <Layer
+                                id="recorded-clue-boundary"
+                                type="line"
+                                filter={["==", ["get", "enabled"], true]}
+                                paint={{
+                                    "line-color": CLUE_BOUNDARY_COLOR,
+                                    "line-width": 2.5,
+                                }}
+                            />
+                            <Layer
+                                id="recorded-clue-boundary-disabled"
+                                type="line"
+                                filter={["==", ["get", "enabled"], false]}
+                                paint={{
+                                    "line-color": "#7d7d7d",
+                                    "line-width": 1.5,
+                                    "line-dasharray": [2, 2],
+                                }}
+                            />
                         </Source>
                     )}
                     {radarCenter && (
@@ -2323,8 +2503,9 @@ function App({ toggleDarkMode }: AppProps) {
                                 onSaveRadar={saveRadar}
                                 onSetAsideRadar={setAsideRadar}
                                 onDiscardDraft={() => discardDraft(true)}
-                                editedRadar={editedRadar?.kind === "radar" ? editedRadar : null}
-                                onEditRadar={editRadar}
+                                onCancelEdit={cancelClueEdit}
+                                editedRadar={editedRadar}
+                                onEditClue={editClue}
                                 onUpdateClue={(updated) => setClues((current) =>
                                     current.map((clue) => clue.id === updated.id ? updated : clue)
                                 )}
@@ -2358,6 +2539,14 @@ function App({ toggleDarkMode }: AppProps) {
                                 onPreviewAnswerChange={setMatchingPreviewAnswer}
                                 onSave={saveMatching}
                                 onDiscardDraft={() => discardDraft(true)}
+                                editing={editingClue?.kind === "matching"}
+                                canSaveEdits={
+                                    matchingSelection !== null &&
+                                    matchingOutcomes !== null &&
+                                    !isPlacingMatching
+                                }
+                                onSaveEdits={saveMatchingEdits}
+                                onCancelEdit={cancelClueEdit}
                             />
                         )}
                         {panelView === "thermometer" && (
@@ -2366,7 +2555,9 @@ function App({ toggleDarkMode }: AppProps) {
                                 finish={thermometerFinishPoint}
                                 target={thermometerTargetValue}
                                 onTargetChange={(value) => {
-                                    if (activeWalk) {
+                                    if (editingClue?.kind === "thermometer") {
+                                        setThermometerTarget(value);
+                                    } else if (activeWalk) {
                                         const next = { ...activeWalk, target: value };
                                         saveActiveWalk(next);
                                         setActiveWalk(next);
@@ -2385,7 +2576,7 @@ function App({ toggleDarkMode }: AppProps) {
                                 preview={thermometerOutcomes}
                                 previewAnswer={thermometerPreviewAnswer}
                                 onPreviewAnswerChange={setThermometerPreviewAnswer}
-                                liveWalk={activeWalk !== null}
+                                liveWalk={activeWalk !== null && editingClueId === null}
                                 walkConfirmed={activeWalk?.finishConfirmed ?? false}
                                 walkProgressMiles={liveWalkProgress}
                                 walkProgressFraction={liveWalkFraction}
@@ -2401,6 +2592,15 @@ function App({ toggleDarkMode }: AppProps) {
                                 onAnswer={saveThermometer}
                                 onSetAside={setAsideThermometer}
                                 onDiscard={discardThermometerDraft}
+                                editing={editingClue?.kind === "thermometer"}
+                                canSaveEdits={
+                                    thermometer !== null &&
+                                    !thermometerCoincident &&
+                                    thermometerPlacing === null &&
+                                    thermometerPanelError === null
+                                }
+                                onSaveEdits={saveThermometerEdits}
+                                onCancelEdit={cancelClueEdit}
                             />
                         )}
                         {panelView === "pending" && viewedPending && (
@@ -2523,20 +2723,6 @@ function App({ toggleDarkMode }: AppProps) {
                                     />
                                 }
                                 label="Highlight"
-                                labelPlacement="end"
-                                className={styles.switchLabel}
-                            />
-                            <FormControlLabel
-                                control={
-                                    <Switch
-                                        size="small"
-                                        checked={zapperMode}
-                                        onChange={(e) =>
-                                            setZapperMode(e.target.checked)
-                                        }
-                                    />
-                                }
-                                label="Zapper"
                                 labelPlacement="end"
                                 className={styles.switchLabel}
                             />

@@ -7,6 +7,7 @@ import {
     type CluePoint,
 } from "./clues.ts";
 import type { MatchingMetadata } from "./matchingMetadata.ts";
+import type { ThermometerMetadata } from "./thermometerMetadata.ts";
 
 /**
  * A question before it becomes a clue. Radar keeps its center and radius so a
@@ -36,6 +37,8 @@ export type ConfiguredQuestion =
           label?: string;
           sourceKey?: string;
           location?: { point: CluePoint; label: string };
+          /** The endpoints and target, kept so a recorded clue can be corrected. */
+          thermometer?: ThermometerMetadata;
       };
 
 export type QuestionAnswer = Clue["answer"];
@@ -119,6 +122,7 @@ export function clueFromQuestion(
         area: question.area,
         sourceKey: question.sourceKey,
         location: question.location,
+        thermometer: question.thermometer,
     };
 }
 

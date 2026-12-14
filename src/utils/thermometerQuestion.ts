@@ -7,6 +7,7 @@ import {
     type CluePoint,
 } from "./clues.ts";
 import type { ConfiguredQuestion } from "./questionOutcome.ts";
+import { createThermometerMetadata } from "./thermometerMetadata.ts";
 
 /**
  * Thermometer geometry and draft shape.
@@ -165,6 +166,9 @@ export function thermometerQuestion(
             ? "Thermometer"
             : `Thermometer · ${targetMiles} mi`,
         location: { point: { ...finish }, label: "Finish" },
+        thermometer: targetMiles === undefined
+            ? undefined
+            : createThermometerMetadata(start, finish, targetMiles),
     };
 }
 

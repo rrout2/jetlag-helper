@@ -45,6 +45,11 @@ export type ThermometerPanelProps = {
     onAnswer: (answer: QuestionAnswer) => void;
     onSetAside: () => void;
     onDiscard: () => void;
+    /** The panel is correcting a recorded clue rather than configuring a draft. */
+    editing: boolean;
+    canSaveEdits: boolean;
+    onSaveEdits: () => void;
+    onCancelEdit: () => void;
 };
 
 function coords(point: CluePoint): string {
@@ -118,6 +123,10 @@ export default function ThermometerPanel({
     onAnswer,
     onSetAside,
     onDiscard,
+    editing,
+    canSaveEdits,
+    onSaveEdits,
+    onCancelEdit,
 }: ThermometerPanelProps) {
     const customTarget = useRef<HTMLInputElement>(null);
     const targetError = target.trim() !== "" && targetMiles === null;
@@ -126,17 +135,21 @@ export default function ThermometerPanel({
         ? crosshairMode
             ? `Move the map under the crosshair, then confirm the ${endpointLabel(placing)}.`
             : `Click the map to place the ${endpointLabel(placing)}.`
-        : liveWalk
-            ? !finish
-                ? walkLocationHelp(walkLocationStatus)
-                : walkConfirmed
-                    ? "Finish confirmed. Answer Hotter or Colder, or set the confirmed walk aside."
-                    : "Live progress from your fixed start. Confirm the finish only when you are ready."
-            : !start
-                ? locationHelp(locationStatus, start) ?? "Place the start on the map."
-                : !finish
-                    ? "Start pinned. Place the finish on the map."
-                    : "Both endpoints pinned. Preview each answer before recording it.";
+        : editing
+            ? start && finish
+                ? "Correct the recorded walk and target. Save keeps its place in history; cancel leaves it unchanged."
+                : "Place both endpoints to correct the recorded walk."
+            : liveWalk
+                ? !finish
+                    ? walkLocationHelp(walkLocationStatus)
+                    : walkConfirmed
+                        ? "Finish confirmed. Answer Hotter or Colder, or set the confirmed walk aside."
+                        : "Live progress from your fixed start. Confirm the finish only when you are ready."
+                : !start
+                    ? locationHelp(locationStatus, start) ?? "Place the start on the map."
+                    : !finish
+                        ? "Start pinned. Place the finish on the map."
+                        : "Both endpoints pinned. Preview each answer before recording it.";
 
     return (
         <div data-testid="thermometer-panel">
@@ -373,7 +386,7 @@ export default function ThermometerPanel({
                         : `${targetMiles} mi target · preview on the map.`}
             </p>
 
-            {!liveWalk && (
+            {!liveWalk && !editing && (
                 <div className={styles.actions}>
                     <button
                         type="button"
@@ -444,27 +457,41 @@ export default function ThermometerPanel({
                 role="group"
                 aria-label="Record the hider's answer"
             >
-                <button
-                    type="button"
-                    disabled={!canAnswer}
-                    onClick={() => onAnswer("keep")}
-                    data-testid="thermometer-save-hotter"
-                >
-                    <span>Answer</span>
-                    <strong>Hotter</strong>
-                </button>
-                <button
-                    type="button"
-                    disabled={!canAnswer}
-                    onClick={() => onAnswer("exclude")}
-                    data-testid="thermometer-save-colder"
-                >
-                    <span>Answer</span>
-                    <strong>Colder</strong>
-                </button>
+                {editing ? (
+                    <button
+                        type="button"
+                        disabled={!canSaveEdits}
+                        onClick={onSaveEdits}
+                        data-testid="thermometer-save-edits"
+                    >
+                        <span>Save</span>
+                        <strong>changes</strong>
+                    </button>
+                ) : (
+                    <>
+                        <button
+                            type="button"
+                            disabled={!canAnswer}
+                            onClick={() => onAnswer("keep")}
+                            data-testid="thermometer-save-hotter"
+                        >
+                            <span>Answer</span>
+                            <strong>Hotter</strong>
+                        </button>
+                        <button
+                            type="button"
+                            disabled={!canAnswer}
+                            onClick={() => onAnswer("exclude")}
+                            data-testid="thermometer-save-colder"
+                        >
+                            <span>Answer</span>
+                            <strong>Colder</strong>
+                        </button>
+                    </>
+                )}
             </div>
 
-            {canAnswer && (
+            {canAnswer && !editing && (
                 <div className={styles.actions}>
                     <button
                         type="button"
@@ -481,10 +508,16 @@ export default function ThermometerPanel({
                 <button
                     type="button"
                     className={styles.text}
-                    onClick={liveWalk ? onCancelWalk : onDiscard}
-                    data-testid={liveWalk ? "thermometer-cancel-walk" : "thermometer-discard-draft"}
+                    onClick={editing ? onCancelEdit : liveWalk ? onCancelWalk : onDiscard}
+                    data-testid={
+                        editing
+                            ? "thermometer-cancel-edit"
+                            : liveWalk
+                                ? "thermometer-cancel-walk"
+                                : "thermometer-discard-draft"
+                    }
                 >
-                    {liveWalk ? "Cancel walk" : "Discard draft"}
+                    {editing ? "Cancel edit" : liveWalk ? "Cancel walk" : "Discard draft"}
                 </button>
             </div>
         </div>

@@ -220,7 +220,6 @@ test("display preferences save independently of the active game", (t) => {
         landmarkLayers: [6, 8],
         overlayVisible: false,
         clueBoundariesVisible: false,
-        zapperMode: true,
         highlightMyPolygon: true,
         viewState: { longitude: -122.4, latitude: 37.75, zoom: 14 },
     });
@@ -232,7 +231,6 @@ test("display preferences save independently of the active game", (t) => {
         landmarkLayers: [6, 8],
         overlayVisible: false,
         clueBoundariesVisible: false,
-        zapperMode: true,
         highlightMyPolygon: true,
         viewState: { longitude: -122.4, latitude: 37.75, zoom: 14 },
     });
