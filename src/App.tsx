@@ -970,6 +970,7 @@ function App({ toggleDarkMode }: AppProps) {
                             onClick={(e) => {
                                 e.originalEvent.stopPropagation();
                                 if (isPlacingRadar) {
+                                    if (crosshairMode) return;
                                     setRadarCenter(coord);
                                     setIsPlacingRadar(false);
                                     return;
@@ -1058,6 +1059,7 @@ function App({ toggleDarkMode }: AppProps) {
                                 onClick={(e) => {
                                     e.originalEvent.stopPropagation();
                                     if (isPlacingRadar) {
+                                        if (crosshairMode) return;
                                         setRadarCenter(point);
                                         setIsPlacingRadar(false);
                                         return;
