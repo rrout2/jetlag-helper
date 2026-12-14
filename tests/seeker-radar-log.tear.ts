@@ -52,8 +52,8 @@ export default test<SeekerAction, undefined, { seeker: typeof seeker }>({
         if (step === 3) {
             expect(snapshot.panel, "clue-log-open").toEqual("clues");
             expect(snapshot.rows.map(({ answer }) => answer), "log-shows-answers").toEqual([
-                "Inside",
                 "Outside",
+                "Inside",
             ]);
             expect(snapshot.rows.map(({ kind }) => kind), "log-shows-kinds").toEqual([
                 "radar",
@@ -72,8 +72,8 @@ export default test<SeekerAction, undefined, { seeker: typeof seeker }>({
         if (step === 5) {
             expect(snapshot.panel, "log-reopens-after-reload").toEqual("clues");
             expect(snapshot.rows.map(({ answer }) => answer), "answers-after-reload").toEqual([
-                "Inside",
                 "Outside",
+                "Inside",
             ]);
         }
     },
