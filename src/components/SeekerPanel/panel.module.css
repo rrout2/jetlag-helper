@@ -1,0 +1,457 @@
+/* Form and list styles shared by every seeker panel. The panel shell owns the
+   dark surface tokens in src/index.css. */
+
+.conflict {
+    padding: 7px 9px;
+    margin-bottom: 6px;
+    color: #ffe6b8;
+    background: #2e2412;
+    border: 1px solid var(--seeker-warning);
+    border-radius: 4px;
+    font-size: 11px;
+}
+
+.center {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 7px 8px;
+    border: 1px solid var(--seeker-line);
+    border-radius: 3px;
+}
+
+.center > span:first-child,
+.label {
+    color: var(--seeker-muted);
+    font-size: 8.5px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+}
+
+.coords {
+    font: 11px ui-monospace, Menlo, monospace;
+    font-variant-numeric: tabular-nums;
+}
+
+.coords em {
+    font: 8.5px -apple-system, sans-serif;
+    font-style: normal;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    opacity: 0.6;
+}
+
+.center em,
+.empty {
+    color: var(--seeker-muted);
+}
+
+.actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+    margin-top: 7px;
+}
+
+.button {
+    min-height: 32px;
+    padding: 6px 9px;
+    border: 1px solid var(--seeker-strong);
+    border-radius: 3px;
+    background: rgba(255, 255, 255, 0.04);
+    font-size: 11px;
+    cursor: pointer;
+}
+
+.button:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.09);
+}
+
+.button[aria-pressed="true"] {
+    color: var(--seeker-accent);
+    border-color: var(--seeker-accent);
+    background: rgba(216, 200, 138, 0.09);
+}
+
+.button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.text {
+    padding: 4px 2px;
+    border: 0;
+    background: none;
+    color: var(--seeker-muted);
+    font-size: 10px;
+    cursor: pointer;
+}
+
+.text:hover {
+    color: var(--seeker-ink);
+}
+
+.direction {
+    margin: 0 0 8px;
+    color: var(--seeker-muted);
+    font-size: 10.5px;
+    line-height: 1.4;
+}
+
+.label {
+    display: block;
+    margin-top: 6px;
+}
+
+.presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 4px;
+}
+
+.presets button {
+    min-width: 28px;
+    min-height: 27px;
+    padding: 3px 5px;
+    border: 1px solid var(--seeker-line);
+    border-radius: 3px;
+    background: none;
+    font: 11px ui-monospace, Menlo, monospace;
+    cursor: pointer;
+}
+
+.presets button:hover {
+    border-color: var(--seeker-strong);
+}
+
+.presets .selected {
+    background: var(--seeker-accent);
+    border-color: var(--seeker-accent);
+    color: var(--seeker-solid);
+}
+
+.custom {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin-top: 7px;
+    color: var(--seeker-muted);
+    font-size: 9px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.custom input {
+    width: 5.5em;
+    padding: 5px 6px;
+    border: 1px solid var(--seeker-strong);
+    border-radius: 3px;
+    background: rgba(0, 0, 0, 0.24);
+    color: var(--seeker-ink);
+    font: 12px ui-monospace, Menlo, monospace;
+}
+
+.hint,
+.error {
+    margin: 5px 0 0;
+    color: var(--seeker-muted);
+    font-size: 10px;
+    line-height: 1.4;
+}
+
+.error {
+    color: var(--seeker-error);
+}
+
+.answers {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    margin-top: 10px;
+}
+
+.answers button {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    min-height: 42px;
+    padding: 6px 8px;
+    border: 1px solid var(--seeker-strong);
+    border-radius: 3px;
+    background: rgba(255, 255, 255, 0.04);
+    text-align: left;
+    cursor: pointer;
+}
+
+.answers button:hover:not(:disabled) {
+    border-color: var(--seeker-accent);
+    background: rgba(216, 200, 138, 0.08);
+}
+
+.answers button:disabled {
+    opacity: 0.42;
+    cursor: not-allowed;
+}
+
+.answers span {
+    color: var(--seeker-muted);
+    font-size: 8px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+}
+
+.answers strong {
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.footer {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 8px;
+    padding-top: 6px;
+    border-top: 1px solid var(--seeker-line);
+}
+
+.empty {
+    margin: 6px 0;
+    font-size: 11px;
+    line-height: 1.5;
+}
+
+.list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.row {
+    padding: 7px 8px;
+    border: 1px solid var(--seeker-line);
+    border-radius: 3px;
+    background: rgba(255, 255, 255, 0.025);
+}
+
+.rowOff {
+    border-style: dashed;
+    background: none;
+}
+
+.rowTop {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+}
+
+.kind {
+    padding: 1px 4px;
+    border: 1px solid var(--seeker-line);
+    border-radius: 2px;
+    color: var(--seeker-muted);
+    font-size: 8px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+}
+
+.name {
+    flex: 1;
+    min-width: 80px;
+    overflow: hidden;
+    font-size: 12px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.answerToggle {
+    padding: 2px 5px;
+    border: 1px solid var(--seeker-strong);
+    border-radius: 2px;
+    background: none;
+    font-size: 9px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    cursor: pointer;
+}
+
+.tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 6px;
+}
+
+.radiusEdit {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--seeker-muted);
+    font-size: 8.5px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+.radiusInput {
+    width: 4.5em;
+    padding: 3px 4px;
+    border: 1px solid var(--seeker-line);
+    border-radius: 2px;
+    background: rgba(0, 0, 0, 0.24);
+    color: var(--seeker-ink);
+    font: 11px ui-monospace, Menlo, monospace;
+}
+
+.switch {
+    min-height: 24px;
+    padding: 2px 6px;
+    border: 1px solid var(--seeker-line);
+    border-radius: 2px;
+    background: none;
+    font-size: 9px;
+    cursor: pointer;
+}
+
+.switch[aria-checked="true"] {
+    color: var(--seeker-accent);
+    border-color: var(--seeker-accent);
+}
+
+.rowMeta {
+    display: flex;
+    justify-content: space-between;
+    gap: 6px;
+    margin-top: 5px;
+    padding-top: 5px;
+    border-top: 1px dashed var(--seeker-line);
+    color: var(--seeker-muted);
+    font-size: 9.5px;
+}
+
+/* Ask picker */
+.choices {
+    display: grid;
+    gap: 6px;
+}
+
+.choices button {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    padding: 9px 10px;
+    border: 1px solid var(--seeker-strong);
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.04);
+    text-align: left;
+    cursor: pointer;
+}
+
+.choices button:hover {
+    border-color: var(--seeker-accent);
+    background: rgba(216, 200, 138, 0.08);
+}
+
+.choices strong {
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.choices span {
+    color: var(--seeker-muted);
+    font-size: 10px;
+}
+
+/* Category grid shared by Matching and Layers */
+.categories {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px;
+}
+
+.categories button {
+    min-height: 32px;
+    padding: 5px 7px;
+    border: 1px solid var(--seeker-line);
+    border-radius: 3px;
+    background: none;
+    font-size: 10px;
+    text-align: left;
+    cursor: pointer;
+}
+
+.categories button:hover {
+    border-color: var(--seeker-strong);
+}
+
+.categories .selected {
+    border-color: var(--seeker-accent);
+    background: rgba(216, 200, 138, 0.12);
+    color: var(--seeker-accent);
+}
+
+/* Thermometer walks */
+.chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin-top: 8px;
+}
+
+.chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 4px 3px 8px;
+    border: 1px solid var(--seeker-line);
+    border-radius: 12px;
+    color: var(--seeker-muted);
+    font-size: 10px;
+}
+
+.chip button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: 1px solid var(--seeker-line);
+    border-radius: 50%;
+    background: none;
+    color: var(--seeker-muted);
+    cursor: pointer;
+}
+
+.chip button:hover {
+    color: var(--seeker-ink);
+    border-color: var(--seeker-strong);
+}
+
+@media (max-width: 480px) {
+    .custom input,
+    .radiusInput {
+        font-size: 16px;
+    }
+
+    .button,
+    .answers button {
+        min-height: 40px;
+    }
+
+    .presets button {
+        min-width: 32px;
+        min-height: 32px;
+    }
+
+    .categories button,
+    .choices button {
+        min-height: 40px;
+    }
+}

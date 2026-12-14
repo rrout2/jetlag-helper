@@ -49,7 +49,14 @@ import {
     FARMERS_MARKETS,
     FOREIGN_CONSULATES,
 } from "./consts/coordinates";
-import { loadDisplayPreferences, loadSavedState, saveDisplayPreferences, saveState } from "./utils/saveState";
+import { MapStatus, type MapStatusType } from "./consts/mapLayers";
+import {
+    loadDisplayPreferences,
+    loadSavedState,
+    saveDisplayPreferences,
+    saveState,
+} from "./utils/saveState";
+import { loadAskHintDismissed, saveAskHintDismissed } from "./utils/uiPreferences";
 import { useDelayedSave } from "./utils/localPersistence";
 import {
     loadSupervisorDistricts,
@@ -58,6 +65,12 @@ import {
 import Line from "./components/Line/Line";
 import type { FeatureCollection } from "geojson";
 import CluePanel from "./components/CluePanel/CluePanel";
+import SeekerNav from "./components/SeekerNav/SeekerNav";
+import SeekerPanel from "./components/SeekerPanel/SeekerPanel";
+import AskPanel, { type QuestionKind } from "./components/SeekerPanel/AskPanel";
+import LayersPanel from "./components/SeekerPanel/LayersPanel";
+import MatchingPanel from "./components/SeekerPanel/MatchingPanel";
+import ThermometerPanel from "./components/SeekerPanel/ThermometerPanel";
 import RemainingAreaBadge from "./components/RemainingAreaBadge/RemainingAreaBadge";
 import {
     areaBounds, areaContains, clueArea, parseRadarRadius, polygonArea, radarArea,
@@ -70,22 +83,10 @@ import {
 } from "./utils/playableArea";
 import { revealOffset } from "./utils/mapViewport";
 
-const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN as string;
+export { MapStatus };
+export type { MapStatusType };
 
-export const MapStatus = {
-    NONE: 0,
-    AQUARIUM: 1,
-    THEATERS: 2,
-    MOUNTAINS: 3,
-    GOLF_COURSES: 4,
-    SUPERVISOR_DISTRICTS: 5,
-    HOSPITALS: 6,
-    DOG_PARKS: 7,
-    LIBRARIES: 8,
-    FARMERS_MARKETS: 9,
-    FOREIGN_CONSULATES: 10,
-} as const;
-export type MapStatusType = (typeof MapStatus)[keyof typeof MapStatus];
+const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN as string;
 
 const mapboxLightStyle = "mapbox://styles/mapbox/streets-v12";
 const mapboxDarkStyle = "mapbox://styles/mapbox/dark-v10";
@@ -140,6 +141,17 @@ function matchesRegionAnswer(clue: Clue, target: RegionTarget, answer: Clue["ans
 // Version 1 used endpoint names (with or without "-others") as exclusion keys.
 const THERMO_POINT_NAME_PATTERN = /^tp-(\d+)(?:-others)?$/;
 
+type PanelView = "ask" | "radar" | "clues" | "layers" | "matching" | "thermometer";
+
+const PANEL_TITLES: Record<Exclude<PanelView, "clues">, { kicker: string; title: string }> = {
+    ask: { kicker: "Ask", title: "New question" },
+    radar: { kicker: "Ask · Radar", title: "Center & radius" },
+    matching: { kicker: "Ask · Matching", title: "Landmark" },
+    thermometer: { kicker: "Ask · Thermometer", title: "Walk distance" },
+    layers: { kicker: "Map", title: "Layers" },
+};
+const QUESTION_VIEWS: ReadonlySet<PanelView> = new Set(["radar", "matching", "thermometer"]);
+
 type AppProps = {
     toggleDarkMode: () => void;
     isDarkMode: boolean;
@@ -150,10 +162,12 @@ function App({ toggleDarkMode }: AppProps) {
     const isDarkMode = theme.palette.mode === "dark";
     const geoControlRef = useRef<mapboxgl.GeolocateControl>(null);
     const mapRef = useRef<MapRef>(null);
-    const cluePanelRef = useRef<HTMLDivElement>(null);
+    const cluePanelRef = useRef<HTMLElement>(null);
     const radarCenterPinRef = useRef<HTMLDivElement>(null);
     const [viewState, setViewState] = useState(DEFAULT_VIEW_STATE);
     const [mapStatus, setMapStatus] = useState<MapStatusType>(MapStatus.NONE);
+    const [panelView, setPanelView] = useState<PanelView | null>(null);
+    const [askHintDismissed, setAskHintDismissed] = useState(loadAskHintDismissed);
     const [markerCoords, setMarkerCoords] = useState<MapCoordinates[]>([]);
     const [focusedMarker, setFocusedMarker] = useState<MapCoordinates | null>(
         null
@@ -256,7 +270,7 @@ function App({ toggleDarkMode }: AppProps) {
             frame = requestAnimationFrame(reveal);
         });
         return () => cancelAnimationFrame(frame);
-    }, [radarCenter]);
+    }, [radarCenter, panelView]);
 
     useEffect(() => {
         let cancelled = false;
@@ -464,6 +478,7 @@ function App({ toggleDarkMode }: AppProps) {
             setClues((current) => [...current, clue]);
         }
         cancelRadar();
+        setPanelView("clues");
     }
 
     function cancelRadar() {
@@ -487,6 +502,7 @@ function App({ toggleDarkMode }: AppProps) {
         setRadarCenter(clue.center);
         setRadarRadius(String(clue.radiusMiles));
         setRadarPlacement(true);
+        setPanelView("radar");
     }
 
     const thermoPointIdRef = useRef(0);
@@ -667,7 +683,44 @@ function App({ toggleDarkMode }: AppProps) {
         useState<HTMLElement | null>(null);
     const settingsOpen = Boolean(settingsAnchorEl);
 
+    function dismissAskHint() {
+        saveAskHintDismissed(true);
+        setAskHintDismissed(true);
+    }
+
+    function closePanel() {
+        if (panelView === "radar") cancelRadar();
+        setPanelView(null);
+    }
+
+    function openNav(view: "clues" | "ask" | "layers") {
+        if (panelView === view) {
+            closePanel();
+            return;
+        }
+        // Navigation never discards the question being configured.
+        if (panelView === "radar") setIsPlacingRadar(false);
+        setPanelView(view);
+    }
+
+    function pickQuestion(kind: QuestionKind) {
+        setPanelView(kind);
+    }
+
+    function toggleThermometerPlacement() {
+        setIsPlacingRadar(false);
+        setIsPlacingThermometer(!isPlacingThermometer);
+    }
+
     const matchingLines = matchingCells.filter((cell) => cell !== null);
+    const panelMeta = panelView === null
+        ? null
+        : panelView === "clues"
+            ? {
+                kicker: `${clues.length} ${clues.length === 1 ? "clue" : "clues"}`,
+                title: "Clue log",
+            }
+            : PANEL_TITLES[panelView];
     const highlightedArea = highlightMyPolygon && currentLocation
         ? mapStatus === MapStatus.SUPERVISOR_DISTRICTS
             ? supDistrictData?.features.find(({ geometry }) =>
@@ -745,7 +798,7 @@ function App({ toggleDarkMode }: AppProps) {
                     )}
                     {radarCenter && (
                         <Marker longitude={radarCenter.longitude} latitude={radarCenter.latitude} anchor="center">
-                            <div ref={radarCenterPinRef} className={styles.radarPin} style={{ backgroundColor: RADAR_COLOR }} />
+                            <div ref={radarCenterPinRef} className={styles.radarPin} style={{ backgroundColor: RADAR_COLOR }} data-testid="radar-center-pin" />
                         </Marker>
                     )}
                     {clues.map((clue) => clue.kind === "radar" && clue.enabled && clue.id !== editingRadarId && (
@@ -983,30 +1036,14 @@ function App({ toggleDarkMode }: AppProps) {
                         </IconButton>
                     </div>
                 </Map>
-                <CluePanel
-                    panelRef={cluePanelRef}
-                    clues={clues}
-                    conflictClueId={conflictClueId}
-                    radarCenter={radarCenter}
-                    radarRadius={radarRadius}
-                    onRadarRadiusChange={setRadarRadius}
-                    canUseLocation={currentLocation !== null}
-                    onUseLocation={() => {
-                        if (currentLocation) setRadarCenter({ ...currentLocation });
-                        setRadarPlacement(false);
-                    }}
-                    onRadarPlacementChange={setRadarPlacement}
-                    onCancelRadar={cancelRadar}
-                    onSaveRadar={saveRadar}
-                    editedRadar={editedRadar?.kind === "radar" ? editedRadar : null}
-                    onEditRadar={editRadar}
-                    onUpdateClue={(updated) => setClues((current) =>
-                        current.map((clue) => clue.id === updated.id ? updated : clue)
-                    )}
-                    onRemoveClue={(id) => setClues((current) => current.filter((clue) => clue.id !== id))}
-                    overlayVisible={overlayVisible}
-                    onOverlayVisibleChange={setOverlayVisible}
-                    isPlacingRadar={isPlacingRadar}
+                <SeekerNav
+                    clueCount={clues.length}
+                    askActive={panelView === "ask" ||
+                        (panelView !== null && QUESTION_VIEWS.has(panelView))}
+                    activeView={panelView}
+                    hintVisible={!askHintDismissed && panelView === null}
+                    onDismissHint={dismissAskHint}
+                    onOpen={openNav}
                 />
                 <RemainingAreaBadge
                     fraction={remaining}
@@ -1014,6 +1051,74 @@ function App({ toggleDarkMode }: AppProps) {
                     canFit={searchArea !== null && remaining !== null}
                     onFit={fitRemainingArea}
                 />
+                {panelView && panelMeta && (
+                    <SeekerPanel
+                        key={panelView}
+                        panelRef={cluePanelRef}
+                        view={panelView}
+                        kicker={panelMeta.kicker}
+                        title={panelMeta.title}
+                        onBack={QUESTION_VIEWS.has(panelView)
+                            ? () => setPanelView("ask")
+                            : undefined}
+                        onClose={closePanel}
+                    >
+                        {panelView === "ask" && (
+                            <AskPanel onPick={pickQuestion} />
+                        )}
+                        {(panelView === "radar" || panelView === "clues") && (
+                            <CluePanel
+                                view={panelView}
+                                clues={clues}
+                                conflictClueId={conflictClueId}
+                                radarCenter={radarCenter}
+                                radarRadius={radarRadius}
+                                onRadarRadiusChange={setRadarRadius}
+                                canUseLocation={currentLocation !== null}
+                                onUseLocation={() => {
+                                    if (currentLocation) setRadarCenter({ ...currentLocation });
+                                    setRadarPlacement(false);
+                                }}
+                                onRadarPlacementChange={setRadarPlacement}
+                                onClose={closePanel}
+                                onSaveRadar={saveRadar}
+                                editedRadar={editedRadar?.kind === "radar" ? editedRadar : null}
+                                onEditRadar={editRadar}
+                                onUpdateClue={(updated) => setClues((current) =>
+                                    current.map((clue) => clue.id === updated.id ? updated : clue)
+                                )}
+                                onRemoveClue={(id) => setClues((current) =>
+                                    current.filter((clue) => clue.id !== id)
+                                )}
+                                isPlacingRadar={isPlacingRadar}
+                            />
+                        )}
+                        {panelView === "matching" && (
+                            <MatchingPanel
+                                mapStatus={mapStatus}
+                                onMapStatusChange={setMapStatus}
+                            />
+                        )}
+                        {panelView === "thermometer" && (
+                            <ThermometerPanel
+                                distance={thermometerLength}
+                                onDistanceChange={setThermometerLength}
+                                isPlacing={isPlacingThermometer}
+                                onTogglePlacement={toggleThermometerPlacement}
+                                pairs={thermometerPairs}
+                                onRemove={removeThermometer}
+                            />
+                        )}
+                        {panelView === "layers" && (
+                            <LayersPanel
+                                overlayVisible={overlayVisible}
+                                onOverlayVisibleChange={setOverlayVisible}
+                                mapStatus={mapStatus}
+                                onMapStatusChange={setMapStatus}
+                            />
+                        )}
+                    </SeekerPanel>
+                )}
                 <Popover
                     open={settingsOpen}
                     anchorEl={settingsAnchorEl}
@@ -1148,10 +1253,7 @@ function App({ toggleDarkMode }: AppProps) {
                                             : "secondary"
                                     }
                                     size="small"
-                                    onClick={() => {
-                                        setIsPlacingRadar(false);
-                                        setIsPlacingThermometer(!isPlacingThermometer);
-                                    }}
+                                    onClick={toggleThermometerPlacement}
                                 >
                                     {isPlacingThermometer
                                         ? "Adding"
