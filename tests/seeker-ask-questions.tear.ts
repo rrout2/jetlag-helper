@@ -48,8 +48,8 @@ export default test<SeekerAction, undefined, { seeker: typeof seeker }>({
         if (step === 4) {
             expect(snapshot.panel, "log-after-thermometer").toEqual("clues");
             expect(snapshot.rows.map(({ kind }) => kind), "both-questions-in-log").toEqual([
-                "matching",
                 "thermometer",
+                "matching",
             ]);
         }
     },

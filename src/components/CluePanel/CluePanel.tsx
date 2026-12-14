@@ -1,5 +1,6 @@
 import { useRef } from "react";
 import { parseRadarRadius, type Clue, type CluePoint } from "../../utils/clues";
+import type { ClueHistoryEntry } from "../../utils/clueHistory";
 import type { LocationStatus } from "../../utils/pointPlacement";
 import type {
     QuestionAnswer,
@@ -11,6 +12,10 @@ import styles from "../SeekerPanel/panel.module.css";
 export type CluePanelProps = {
     view: "radar" | "clues";
     clues: readonly Clue[];
+    /** Answered clues newest first, with their chronological impact. */
+    history: readonly ClueHistoryEntry[];
+    inspectedClueId: string | null;
+    onInspectClue: (id: string | null) => void;
     conflictClueId: string | null;
     radarCenter: CluePoint | null;
     radarRadius: string;
@@ -65,6 +70,55 @@ function clueName(clue: Clue, index: number): string {
 function answerText(clue: Clue, answer = clue.answer): string {
     if (clue.kind === "radar") return answer === "keep" ? "Inside" : "Outside";
     return answer === "keep" ? "Keep" : "Exclude";
+}
+
+/** The hider's words, as opposed to the geometric operation behind them. */
+function replyText(clue: Clue): string {
+    switch (clue.kind) {
+        case "radar":
+            return clue.answer === "keep" ? "Yes, inside" : "No, outside";
+        case "matching":
+            return clue.answer === "keep" ? "Yes, same" : "No, different";
+        case "thermometer":
+            return clue.answer === "keep" ? "Yes, hotter" : "No, colder";
+        default:
+            return clue.answer === "keep" ? "Kept" : "Eliminated";
+    }
+}
+
+function answeredTime(clue: Clue): { iso: string; label: string } | null {
+    if (!clue.answeredAt) return null;
+    const date = new Date(clue.answeredAt);
+    if (Number.isNaN(date.getTime())) return null;
+    return {
+        iso: date.toISOString(),
+        label: date.toLocaleString(undefined, {
+            dateStyle: "medium",
+            timeStyle: "short",
+        }),
+    };
+}
+
+function questionDetail(clue: Clue): string {
+    if (clue.kind === "radar") {
+        return `${clue.radiusMiles} mi · ${coords(clue.center)} lat, lng`;
+    }
+    return clue.location
+        ? `${clue.location.label} · ${coords(clue.location.point)} lat, lng`
+        : "Saved region";
+}
+
+function impactText(entry: ClueHistoryEntry): string {
+    if (!entry.clue.enabled) return "No effect";
+    if (entry.conflictCause) return "No area left";
+    if (entry.eliminatedFraction === null) return "Impact unavailable";
+    return `${formatRemainingPercent(entry.eliminatedFraction)} eliminated`;
+}
+
+function remainingText(entry: ClueHistoryEntry): string {
+    if (entry.remainingFraction === null) return "Remaining area unknown";
+    if (entry.remainingFraction === 0) return "No area remaining";
+    return `${formatRemainingPercent(entry.remainingFraction)} remaining`;
 }
 
 function RadiusEdit({ clue, name, onUpdateClue }: {
@@ -257,7 +311,7 @@ function RadarForm(props: CluePanelProps) {
 }
 
 function ClueLog(props: CluePanelProps) {
-    if (props.clues.length === 0) {
+    if (props.history.length === 0) {
         return (
             <p className={styles.empty} data-testid="clue-empty">
                 No clues yet. Questions answered from the map appear here.
@@ -273,10 +327,14 @@ function ClueLog(props: CluePanelProps) {
                 </div>
             )}
             <ul className={styles.list} data-testid="clue-list">
-            {props.clues.map((clue, index) => {
-                const name = clueName(clue, index);
+            {props.history.map((entry) => {
+                const { clue } = entry;
+                const name = clueName(clue, entry.order - 1);
                 const answer = answerText(clue);
                 const next = clue.answer === "keep" ? "exclude" : "keep";
+                const time = answeredTime(clue);
+                const expanded = clue.id === props.inspectedClueId;
+                const detailsId = `clue-details-${clue.id}`;
                 return (
                     <li key={clue.id} className={clue.enabled ? styles.row : `${styles.row} ${styles.rowOff}`}
                         data-clue-id={clue.id} data-clue-kind={clue.kind}
@@ -291,10 +349,47 @@ function ClueLog(props: CluePanelProps) {
                                 {answer} <span aria-hidden>↺</span>
                             </button>
                         </div>
-                        {clue.id === props.conflictClueId && (
+                        <div className={styles.rowSummary}>
+                            {time ? (
+                                <time data-testid="clue-time" dateTime={time.iso}>
+                                    {time.label}
+                                </time>
+                            ) : (
+                                <span data-testid="clue-time">Time unknown</span>
+                            )}
+                            <span className={styles.impact} data-testid="clue-impact">
+                                {impactText(entry)}
+                            </span>
+                            <button type="button" className={styles.expand}
+                                aria-expanded={expanded} aria-controls={detailsId}
+                                onClick={() => props.onInspectClue(expanded ? null : clue.id)}
+                                data-testid="clue-expand">
+                                {expanded ? "Hide details" : "Details"}
+                            </button>
+                        </div>
+                        {entry.conflictCause && (
                             <p className={styles.error} data-testid="clue-conflict-cause">
                                 No area remains after this clue.
                             </p>
+                        )}
+                        {expanded && (
+                            <div className={styles.clueDetails} id={detailsId}
+                                data-testid="clue-details">
+                                <p>
+                                    <strong>{name}</strong> · {KINDS[clue.kind]} · {questionDetail(clue)}
+                                </p>
+                                <p>
+                                    Reply <strong data-testid="clue-reply">{replyText(clue)}</strong>
+                                    {" · "}
+                                    <span data-testid="clue-remaining-after">
+                                        {remainingText(entry)}
+                                    </span>
+                                </p>
+                                <p className={styles.hint}>
+                                    Answer {entry.order} of {props.history.length} in answer order.
+                                    The impact uses the area possible before this answer.
+                                </p>
+                            </div>
                         )}
                         <div className={styles.tools}>
                             {clue.kind === "radar" && (
