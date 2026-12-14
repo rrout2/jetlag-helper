@@ -18,6 +18,11 @@ import {
     saveArchives,
 } from "../src/utils/gameArchives.ts";
 import { DRAFT_STORAGE_KEY } from "../src/utils/questionDraft.ts";
+import {
+    ACTIVE_WALK_STORAGE_KEY,
+    loadActiveWalk,
+    saveActiveWalk,
+} from "../src/utils/liveWalk.ts";
 import type { Clue } from "../src/utils/clues.ts";
 
 const RADAR: Clue = {
@@ -148,9 +153,56 @@ test("clearing local data removes games, archives and preferences", (t) => {
         [PREFERENCES_STORAGE_KEY]: { isDarkMode: true },
         [`${GAME_STORAGE_KEY}-recovery`]: { version: 2 },
         [ARCHIVES_STORAGE_KEY]: [],
+        [ACTIVE_WALK_STORAGE_KEY]: {
+            start: { longitude: -122.4, latitude: 37.7 },
+            target: "1",
+            finish: null,
+            finishSource: "live",
+            finishConfirmed: false,
+        },
     });
     clearLocalData();
     assert.deepEqual([...stored.keys()], []);
+});
+
+test("an active live walk travels with the archive and comes back on restore", (t) => {
+    const walk = {
+        start: { longitude: -122.4, latitude: 37.7 },
+        target: "1",
+        finish: { longitude: -122.39, latitude: 37.7 },
+        finishSource: "live" as const,
+        finishConfirmed: true,
+    };
+    useStorage(t, {
+        [GAME_STORAGE_KEY]: { version: 2, clues: [RADAR], thermometerPairs: [] },
+        [ACTIVE_WALK_STORAGE_KEY]: walk,
+    });
+    const archive = archiveGame({ clues: [RADAR], thermometerPairs: [] }, 0.3);
+    assert.ok(archive);
+    assert.deepEqual(archive.activeWalk, walk);
+
+    saveArchives([archive]);
+    localStorage.removeItem(ACTIVE_WALK_STORAGE_KEY);
+    const [loaded] = loadArchives();
+    assert.equal(restoreGameSnapshot(loaded), true);
+    assert.deepEqual(loadActiveWalk(), walk);
+});
+
+test("restoring a game without a walk clears the current walk", (t) => {
+    useStorage(t, { [GAME_STORAGE_KEY]: { version: 2, clues: [RADAR], thermometerPairs: [] } });
+    const archive = archiveGame({ clues: [RADAR], thermometerPairs: [] }, 0.3);
+    assert.ok(archive);
+    assert.equal(archive.activeWalk, null);
+
+    saveActiveWalk({
+        start: { longitude: -122.4, latitude: 37.7 },
+        target: "1",
+        finish: null,
+        finishSource: "live",
+        finishConfirmed: false,
+    });
+    assert.equal(restoreGameSnapshot(archive), true);
+    assert.equal(loadActiveWalk(), null);
 });
 
 test("an unfinished question draft travels with the archive and comes back on restore", (t) => {

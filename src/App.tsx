@@ -130,8 +130,20 @@ import {
 import {
     readMapCenter,
     useCrosshairPlacement,
+    useLiveLocation,
     useOpeningLocation,
 } from "./utils/pointPlacement";
+import {
+    clearActiveWalk,
+    loadActiveWalk,
+    sameActiveWalk,
+    saveActiveWalk,
+    walkProgressFraction,
+    walkProgressMiles,
+    walkReachedTarget,
+    walkWithLocation,
+    type ActiveWalk,
+} from "./utils/liveWalk";
 import {
     loadPlayableArea,
     playableAreaUrl,
@@ -254,6 +266,9 @@ function App({ toggleDarkMode }: AppProps) {
     const initialThermometerDraft =
         initialDraft?.kind === "thermometer" ? initialDraft : null;
     const [draft, setDraft] = useState<QuestionDraft | null>(initialDraft);
+    // A live walk is deliberately separate from the draft slot: closing the
+    // panel or configuring another question never interrupts it.
+    const [activeWalk, setActiveWalk] = useState<ActiveWalk | null>(loadActiveWalk);
     const [replacingKind, setReplacingKind] = useState<QuestionKind | null>(null);
     const [questionSession, setQuestionSession] = useState(0);
     const [capturedLocation, setCapturedLocation] = useState<CluePoint | null>(null);
@@ -387,28 +402,35 @@ function App({ toggleDarkMode }: AppProps) {
         ? radarOutcomes[radarPreviewAnswer].area
         : null;
 
-    const thermometerTargetMiles = parseThermometerTarget(thermometerTarget);
-    const thermometerMiles = thermometerStart && thermometerFinish
-        ? thermometerDistanceMiles(thermometerStart, thermometerFinish)
+    // A live walk owns its fixed start and target, so panel fields and map
+    // geometry read the walk while it exists and the manual draft otherwise.
+    const thermometerStartPoint = activeWalk ? activeWalk.start : thermometerStart;
+    const thermometerFinishPoint = activeWalk ? activeWalk.finish : thermometerFinish;
+    const thermometerTargetValue = activeWalk
+        ? activeWalk.target
+        : thermometerTarget;
+    const thermometerTargetMiles = parseThermometerTarget(thermometerTargetValue);
+    const thermometerMiles = thermometerStartPoint && thermometerFinishPoint
+        ? thermometerDistanceMiles(thermometerStartPoint, thermometerFinishPoint)
         : null;
-    const thermometerCoincident = thermometerStart !== null &&
-        thermometerFinish !== null &&
-        sameThermometerPoint(thermometerStart, thermometerFinish);
+    const thermometerCoincident = thermometerStartPoint !== null &&
+        thermometerFinishPoint !== null &&
+        sameThermometerPoint(thermometerStartPoint, thermometerFinishPoint);
     const thermometerSideAreas = useMemo(
-        () => thermometerStart && thermometerFinish
-            ? thermometerSides(thermometerStart, thermometerFinish)
+        () => thermometerStartPoint && thermometerFinishPoint
+            ? thermometerSides(thermometerStartPoint, thermometerFinishPoint)
             : null,
-        [thermometerStart, thermometerFinish]
+        [thermometerStartPoint, thermometerFinishPoint]
     );
     const thermometer = useMemo<ConfiguredQuestion | null>(
-        () => thermometerStart && thermometerFinish && thermometerTargetMiles !== null
+        () => thermometerStartPoint && thermometerFinishPoint && thermometerTargetMiles !== null
             ? thermometerQuestion(
-                thermometerStart,
-                thermometerFinish,
+                thermometerStartPoint,
+                thermometerFinishPoint,
                 thermometerTargetMiles
             )
             : null,
-        [thermometerStart, thermometerFinish, thermometerTargetMiles]
+        [thermometerStartPoint, thermometerFinishPoint, thermometerTargetMiles]
     );
     const thermometerOutcomes = useMemo(() => {
         if (!thermometer || !playableArea) return null;
@@ -421,11 +443,28 @@ function App({ toggleDarkMode }: AppProps) {
         (thermometerCoincident
             ? "Start and finish must be different points."
             : null);
+    const liveWalkProgress = activeWalk ? walkProgressMiles(activeWalk) : null;
+    const liveWalkFraction = activeWalk ? walkProgressFraction(activeWalk) : null;
+    const liveWalkReachedTarget = activeWalk ? walkReachedTarget(activeWalk) : false;
+    const canStartWalk = activeWalk === null &&
+        thermometerStart !== null &&
+        thermometerTargetMiles !== null;
+    const canConfirmWalkFinish = activeWalk !== null &&
+        !activeWalk.finishConfirmed &&
+        activeWalk.finish !== null &&
+        !thermometerCoincident;
     const canAnswerThermometer = thermometer !== null &&
         thermometerTargetMiles !== null &&
         !thermometerCoincident &&
         thermometerPlacing === null &&
-        thermometerPanelError === null;
+        thermometerPanelError === null &&
+        (activeWalk === null || activeWalk.finishConfirmed);
+
+    // A live walk reacquires location whenever it is active, including after a
+    // reload, and keeps tracking while other panels are in use.
+    const { point: walkLocation, status: walkLocationStatus } =
+        useLiveLocation(activeWalk !== null);
+    const trackedWalkLocation = walkLocation ?? currentLocation;
 
     const { status: locationStatus } = useOpeningLocation({
         active: panelView === "radar" && editingRadarId === null,
@@ -442,7 +481,7 @@ function App({ toggleDarkMode }: AppProps) {
     const { status: thermometerLocationStatus } = useOpeningLocation({
         active: panelView === "thermometer",
         session: questionSession,
-        hasPoint: thermometerStart !== null,
+        hasPoint: activeWalk !== null || thermometerStart !== null,
         knownPoint: currentLocation,
         onLocated: (point) => {
             // The start is captured once and can be re-placed manually; the
@@ -460,13 +499,25 @@ function App({ toggleDarkMode }: AppProps) {
                 ? null
                 : { kind: "radar", center: radarCenter, radius: radarRadius };
         if (sameQuestionDraft(draft, next)) return;
-        if (next) saveQuestionDraft(next);
-        else clearQuestionDraft();
-        setDraft(next);
+        if (next) {
+            saveQuestionDraft(next);
+            setDraft(next);
+        } else if (draft?.kind === "radar") {
+            clearQuestionDraft();
+            setDraft(null);
+        }
     }, [panelView, editingRadarId, radarCenter, radarRadius, draft]);
 
     useEffect(() => {
-        if (panelView !== "thermometer") return;
+        if (!activeWalk || !trackedWalkLocation) return;
+        const next = walkWithLocation(activeWalk, trackedWalkLocation);
+        if (sameActiveWalk(next, activeWalk)) return;
+        saveActiveWalk(next);
+        setActiveWalk(next);
+    }, [activeWalk, trackedWalkLocation]);
+
+    useEffect(() => {
+        if (panelView !== "thermometer" || activeWalk) return;
         const next: QuestionDraft | null =
             thermometerStart === null &&
             thermometerFinish === null &&
@@ -479,10 +530,14 @@ function App({ toggleDarkMode }: AppProps) {
                     target: thermometerTarget,
                 };
         if (sameQuestionDraft(draft, next)) return;
-        if (next) saveQuestionDraft(next);
-        else clearQuestionDraft();
-        setDraft(next);
-    }, [panelView, thermometerStart, thermometerFinish, thermometerTarget, draft]);
+        if (next) {
+            saveQuestionDraft(next);
+            setDraft(next);
+        } else if (draft?.kind === "thermometer") {
+            clearQuestionDraft();
+            setDraft(null);
+        }
+    }, [panelView, activeWalk, thermometerStart, thermometerFinish, thermometerTarget, draft]);
 
     useEffect(() => {
         if (!radarCenter) return;
@@ -801,6 +856,58 @@ function App({ toggleDarkMode }: AppProps) {
         setThermometerPreviewAnswer("keep");
     }
 
+    /**
+     * Promote a configured start and target into a live walk. The walk then
+     * lives outside the draft slot, so another question can use the draft
+     * without interrupting the walk.
+     */
+    function startThermometerWalk() {
+        if (!canStartWalk || !thermometerStart || thermometerTargetMiles === null) return;
+        const next: ActiveWalk = {
+            start: { ...thermometerStart },
+            target: thermometerTarget,
+            finish: trackedWalkLocation ? { ...trackedWalkLocation } : null,
+            finishSource: "live",
+            finishConfirmed: false,
+        };
+        saveActiveWalk(next);
+        setActiveWalk(next);
+        clearQuestionDraft();
+        setDraft(null);
+        resetThermometerQuestion();
+    }
+
+    function confirmThermometerFinish() {
+        if (!activeWalk || !canConfirmWalkFinish) return;
+        const next = { ...activeWalk, finishConfirmed: true };
+        saveActiveWalk(next);
+        setActiveWalk(next);
+        setThermometerError(null);
+    }
+
+    /** Hand the finish back to the seeker without silently re-confirming it. */
+    function adjustThermometerFinish() {
+        if (!activeWalk) return;
+        const next = {
+            ...activeWalk,
+            finishConfirmed: false,
+            finishSource: "manual" as const,
+        };
+        saveActiveWalk(next);
+        setActiveWalk(next);
+        setThermometerPlacing(null);
+        setThermometerError(null);
+    }
+
+    /** Cancelling removes only the walk; a separate draft stays untouched. */
+    function cancelThermometerWalk() {
+        clearActiveWalk();
+        setActiveWalk(null);
+        setThermometerPlacing(null);
+        setThermometerError(null);
+        setThermometerPreviewAnswer("keep");
+    }
+
     function setThermometerEndpointPlacement(endpoint: ThermometerEndpoint | null) {
         if (endpoint) {
             setIsPlacingRadar(false);
@@ -815,6 +922,26 @@ function App({ toggleDarkMode }: AppProps) {
     function placeThermometerEndpoint(point: CluePoint) {
         const endpoint = thermometerPlacing;
         if (!endpoint) return;
+        if (activeWalk) {
+            // A live walk keeps its start fixed; only the finish may be
+            // corrected, and a manual correction still needs confirming.
+            if (endpoint !== "finish") return;
+            if (sameThermometerPoint(point, activeWalk.start)) {
+                setThermometerError("Start and finish must be different points.");
+                return;
+            }
+            const next = {
+                ...activeWalk,
+                finish: { ...point },
+                finishSource: "manual" as const,
+                finishConfirmed: false,
+            };
+            saveActiveWalk(next);
+            setActiveWalk(next);
+            setThermometerPlacing(null);
+            setThermometerError(null);
+            return;
+        }
         const other = endpoint === "start" ? thermometerFinish : thermometerStart;
         if (other && sameThermometerPoint(point, other)) {
             setThermometerError("Start and finish must be different points.");
@@ -845,9 +972,26 @@ function App({ toggleDarkMode }: AppProps) {
         );
         setClues(next);
         setAnswerSummary(record);
+        setUndoRestoresPending(null);
         clearQuestionDraft();
         setDraft(null);
+        clearActiveWalk();
+        setActiveWalk(null);
         resetThermometerQuestion();
+        setQuestionCategory(null);
+        setPanelView(null);
+    }
+
+    /** Freeze a confirmed walk as awaiting answer, then clear its live state. */
+    function setAsideThermometer() {
+        if (!thermometer || !canAnswerThermometer) return;
+        setPendingQuestions((current) => addPendingQuestion(current, thermometer));
+        clearQuestionDraft();
+        setDraft(null);
+        clearActiveWalk();
+        setActiveWalk(null);
+        resetThermometerQuestion();
+        setQuestionCategory(null);
         setPanelView(null);
     }
 
@@ -1126,7 +1270,9 @@ function App({ toggleDarkMode }: AppProps) {
 
     function resetGameplay() {
         clearQuestionDraft();
+        clearActiveWalk();
         setDraft(null);
+        setActiveWalk(null);
         setClues([]);
         setThermometerPairs([]);
         setPendingQuestions([]);
@@ -1159,6 +1305,7 @@ function App({ toggleDarkMode }: AppProps) {
         applySavedGame(restored);
         resetTransientQuestionState();
         setDraft(loadQuestionDraft());
+        setActiveWalk(loadActiveWalk());
         setSettingsAnchorEl(null);
         setViewedArchiveId(null);
     }
@@ -1251,6 +1398,12 @@ function App({ toggleDarkMode }: AppProps) {
     }
 
     function pickQuestion(kind: QuestionKind) {
+        // A live walk is not a draft: resuming it must leave a different
+        // question's draft untouched and skip the replace prompt.
+        if (kind === "thermometer" && activeWalk) {
+            openQuestion(kind, false);
+            return;
+        }
         // A saved draft is never replaced without an explicit choice.
         if (draft) {
             setReplacingKind(kind);
@@ -1372,6 +1525,7 @@ function App({ toggleDarkMode }: AppProps) {
                 data-landmark-layers={visibleLayers.join(" ")}
                 data-clue-boundaries={clueBoundariesVisible && hasClueBoundaries ? "on" : "off"}
                 data-thermometer-divider={panelView === "thermometer" && thermometerSideAreas ? "on" : "off"}
+                data-active-walk={activeWalk ? "on" : "off"}
                 data-inspected-clue={inspectedClueId ?? undefined}
             >
                 <Map
@@ -1466,6 +1620,13 @@ function App({ toggleDarkMode }: AppProps) {
                             width={2}
                         />
                     )}
+                    {activeWalk?.finish && (
+                        <Line
+                            coords={[activeWalk.start, activeWalk.finish]}
+                            color={THERMOMETER_START_COLOR}
+                            width={2}
+                        />
+                    )}
                     {thermometerOutcomeArea && (
                         <Source
                             id="thermometer-outcome-preview"
@@ -1476,10 +1637,10 @@ function App({ toggleDarkMode }: AppProps) {
                             <Layer type="line" paint={{ "line-color": OUTCOME_COLOR, "line-width": 2 }} />
                         </Source>
                     )}
-                    {thermometerStart && (
+                    {thermometerStartPoint && (
                         <Marker
-                            longitude={thermometerStart.longitude}
-                            latitude={thermometerStart.latitude}
+                            longitude={thermometerStartPoint.longitude}
+                            latitude={thermometerStartPoint.latitude}
                             anchor="center"
                         >
                             <div
@@ -1496,10 +1657,10 @@ function App({ toggleDarkMode }: AppProps) {
                             />
                         </Marker>
                     )}
-                    {thermometerFinish && (
+                    {thermometerFinishPoint && (
                         <Marker
-                            longitude={thermometerFinish.longitude}
-                            latitude={thermometerFinish.latitude}
+                            longitude={thermometerFinishPoint.longitude}
+                            latitude={thermometerFinishPoint.latitude}
                             anchor="center"
                         >
                             <div
@@ -1845,10 +2006,18 @@ function App({ toggleDarkMode }: AppProps) {
                         )}
                         {panelView === "thermometer" && (
                             <ThermometerPanel
-                                start={thermometerStart}
-                                finish={thermometerFinish}
-                                target={thermometerTarget}
-                                onTargetChange={setThermometerTarget}
+                                start={thermometerStartPoint}
+                                finish={thermometerFinishPoint}
+                                target={thermometerTargetValue}
+                                onTargetChange={(value) => {
+                                    if (activeWalk) {
+                                        const next = { ...activeWalk, target: value };
+                                        saveActiveWalk(next);
+                                        setActiveWalk(next);
+                                    } else {
+                                        setThermometerTarget(value);
+                                    }
+                                }}
                                 placing={thermometerPlacing}
                                 onPlace={setThermometerEndpointPlacement}
                                 onConfirmCrosshair={confirmThermometerCrosshair}
@@ -1860,8 +2029,21 @@ function App({ toggleDarkMode }: AppProps) {
                                 preview={thermometerOutcomes}
                                 previewAnswer={thermometerPreviewAnswer}
                                 onPreviewAnswerChange={setThermometerPreviewAnswer}
+                                liveWalk={activeWalk !== null}
+                                walkConfirmed={activeWalk?.finishConfirmed ?? false}
+                                walkProgressMiles={liveWalkProgress}
+                                walkProgressFraction={liveWalkFraction}
+                                walkReachedTarget={liveWalkReachedTarget}
+                                walkLocationStatus={walkLocationStatus}
+                                canStartWalk={canStartWalk}
+                                onStartWalk={startThermometerWalk}
+                                canConfirmFinish={canConfirmWalkFinish}
+                                onConfirmFinish={confirmThermometerFinish}
+                                onAdjustFinish={adjustThermometerFinish}
+                                onCancelWalk={cancelThermometerWalk}
                                 canAnswer={canAnswerThermometer}
                                 onAnswer={saveThermometer}
+                                onSetAside={setAsideThermometer}
                                 onDiscard={discardThermometerDraft}
                             />
                         )}
