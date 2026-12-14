@@ -390,7 +390,8 @@
     border-color: var(--seeker-strong);
 }
 
-.categories .selected {
+.categories .selected,
+.categories button[aria-pressed="true"] {
     border-color: var(--seeker-accent);
     background: rgba(216, 200, 138, 0.12);
     color: var(--seeker-accent);

@@ -1,13 +1,14 @@
-import { MapStatus, type MapStatusType } from "../../consts/mapLayers";
+import { type MapStatusType } from "../../consts/mapLayers";
 import LandmarkCategoryPicker from "./LandmarkCategoryPicker";
 import styles from "./panel.module.css";
 
 export type MatchingPanelProps = {
-    mapStatus: MapStatusType;
-    onMapStatusChange: (value: MapStatusType) => void;
+    /** The category this question is using; it is temporary, not a saved layer. */
+    category: MapStatusType | null;
+    onCategoryChange: (value: MapStatusType) => void;
 };
 
-export default function MatchingPanel({ mapStatus, onMapStatusChange }: MatchingPanelProps) {
+export default function MatchingPanel({ category, onCategoryChange }: MatchingPanelProps) {
     return (
         <div data-testid="matching-panel">
             <p className={styles.direction}>
@@ -15,12 +16,12 @@ export default function MatchingPanel({ mapStatus, onMapStatusChange }: Matching
                 answer.
             </p>
             <LandmarkCategoryPicker
-                value={mapStatus}
-                onChange={onMapStatusChange}
+                values={category === null ? [] : [category]}
+                onToggle={onCategoryChange}
                 testId="matching-category"
             />
             <p className={styles.hint}>
-                {mapStatus === MapStatus.NONE
+                {category === null
                     ? "No category selected yet."
                     : "Markers are showing. Tap the closest one to answer."}
             </p>

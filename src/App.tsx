@@ -37,19 +37,19 @@ import "mapbox-gl/dist/mapbox-gl.css";
 import {
     DEFAULT_VIEW_STATE,
     type MapCoordinates,
-    AQUARIUMS,
     TOP_LEFT,
     BOTTOM_RIGHT,
-    THEATERS,
-    MOUNTAINS,
-    GOLF_COURSES,
-    HOSPITALS,
-    DOG_PARKS,
-    LIBRARIES,
-    FARMERS_MARKETS,
-    FOREIGN_CONSULATES,
 } from "./consts/coordinates";
 import { MapStatus, type MapStatusType } from "./consts/mapLayers";
+import {
+    CLUE_BOUNDARY_COLOR,
+    landmarkCoordinates,
+    landmarkMarkerStyle,
+    normalizeLandmarkLayers,
+    toggleLandmarkLayer,
+    withTemporaryLayer,
+    type LandmarkLayer,
+} from "./utils/landmarkLayers";
 import {
     loadDisplayPreferences,
     loadSavedState,
@@ -165,16 +165,18 @@ function App({ toggleDarkMode }: AppProps) {
     const cluePanelRef = useRef<HTMLElement>(null);
     const radarCenterPinRef = useRef<HTMLDivElement>(null);
     const [viewState, setViewState] = useState(DEFAULT_VIEW_STATE);
-    const [mapStatus, setMapStatus] = useState<MapStatusType>(MapStatus.NONE);
+    const [landmarkLayers, setLandmarkLayers] = useState<LandmarkLayer[]>([]);
+    const [questionCategory, setQuestionCategory] = useState<LandmarkLayer | null>(null);
     const [panelView, setPanelView] = useState<PanelView | null>(null);
     const [askHintDismissed, setAskHintDismissed] = useState(loadAskHintDismissed);
-    const [markerCoords, setMarkerCoords] = useState<MapCoordinates[]>([]);
     const [focusedMarker, setFocusedMarker] = useState<MapCoordinates | null>(
         null
     );
+    const [focusedLayer, setFocusedLayer] = useState<MapStatusType | null>(null);
     const [currentLocation, setCurrentLocation] = useState<CluePoint | null>(null);
     const [clues, setClues] = useState<Clue[]>([]);
     const [overlayVisible, setOverlayVisible] = useState(true);
+    const [clueBoundariesVisible, setClueBoundariesVisible] = useState(true);
     const [radarCenter, setRadarCenter] = useState<CluePoint | null>(null);
     const [radarRadius, setRadarRadius] = useState(DEFAULT_RADAR_RADIUS);
     const [isPlacingRadar, setIsPlacingRadar] = useState(false);
@@ -201,7 +203,17 @@ function App({ toggleDarkMode }: AppProps) {
     const [thermometerLength, setThermometerLength] = useState<number>(1);
     const [thermometerPreview, setThermometerPreview] =
         useState<MapCoordinates | null>(null);
-    const matchingCells = useMemo(() => voronoiCells(markerCoords), [markerCoords]);
+    const visibleLayers = useMemo(
+        () => withTemporaryLayer(landmarkLayers, questionCategory),
+        [landmarkLayers, questionCategory]
+    );
+    const layerGroups = useMemo(
+        () => visibleLayers.map((layer) => {
+            const points = [...landmarkCoordinates(layer)];
+            return { layer, points, cells: voronoiCells(points) };
+        }),
+        [visibleLayers]
+    );
     const thermometerCells = useMemo(
         () => thermometerPairs.map(({ pointA, pointB }) => voronoiCells([pointA, pointB])),
         [thermometerPairs]
@@ -300,7 +312,8 @@ function App({ toggleDarkMode }: AppProps) {
         const saved = loadSavedState();
         const preferences = loadDisplayPreferences();
         if (preferences) {
-            setMapStatus(preferences.mapStatus as MapStatusType);
+            setLandmarkLayers(normalizeLandmarkLayers(preferences.landmarkLayers));
+            setClueBoundariesVisible(preferences.clueBoundariesVisible);
             setOverlayVisible(preferences.overlayVisible);
             setZapperMode(preferences.zapperMode);
             setHighlightMyPolygon(preferences.highlightMyPolygon);
@@ -337,12 +350,14 @@ function App({ toggleDarkMode }: AppProps) {
     const gameState = useMemo(() => ({ clues, thermometerPairs }), [clues, thermometerPairs]);
     const preferences = useMemo(() => ({
         isDarkMode,
-        mapStatus,
+        mapStatus: landmarkLayers[0] ?? MapStatus.NONE,
+        landmarkLayers,
         overlayVisible,
+        clueBoundariesVisible,
         zapperMode,
         highlightMyPolygon,
         viewState,
-    }), [isDarkMode, mapStatus, overlayVisible, zapperMode, highlightMyPolygon, viewState]);
+    }), [isDarkMode, landmarkLayers, overlayVisible, clueBoundariesVisible, zapperMode, highlightMyPolygon, viewState]);
     // Display preferences are saved separately from the game, and both flush
     // their latest value when the page is hidden or closed.
     useDelayedSave(gameState, saveState);
@@ -351,44 +366,12 @@ function App({ toggleDarkMode }: AppProps) {
     useEffect(() => {
         setShowPopup(false);
         setFocusedMarker(null);
-        switch (mapStatus) {
-            case MapStatus.NONE:
-                setMarkerCoords([]);
-                break;
-            case MapStatus.AQUARIUM:
-                setMarkerCoords(AQUARIUMS);
-                break;
-            case MapStatus.THEATERS:
-                setMarkerCoords(THEATERS);
-                break;
-            case MapStatus.MOUNTAINS:
-                setMarkerCoords(MOUNTAINS);
-                break;
-            case MapStatus.GOLF_COURSES:
-                setMarkerCoords(GOLF_COURSES);
-                break;
-            case MapStatus.HOSPITALS:
-                setMarkerCoords(HOSPITALS);
-                break;
-            case MapStatus.DOG_PARKS:
-                setMarkerCoords(DOG_PARKS);
-                break;
-            case MapStatus.LIBRARIES:
-                setMarkerCoords(LIBRARIES);
-                break;
-            case MapStatus.FARMERS_MARKETS:
-                setMarkerCoords(FARMERS_MARKETS);
-                break;
-            case MapStatus.FOREIGN_CONSULATES:
-                setMarkerCoords(FOREIGN_CONSULATES);
-                break;
-            default:
-                setMarkerCoords([]);
-                break;
-        }
-    }, [mapStatus]);
+    }, [visibleLayers]);
 
-    function getRegionTarget(point: MapCoordinates): RegionTarget | null {
+    function getRegionTarget(
+        point: MapCoordinates,
+        layer: MapStatusType | null
+    ): RegionTarget | null {
         const thermometerIndex = thermometerPairs.findIndex(({ pointA, pointB }) =>
             point === pointA || point === pointB
         );
@@ -412,7 +395,7 @@ function App({ toggleDarkMode }: AppProps) {
             ? { point: currentLocation, label: "Logged location" }
             : { point, label: "Map reference" };
 
-        if (mapStatus === MapStatus.SUPERVISOR_DISTRICTS) {
+        if (layer === MapStatus.SUPERVISOR_DISTRICTS) {
             const geometry = supDistrictData?.features.find(({ properties }) =>
                 String(properties?.sup_dist_num) === point.name
             )?.geometry;
@@ -428,21 +411,22 @@ function App({ toggleDarkMode }: AppProps) {
             };
         }
 
-        const index = markerCoords.indexOf(point);
-        const cell = matchingCells[index];
+        const group = layerGroups.find((candidate) => candidate.layer === layer);
+        const index = group?.points.indexOf(point) ?? -1;
+        const cell = index >= 0 ? group?.cells[index] : null;
         const area = cell && polygonArea(cell);
         if (!area) return null;
         return {
             kind: "matching",
             label: point.name || "Landmark",
-            sourceKey: `landmark:${mapStatus}:${point.longitude}:${point.latitude}`,
+            sourceKey: `landmark:${layer}:${point.longitude}:${point.latitude}`,
             legacyKeys: [point.name || "no name", `${point.name}-others`],
             area,
             location,
         };
     }
 
-    const focusedTarget = focusedMarker && getRegionTarget(focusedMarker);
+    const focusedTarget = focusedMarker && getRegionTarget(focusedMarker, focusedLayer);
 
     function toggleRegionClue(answer: Clue["answer"]) {
         if (!focusedTarget) return;
@@ -460,7 +444,9 @@ function App({ toggleDarkMode }: AppProps) {
             return current.map((clue) => clue === existing ? { ...clue, enabled: true } : clue);
         });
         setFocusedMarker(null);
+        setFocusedLayer(null);
         setShowPopup(false);
+        setQuestionCategory(null);
     }
 
     function saveRadar(answer: Clue["answer"]) {
@@ -604,6 +590,7 @@ function App({ toggleDarkMode }: AppProps) {
         setThermometerPairs(remaining);
         if (focusedMarker === removed.pointA || focusedMarker === removed.pointB) {
             setFocusedMarker(null);
+            setFocusedLayer(null);
             setShowPopup(false);
         }
         setClues((current) => current.filter((clue) => {
@@ -624,6 +611,7 @@ function App({ toggleDarkMode }: AppProps) {
         });
         if (!district) return;
         setFocusedMarker({ ...point, name: String(district.properties!.sup_dist_num) });
+        setFocusedLayer(MapStatus.SUPERVISOR_DISTRICTS);
         setShowPopup(true);
     }
 
@@ -646,7 +634,7 @@ function App({ toggleDarkMode }: AppProps) {
             ));
             return;
         }
-        if (mapStatus == MapStatus.SUPERVISOR_DISTRICTS) {
+        if (visibleLayers.includes(MapStatus.SUPERVISOR_DISTRICTS)) {
             handleSupervisorClick(e);
         }
     }
@@ -690,6 +678,8 @@ function App({ toggleDarkMode }: AppProps) {
 
     function closePanel() {
         if (panelView === "radar") cancelRadar();
+        // Closing exits the question, so a temporary question layer is dismissed.
+        setQuestionCategory(null);
         setPanelView(null);
     }
 
@@ -698,13 +688,21 @@ function App({ toggleDarkMode }: AppProps) {
             closePanel();
             return;
         }
-        // Navigation never discards the question being configured.
+        // Navigation never discards the question being configured. Only Ask
+        // leaves the question itself and restores the chosen layers.
         if (panelView === "radar") setIsPlacingRadar(false);
+        if (view === "ask") setQuestionCategory(null);
         setPanelView(view);
     }
 
     function pickQuestion(kind: QuestionKind) {
+        if (kind !== "matching") setQuestionCategory(null);
         setPanelView(kind);
+    }
+
+    function backToAsk() {
+        setQuestionCategory(null);
+        setPanelView("ask");
     }
 
     function toggleThermometerPlacement() {
@@ -712,7 +710,13 @@ function App({ toggleDarkMode }: AppProps) {
         setIsPlacingThermometer(!isPlacingThermometer);
     }
 
-    const matchingLines = matchingCells.filter((cell) => cell !== null);
+    const clueBoundaryCells = layerGroups.flatMap(({ layer, cells }) =>
+        cells.flatMap((cell, index) => cell === null
+            ? []
+            : [{ key: `clue-${layer}-${index}`, cell }])
+    );
+    const hasClueBoundaries = clueBoundaryCells.length > 0 ||
+        thermometerCells.some((cells) => cells.some((cell) => cell !== null));
     const panelMeta = panelView === null
         ? null
         : panelView === "clues"
@@ -721,14 +725,24 @@ function App({ toggleDarkMode }: AppProps) {
                 title: "Clue log",
             }
             : PANEL_TITLES[panelView];
-    const highlightedArea = highlightMyPolygon && currentLocation
-        ? mapStatus === MapStatus.SUPERVISOR_DISTRICTS
-            ? supDistrictData?.features.find(({ geometry }) =>
+    const highlightedArea = (() => {
+        if (!highlightMyPolygon || !currentLocation) return null;
+        if (visibleLayers.includes(MapStatus.SUPERVISOR_DISTRICTS)) {
+            const district = supDistrictData?.features.find(({ geometry }) =>
                 (geometry?.type === "Polygon" || geometry?.type === "MultiPolygon") &&
                 areaContains(geometry, currentLocation)
-            )?.geometry
-            : matchingLines.map(polygonArea).find((area) => area && areaContains(area, currentLocation))
-        : null;
+            )?.geometry;
+            if (district) return district;
+        }
+        for (const { cells } of layerGroups) {
+            const area = cells
+                .filter((cell): cell is CluePoint[] => cell !== null)
+                .map(polygonArea)
+                .find((candidate) => candidate && areaContains(candidate, currentLocation));
+            if (area) return area;
+        }
+        return null;
+    })();
 
     function fitRemainingArea() {
         const bounds = searchArea && areaBounds(searchArea);
@@ -740,7 +754,11 @@ function App({ toggleDarkMode }: AppProps) {
 
     return (
         <div className={styles.app}>
-            <div className={isPlacingRadar ? `${styles.mapWrapper} ${styles.placingRadar}` : styles.mapWrapper}>
+            <div
+                className={isPlacingRadar ? `${styles.mapWrapper} ${styles.placingRadar}` : styles.mapWrapper}
+                data-landmark-layers={visibleLayers.join(" ")}
+                data-clue-boundaries={clueBoundariesVisible && hasClueBoundaries ? "on" : "off"}
+            >
                 <Map
                     {...viewState}
                     ref={mapRef}
@@ -818,9 +836,9 @@ function App({ toggleDarkMode }: AppProps) {
                         ref={geoControlRef}
                     />
                     <NavigationControl position="bottom-right" />
-                    {markerCoords.map((coord) => (
+                    {layerGroups.flatMap(({ layer, points }) => points.map((coord) => (
                         <Marker
-                            key={`${coord.longitude}-${coord.latitude}`}
+                            key={`${layer}-${coord.longitude}-${coord.latitude}`}
                             longitude={coord.longitude}
                             latitude={coord.latitude}
                             anchor="center"
@@ -832,21 +850,22 @@ function App({ toggleDarkMode }: AppProps) {
                                     return;
                                 }
                                 setFocusedMarker(coord);
+                                setFocusedLayer(layer);
                                 setShowPopup(true);
                             }}
                         >
                             <div
+                                data-landmark-layer={layer}
                                 style={{
-                                    background: isDarkMode
-                                        ? "#b0b0b0"
-                                        : "#000000",
-                                    width: "20px",
-                                    height: "20px",
-                                    borderRadius: "50%",
+                                    ...landmarkMarkerStyle(layer),
+                                    width: "18px",
+                                    height: "18px",
+                                    border: "2px solid #fff",
+                                    boxShadow: "0 0 0 1px rgba(0, 0, 0, 0.45)",
                                 }}
                             />
                         </Marker>
-                    ))}
+                    )))}
                     {isPlacingThermometer && (
                         <div
                             style={{
@@ -919,6 +938,7 @@ function App({ toggleDarkMode }: AppProps) {
                                         return;
                                     }
                                     setFocusedMarker(point);
+                                    setFocusedLayer(null);
                                     setShowPopup(true);
                                 }}
                             >
@@ -934,17 +954,15 @@ function App({ toggleDarkMode }: AppProps) {
                                 />
                             </Marker>
                         ))}
-                    {matchingLines.map((lineCoord, i) => (
+                    {clueBoundariesVisible && clueBoundaryCells.map(({ key, cell }) => (
                         <Line
-                            key={`line-${i}`}
-                            coords={lineCoord}
-                            color={theme.palette.getContrastText(
-                                theme.palette.background.default
-                            )}
+                            key={key}
+                            coords={cell}
+                            color={CLUE_BOUNDARY_COLOR}
                             width={2}
                         />
                     ))}
-                    {thermometerCells.flat().filter((cell) => cell !== null).map((cell, i) => (
+                    {clueBoundariesVisible && thermometerCells.flat().filter((cell) => cell !== null).map((cell, i) => (
                         <Line
                             key={`thermo-cell-${i}`}
                             coords={cell}
@@ -958,6 +976,7 @@ function App({ toggleDarkMode }: AppProps) {
                             latitude={focusedMarker.latitude}
                             onClose={() => {
                                 setFocusedMarker(null);
+                                setFocusedLayer(null);
                                 setShowPopup(false);
                             }}
                             closeButton={false}
@@ -989,7 +1008,7 @@ function App({ toggleDarkMode }: AppProps) {
                             </div>
                         </Popup>
                     )}
-                    {mapStatus === MapStatus.SUPERVISOR_DISTRICTS &&
+                    {visibleLayers.includes(MapStatus.SUPERVISOR_DISTRICTS) &&
                         supDistrictData && (
                             <Source
                                 key={"district-data"}
@@ -1059,7 +1078,7 @@ function App({ toggleDarkMode }: AppProps) {
                         kicker={panelMeta.kicker}
                         title={panelMeta.title}
                         onBack={QUESTION_VIEWS.has(panelView)
-                            ? () => setPanelView("ask")
+                            ? backToAsk
                             : undefined}
                         onClose={closePanel}
                     >
@@ -1095,8 +1114,10 @@ function App({ toggleDarkMode }: AppProps) {
                         )}
                         {panelView === "matching" && (
                             <MatchingPanel
-                                mapStatus={mapStatus}
-                                onMapStatusChange={setMapStatus}
+                                category={questionCategory}
+                                onCategoryChange={(value) => setQuestionCategory(
+                                    value === MapStatus.NONE ? null : value as LandmarkLayer
+                                )}
                             />
                         )}
                         {panelView === "thermometer" && (
@@ -1113,8 +1134,13 @@ function App({ toggleDarkMode }: AppProps) {
                             <LayersPanel
                                 overlayVisible={overlayVisible}
                                 onOverlayVisibleChange={setOverlayVisible}
-                                mapStatus={mapStatus}
-                                onMapStatusChange={setMapStatus}
+                                clueBoundariesVisible={clueBoundariesVisible}
+                                onClueBoundariesVisibleChange={setClueBoundariesVisible}
+                                landmarkLayers={landmarkLayers}
+                                onToggleLandmarkLayer={(layer) => setLandmarkLayers(
+                                    (current) => toggleLandmarkLayer(current, layer)
+                                )}
+                                onClearLandmarkLayers={() => setLandmarkLayers([])}
                             />
                         )}
                     </SeekerPanel>
@@ -1154,13 +1180,14 @@ function App({ toggleDarkMode }: AppProps) {
                         <FormControl size="small" fullWidth>
                             <InputLabel>Map</InputLabel>
                             <Select
-                                value={mapStatus}
+                                value={landmarkLayers[0] ?? MapStatus.NONE}
                                 label="Map"
-                                onChange={(event) =>
-                                    setMapStatus(
-                                        event.target.value as MapStatusType
-                                    )
-                                }
+                                onChange={(event) => {
+                                    const value = event.target.value as MapStatusType;
+                                    setLandmarkLayers(value === MapStatus.NONE
+                                        ? []
+                                        : [value as LandmarkLayer]);
+                                }}
                             >
                                 <MenuItem value={MapStatus.NONE}>
                                     None
