@@ -39,6 +39,20 @@ export function readMapCenter(
     return { longitude: center.lng, latitude: center.lat };
 }
 
+/** The geographic point under a screen position, used by the phone reticle. */
+export function readMapPoint(
+    map: Pick<MapRef, "getContainer" | "unproject"> | null | undefined,
+    screen: { x: number; y: number }
+): CluePoint | null {
+    if (!map) return null;
+    const bounds = map.getContainer().getBoundingClientRect();
+    const point = map.unproject([screen.x - bounds.left, screen.y - bounds.top]);
+    if (!Number.isFinite(point?.lng) || !Number.isFinite(point?.lat)) {
+        return null;
+    }
+    return { longitude: point.lng, latitude: point.lat };
+}
+
 export function prefersCrosshairPlacement(): boolean {
     return typeof window !== "undefined" &&
         typeof window.matchMedia === "function" &&

@@ -141,12 +141,56 @@
     max-height: none;
 }
 
+.placementDirection {
+    margin: 0 0 8px;
+    color: var(--seeker-muted);
+    font-size: 10.5px;
+    line-height: 1.4;
+}
+
+.placementActions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+.placementConfirm,
+.placementCancel {
+    min-height: 40px;
+    padding: 6px 11px;
+    border-radius: 3px;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.placementConfirm {
+    border: 1px solid var(--seeker-accent);
+    background: rgba(216, 200, 138, 0.12);
+    color: var(--seeker-accent);
+}
+
+.placementCancel {
+    border: 1px solid var(--seeker-strong);
+    background: rgba(255, 255, 255, 0.04);
+}
+
+.placementConfirm:hover,
+.placementCancel:hover {
+    background: rgba(255, 255, 255, 0.09);
+}
+
 @media (max-width: 719px) {
     .sheet {
         right: 8px;
         bottom: calc(138px + env(safe-area-inset-bottom));
         left: 8px;
         max-height: 56dvh;
+    }
+
+    /* 138px clears the nav bar; 168px also clears the pending chip above it. */
+    [data-has-pending="true"] .sheet {
+        bottom: calc(168px + env(safe-area-inset-bottom));
     }
 
     .collapsed {

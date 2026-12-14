@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import styles from "./App.module.css";
 
 import Map, {
@@ -88,6 +88,7 @@ import {
 } from "./utils/pendingQuestions";
 import {
     readMapCenter,
+    readMapPoint,
     useCrosshairPlacement,
     useLiveLocation,
     useOpeningLocation,
@@ -99,7 +100,7 @@ import {
     walkReachedTarget,
     walkWithLocation,
 } from "./utils/liveWalk";
-import { revealOffset } from "./utils/mapViewport";
+import { placementReticleCenter, revealOffset } from "./utils/mapViewport";
 import {
     parseThermometerTarget,
     sameThermometerPoint,
@@ -120,7 +121,7 @@ import AnswerSummary from "./components/AnswerSummary/AnswerSummary";
 import CluePanel from "./components/CluePanel/CluePanel";
 import MapCrosshair from "./components/MapCrosshair/MapCrosshair";
 import SeekerNav from "./components/SeekerNav/SeekerNav";
-import SeekerPanel from "./components/SeekerPanel/SeekerPanel";
+import SeekerPanel, { type PanelPlacement } from "./components/SeekerPanel/SeekerPanel";
 import AskPanel from "./components/SeekerPanel/AskPanel";
 import LayersPanel from "./components/SeekerPanel/LayersPanel";
 import MatchingPanel from "./components/SeekerPanel/MatchingPanel";
@@ -222,10 +223,57 @@ function App({ toggleDarkMode }: AppProps) {
     const [capturedLocation, setCapturedLocation] = useState<CluePoint | null>(null);
     const [editingClueId, setEditingClueId] = useState<string | null>(null);
     const crosshairMode = useCrosshairPlacement();
+    const placementActive = isPlacingRadar || isPlacingMatching ||
+        thermometerPlacing !== null;
+    const [reticleCenter, setReticleCenter] = useState<{ x: number; y: number } | null>(
+        null
+    );
 
     // Questions waiting for a reply live beside the clues. They are part of the
     // saved game but never constrain the search until answered.
     const [pendingQuestions, setPendingQuestions] = useState<PendingQuestion[]>([]);
+
+    useLayoutEffect(() => {
+        if (!placementActive || !crosshairMode) return;
+        const update = () => {
+            const sheet = cluePanelRef.current?.getBoundingClientRect();
+            const next = placementReticleCenter({
+                viewport: {
+                    left: 0,
+                    top: 0,
+                    right: window.innerWidth,
+                    bottom: window.innerHeight,
+                },
+                panel: sheet
+                    ? {
+                          left: sheet.left,
+                          top: sheet.top,
+                          right: sheet.right,
+                          bottom: sheet.bottom,
+                      }
+                    : null,
+            });
+            setReticleCenter((current) =>
+                current && current.x === next.x && current.y === next.y
+                    ? current
+                    : next
+            );
+        };
+        update();
+        const observer = new ResizeObserver(update);
+        if (cluePanelRef.current) observer.observe(cluePanelRef.current);
+        window.addEventListener("resize", update);
+        return () => {
+            observer.disconnect();
+            window.removeEventListener("resize", update);
+        };
+    }, [
+        placementActive,
+        crosshairMode,
+        panelView,
+        pendingQuestions.length,
+    ]);
+
     const [viewingPendingId, setViewingPendingId] = useState<string | null>(null);
     const [answerSummary, setAnswerSummary] = useState<AnswerRecord | null>(null);
     // Set only when the summary came from a pending question, so Undo also
@@ -819,8 +867,7 @@ function App({ toggleDarkMode }: AppProps) {
     }
 
     function confirmThermometerCrosshair() {
-        mapRef.current?.stop();
-        const point = readMapCenter(mapRef.current);
+        const point = crosshairPoint();
         if (!point) return;
         placeThermometerEndpoint(point);
     }
@@ -1178,17 +1225,22 @@ function App({ toggleDarkMode }: AppProps) {
         openQuestion(kind, false);
     }
 
-    function confirmCrosshair() {
-        // Stop drag inertia before reading the center so the reveal pan that
-        // keeps the pin above the sheet is not overwritten by a late move.
+    function crosshairPoint() {
+        // Stop drag inertia before reading the map under the reticle so a late
+        // move cannot change the confirmed point.
         mapRef.current?.stop();
-        const point = readMapCenter(mapRef.current);
+        return reticleCenter
+            ? readMapPoint(mapRef.current, reticleCenter)
+            : readMapCenter(mapRef.current);
+    }
+
+    function confirmCrosshair() {
+        const point = crosshairPoint();
         if (point) placeRadarPoint(point);
     }
 
     function confirmMatchingCrosshair() {
-        mapRef.current?.stop();
-        const point = readMapCenter(mapRef.current);
+        const point = crosshairPoint();
         if (point) moveMatchingPoint(point);
     }
 
@@ -1250,6 +1302,39 @@ function App({ toggleDarkMode }: AppProps) {
         mapRef.current?.fitBounds(bounds, { padding: 48, maxZoom: 16, duration: 0 });
     }
 
+    const placement: PanelPlacement | null = crosshairMode
+        ? panelView === "radar" && isPlacingRadar
+            ? {
+                  direction: "Move the map under the crosshair, then confirm.",
+                  confirmLabel: "Confirm center",
+                  confirmTestId: "radar-confirm-crosshair",
+                  cancelTestId: "radar-cancel-pick",
+                  onConfirm: confirmCrosshair,
+                  onCancel: () => setRadarPointPlacement(false),
+              }
+            : panelView === "matching" && isPlacingMatching
+                ? {
+                      direction: "Move the map under the crosshair, then confirm.",
+                      confirmLabel: "Confirm point",
+                      confirmTestId: "matching-confirm-crosshair",
+                      cancelTestId: "matching-cancel-pick",
+                      onConfirm: confirmMatchingCrosshair,
+                      onCancel: () => setMatchingPointPlacement(false),
+                  }
+                : panelView === "thermometer" && thermometerPlacing
+                    ? {
+                          direction: `Move the map under the crosshair, then confirm the ${thermometerPlacing}.`,
+                          confirmLabel: thermometerPlacing === "start"
+                              ? "Confirm start"
+                              : "Confirm finish",
+                          confirmTestId: "thermometer-confirm-crosshair",
+                          cancelTestId: "thermometer-cancel-pick",
+                          onConfirm: confirmThermometerCrosshair,
+                          onCancel: () => setThermometerPointPlacement(null),
+                      }
+                    : null
+        : null;
+
     return (
         <div className={styles.app}>
             <div
@@ -1263,6 +1348,7 @@ function App({ toggleDarkMode }: AppProps) {
                     panelView === "pending" ? viewedPending?.question.kind : undefined
                 }
                 data-map-style={mapStyle}
+                data-has-pending={pendingQuestions.length > 0 ? "true" : undefined}
             >
                 <Map
                     {...viewState}
@@ -1298,12 +1384,16 @@ function App({ toggleDarkMode }: AppProps) {
                         activeWalk={activeWalk}
                     />
                     <MapMarkers
-                        radarCenter={radarCenter}
+                        radarCenter={crosshairMode && isPlacingRadar ? null : radarCenter}
                         radarPinRef={radarCenterPinRef}
                         clues={clues}
                         editingRadarId={editingRadarId}
-                        thermometerStart={thermometerStartPoint}
-                        thermometerFinish={thermometerFinishPoint}
+                        thermometerStart={
+                            crosshairMode && thermometerPlacing ? null : thermometerStartPoint
+                        }
+                        thermometerFinish={
+                            crosshairMode && thermometerPlacing ? null : thermometerFinishPoint
+                        }
                         landmarkGroups={layerGroups}
                         onSelectLandmark={selectLandmark}
                     />
@@ -1366,11 +1456,15 @@ function App({ toggleDarkMode }: AppProps) {
                         </IconButton>
                     </div>
                 </Map>
-                {isPlacingRadar && crosshairMode && <MapCrosshair />}
-                {thermometerPlacing && crosshairMode && (
-                    <MapCrosshair testId="thermometer-crosshair" />
+                {isPlacingRadar && crosshairMode && (
+                    <MapCrosshair center={reticleCenter} />
                 )}
-                {isPlacingMatching && crosshairMode && <MapCrosshair />}
+                {thermometerPlacing && crosshairMode && (
+                    <MapCrosshair testId="thermometer-crosshair" center={reticleCenter} />
+                )}
+                {isPlacingMatching && crosshairMode && (
+                    <MapCrosshair center={reticleCenter} />
+                )}
                 <SeekerNav
                     clueCount={clues.length}
                     pendingCount={pendingQuestions.length}
@@ -1406,6 +1500,7 @@ function App({ toggleDarkMode }: AppProps) {
                             ? backToAsk
                             : undefined}
                         onClose={closePanel}
+                        placement={placement}
                     >
                         {panelView === "ask" && (
                             <AskPanel
