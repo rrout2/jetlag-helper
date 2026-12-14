@@ -1,3 +1,4 @@
+import { formatPercent } from "../../utils/percent";
 import styles from "./RemainingAreaBadge.module.css";
 
 export type RemainingAreaBadgeProps = {
@@ -12,12 +13,7 @@ export type RemainingAreaBadgeProps = {
 };
 
 export function formatRemainingPercent(fraction: number): string {
-    const percent = fraction * 100;
-    if (percent >= 100) return "100%";
-    if (percent > 99.95) return ">99%";
-    if (percent >= 10) return `${Math.round(percent)}%`;
-    if (percent > 0 && percent < 0.1) return "<0.1%";
-    return `${percent.toFixed(1)}%`;
+    return formatPercent(fraction);
 }
 
 /**

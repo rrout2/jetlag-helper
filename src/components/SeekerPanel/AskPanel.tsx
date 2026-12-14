@@ -1,12 +1,8 @@
+import type { DraftSummary } from "../../utils/questionDraftPlan";
+import type { QuestionKind } from "../../utils/questionLabels";
 import styles from "./panel.module.css";
 
-export type QuestionKind = "radar" | "matching" | "thermometer";
-
-export type DraftSummary = {
-    kind: QuestionKind;
-    label: string;
-    detail: string;
-};
+export type { DraftSummary, QuestionKind };
 
 const OPTIONS: ReadonlyArray<{ kind: QuestionKind; title: string; detail: string }> = [
     {

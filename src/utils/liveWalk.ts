@@ -1,4 +1,6 @@
 import type { CluePoint } from "./clues.ts";
+import { isGeoPoint } from "./geoPoint.ts";
+import { readStoredJson } from "./localJson.ts";
 import {
     parseThermometerTarget,
     thermometerDistanceMiles,
@@ -28,38 +30,22 @@ export type ActiveWalk = {
     finishConfirmed: boolean;
 };
 
-function isCluePoint(value: unknown): value is CluePoint {
-    const point = value as CluePoint | null;
-    return point !== null &&
-        typeof point === "object" &&
-        Number.isFinite(point.longitude) &&
-        Number.isFinite(point.latitude) &&
-        Math.abs(point.latitude) <= 90;
-}
-
 export function isActiveWalk(value: unknown): value is ActiveWalk {
     const walk = value as Partial<ActiveWalk> | null;
     return Boolean(
         walk &&
             typeof walk === "object" &&
-            isCluePoint(walk.start) &&
+            isGeoPoint(walk.start) &&
             typeof walk.target === "string" &&
-            (walk.finish === null || isCluePoint(walk.finish)) &&
+            (walk.finish === null || isGeoPoint(walk.finish)) &&
             (walk.finishSource === "live" || walk.finishSource === "manual") &&
             typeof walk.finishConfirmed === "boolean"
     );
 }
 
 export function loadActiveWalk(): ActiveWalk | null {
-    try {
-        const raw = localStorage.getItem(ACTIVE_WALK_STORAGE_KEY);
-        if (!raw) return null;
-        const parsed: unknown = JSON.parse(raw);
-        return isActiveWalk(parsed) ? parsed : null;
-    } catch (error) {
-        console.error("Failed to load the active walk:", error);
-        return null;
-    }
+    const parsed = readStoredJson(ACTIVE_WALK_STORAGE_KEY);
+    return isActiveWalk(parsed) ? parsed : null;
 }
 
 export function saveActiveWalk(walk: ActiveWalk): void {

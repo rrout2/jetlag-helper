@@ -16,6 +16,7 @@ import {
     areaContains,
     clueArea,
     polygonArea,
+    questionArea,
     radarArea,
     remainingFraction,
     searchAreaForClues,
@@ -635,4 +636,17 @@ test("remainingFraction never divides by zero", () => {
         coordinates: [[[0, 0], [0, 0], [0, 0], [0, 0]]],
     };
     assert.equal(remainingFraction(zeroArea, PLAYABLE), null);
+});
+
+test("questionArea gives a configured question the same region it would record", () => {
+    const center = { longitude: -122.44, latitude: 37.77 };
+    assert.deepEqual(
+        questionArea({ kind: "radar", center, radiusMiles: 0.75 }, PLAYABLE),
+        radarArea(center, 0.75, PLAYABLE)
+    );
+
+    const polygon = rect(-122.48, 37.74, -122.4, 37.8);
+    for (const kind of ["matching", "thermometer"] as const) {
+        assert.equal(questionArea({ kind, area: polygon }, PLAYABLE), polygon);
+    }
 });

@@ -95,8 +95,12 @@ export default test<SeekerAction, WorldState, { seeker: typeof seeker }>({
         if (step === 9) {
             expect(snapshot.archives.length, "archive-listed").toEqual(1);
             expect(snapshot.archives[0].clueCount, "archive-shows-clue-count").toEqual(2);
-            expect(/^\d+(\.\d)?% left$/.test(snapshot.archives[0].remaining ?? ""),
-                "archive-shows-final-area").toEqual(true);
+            expect(
+                /^\d+(\.\d)?% left( · no possible area)?$/.test(
+                    snapshot.archives[0].remaining ?? ""
+                ),
+                "archive-shows-final-area"
+            ).toEqual(true);
             expect(DATE_TEXT.test(snapshot.archives[0].date ?? ""), "archive-shows-date")
                 .toEqual(true);
             expect(

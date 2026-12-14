@@ -75,6 +75,7 @@ export type SeekerAction =
     | { op: "dragPanel"; dy: number }
     | { op: "openSettings" }
     | { op: "setDarkMode"; dark: boolean }
+    | { op: "setMapStyle"; style: string }
     | { op: "startNewGame" }
     | { op: "viewArchive"; index: number }
     | { op: "restoreArchive"; index: number }
@@ -140,6 +141,8 @@ type ClueRow = {
 type ArchiveRow = {
     clueCount: number | null;
     remaining: string | null;
+    /** A zero-area game reports its conflict beside the percentage. */
+    remainingConflict: boolean;
     date: string | null;
     details: string | null;
 };
@@ -172,6 +175,10 @@ export type SeekerSnapshot = {
     view: { longitude: number; latitude: number; zoom?: number } | null;
     overlayVisible: boolean;
     isDarkMode: boolean;
+    /** The basemap chosen in Appearance, independent of dark mode. */
+    mapStyle: string | null;
+    /** The map style actually applied to the rendered map. */
+    mapStyleApplied: string | null;
     savedVersion: number | null;
     /** Map-first navigation state. */
     askHint: boolean;
@@ -976,18 +983,31 @@ async function markReload(page: Page) {
     });
 }
 
+async function closeSettings(page: Page) {
+    // Close through the popover backdrop so the next action starts from the map.
+    const popover = page.locator(".MuiPopover-root").filter({ hasText: "Appearance" });
+    const backdrop = popover.locator(".MuiBackdrop-root");
+    if (await backdrop.count()) await backdrop.click({ position: { x: 60, y: 60 } });
+    else await page.getByRole("button", { name: "Map settings" }).click();
+    await page.locator(SETTINGS_PANEL).waitFor({ state: "detached" });
+}
+
 async function setDarkMode(page: Page, dark: boolean) {
     await openSettingsPanel(page);
     const toggle = page.getByLabel("Dark Mode");
     if ((await toggle.isChecked()) !== dark) {
         await toggle.click();
     }
-    // Close through the popover backdrop so the next action starts from the map.
-    const popover = page.locator(".MuiPopover-root").filter({ hasText: "Dark Mode" });
-    const backdrop = popover.locator(".MuiBackdrop-root");
-    if (await backdrop.count()) await backdrop.click({ position: { x: 60, y: 60 } });
-    else await page.getByRole("button", { name: "Map settings" }).click();
-    await page.locator(SETTINGS_PANEL).waitFor({ state: "detached" });
+    await closeSettings(page);
+}
+
+async function setMapStyle(page: Page, style: string) {
+    await openSettingsPanel(page);
+    const select = page.getByTestId("settings-map-style");
+    if ((await select.inputValue()) !== style) {
+        await select.selectOption(style);
+    }
+    await closeSettings(page);
 }
 
 async function startNewGame(page: Page) {
@@ -1507,6 +1527,9 @@ export const seeker = host<
             case "setDarkMode":
                 await setDarkMode(page, action.dark);
                 break;
+            case "setMapStyle":
+                await setMapStyle(page, action.style);
+                break;
             case "startNewGame":
                 await startNewGame(page);
                 break;
@@ -1889,6 +1912,8 @@ export const seeker = host<
                 ?.getBoundingClientRect();
             const sheet = panel?.getBoundingClientRect();
             const layerRoot = document.querySelector("[data-landmark-layers]");
+            const mapStyleApplied =
+                layerRoot?.getAttribute("data-map-style") ?? null;
             const visibleLayers = (layerRoot?.getAttribute("data-landmark-layers") ?? "")
                 .split(/\s+/)
                 .filter(Boolean)
@@ -1947,6 +1972,8 @@ export const seeker = host<
                     (row) => ({
                         clueCount: Number(row.getAttribute("data-clue-count")),
                         remaining: row.getAttribute("data-remaining"),
+                        remainingConflict:
+                            row.getAttribute("data-remaining-conflict") === "true",
                         date: row.getAttribute("data-started-at"),
                         details:
                             row.querySelector('[data-testid="archive-details"]')
@@ -1961,6 +1988,7 @@ export const seeker = host<
                 ),
                 visibleLayers,
                 markerColors,
+                mapStyleApplied,
                 clueBoundariesDrawn:
                     layerRoot?.getAttribute("data-clue-boundaries") === "on",
                 inspectedClue:
@@ -2009,6 +2037,8 @@ export const seeker = host<
             view: state.preferences?.viewState ?? state.saved?.viewState ?? null,
             overlayVisible,
             isDarkMode: state.preferences?.isDarkMode ?? false,
+            mapStyle: state.preferences?.mapStyle ?? null,
+            mapStyleApplied: mapUi.mapStyleApplied,
             savedVersion: state.saved?.version ?? null,
             savedArchives: state.archivesRaw
                 ? (JSON.parse(state.archivesRaw) as GameArchiveSnapshot[]).map((archive) => ({

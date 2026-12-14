@@ -1,6 +1,7 @@
 import { MapStatus, type MapStatusType } from "../consts/mapLayers.ts";
 import type { Area, Clue, CluePoint } from "./clues.ts";
 import { districtNumberFromKey } from "./districtMatching.ts";
+import { isGeoPoint } from "./geoPoint.ts";
 import { isLandmarkLayer } from "./landmarkLayers.ts";
 import type { MatchingMetadata } from "./matchingMetadata.ts";
 import type { ConfiguredQuestion } from "./questionOutcome.ts";
@@ -27,11 +28,8 @@ function clonePoint(point: CluePoint): CluePoint {
 function pointFromLandmarkKey(sourceKey: string | undefined): CluePoint | null {
     const match = /^landmark:\d+:(-?[\d.]+):(-?[\d.]+)$/.exec(sourceKey ?? "");
     if (!match) return null;
-    const longitude = Number(match[1]);
-    const latitude = Number(match[2]);
-    return Number.isFinite(longitude) && Number.isFinite(latitude)
-        ? { longitude, latitude }
-        : null;
+    const point = { longitude: Number(match[1]), latitude: Number(match[2]) };
+    return isGeoPoint(point) ? point : null;
 }
 
 function matchingMetadataFor(clue: MatchingClue): MatchingMetadata | null {

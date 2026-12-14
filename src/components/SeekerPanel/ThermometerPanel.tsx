@@ -3,6 +3,7 @@ import { useRef } from "react";
 import type { CluePoint } from "../../utils/clues";
 import type { LocationStatus } from "../../utils/pointPlacement";
 import type { QuestionAnswer, QuestionPreview } from "../../utils/questionOutcome";
+import type { ThermometerEndpoint } from "../../utils/questionForms";
 import {
     DEFAULT_THERMOMETER_TARGET,
     THERMOMETER_PRESETS,
@@ -10,7 +11,7 @@ import {
 import { formatRemainingPercent } from "../RemainingAreaBadge/RemainingAreaBadge";
 import styles from "./panel.module.css";
 
-export type ThermometerEndpoint = "start" | "finish";
+export type { ThermometerEndpoint };
 
 export type ThermometerPanelProps = {
     start: CluePoint | null;

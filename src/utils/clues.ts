@@ -123,10 +123,27 @@ export function radarArea(
     }).geometry;
 }
 
+/** The minimal shape both recorded clues and configured questions share. */
+export type QuestionAreaSource =
+    | { kind: "radar"; center: CluePoint; radiusMiles: number }
+    | { kind: "matching" | "thermometer"; area: Area };
+
+/**
+ * The geographic region a question keeps. Radar has no stored polygon, so its
+ * circle is rebuilt against the playable mask; every other type carries the
+ * region already. Previews, edited clues and pending questions share this.
+ */
+export function questionArea(
+    question: QuestionAreaSource,
+    playableArea: Area
+): Area {
+    return question.kind === "radar"
+        ? radarArea(question.center, question.radiusMiles, playableArea)
+        : question.area;
+}
+
 export function clueArea(clue: Clue, playableArea: Area): Area {
-    return clue.kind === "radar"
-        ? radarArea(clue.center, clue.radiusMiles, playableArea)
-        : clue.area;
+    return questionArea(clue, playableArea);
 }
 
 /**

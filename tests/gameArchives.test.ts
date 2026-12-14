@@ -12,7 +12,9 @@ import {
     clearLocalData,
     deleteArchive,
     formatArchiveDate,
+    archiveClueSummaries,
     formatArchiveRemaining,
+    isZeroAreaArchive,
     loadArchives,
     restoreGameSnapshot,
     saveArchives,
@@ -129,8 +131,15 @@ test("an empty area is archived and displayed as zero rather than unknown", (t) 
     const archive = archiveGame({ clues: [RADAR] }, 0);
     assert.ok(archive);
     assert.equal(archive.remainingFraction, 0);
-    assert.equal(formatArchiveRemaining(archive.remainingFraction), "0.0% left");
+    assert.equal(isZeroAreaArchive(archive.remainingFraction), true);
+    // A zero-area game is a conflict, so the archive says so beside the share.
+    assert.equal(
+        formatArchiveRemaining(archive.remainingFraction),
+        "0.0% left · no possible area"
+    );
     assert.equal(formatArchiveRemaining(null), "remaining area unknown");
+    assert.equal(isZeroAreaArchive(null), false);
+    assert.equal(isZeroAreaArchive(0.5), false);
 });
 
 test("restoring writes the archived record back as the active game", (t) => {
@@ -256,4 +265,39 @@ test("clearing local data removes an unfinished draft", (t) => {
 
 test("archive dates are shown absolutely", () => {
     assert.equal(formatArchiveDate("2026-01-02T09:05:00"), "2026-01-02 09:05");
+});
+
+test("remaining percentages keep a stable wording at each threshold", () => {
+    assert.equal(formatArchiveRemaining(1), "100% left");
+    assert.equal(formatArchiveRemaining(0.9996), ">99% left");
+    assert.equal(formatArchiveRemaining(0.5), "50% left");
+    assert.equal(formatArchiveRemaining(0.095), "9.5% left");
+    assert.equal(formatArchiveRemaining(0.0005), "<0.1% left");
+    assert.equal(isZeroAreaArchive(0.0005), false);
+});
+
+test("archived clues are summarized with the shared hider wording", (t) => {
+    useStorage(t, { [GAME_STORAGE_KEY]: { version: 2, clues: [RADAR] } });
+    const matching = {
+        id: "match-1",
+        kind: "matching" as const,
+        label: "Hospitals",
+        answer: "exclude" as const,
+        enabled: true,
+        sourceKey: "landmark:6:-122.45:37.78",
+        area: {
+            type: "Polygon" as const,
+            coordinates: [[
+                [-122.46, 37.77], [-122.44, 37.77], [-122.44, 37.79],
+                [-122.46, 37.79], [-122.46, 37.77],
+            ]],
+        },
+        answeredAt: "2026-01-01T11:00:00.000Z",
+    };
+    const archive = archiveGame({ clues: [RADAR, matching] }, 0.4);
+    assert.ok(archive);
+    assert.deepEqual(archiveClueSummaries(archive), [
+        { id: "clue-1", label: "Radar", answer: "Yes, inside" },
+        { id: "match-1", label: "Hospitals", answer: "No, different" },
+    ]);
 });
