@@ -11,6 +11,7 @@ import {
     saveState,
 } from "../src/utils/saveState.ts";
 import { areaContains, searchAreaForClues } from "../src/utils/clues.ts";
+import { MapStatus } from "../src/consts/mapLayers.ts";
 import { TEST_PLAYABLE_AREA as PLAYABLE } from "./playableFixture.ts";
 
 function useStorageEntries(t: TestContext, entries: Record<string, object>) {
@@ -131,6 +132,41 @@ test("the active game keeps answer order, timestamps and enabled states across r
     assert.equal(saved.clues[1].answeredAt, "2026-01-01T10:05:00.000Z");
     assert.deepEqual(saved.clues.map((clue) => clue.enabled), [true, false]);
     assert.ok(stored.has(GAME_STORAGE_KEY));
+});
+
+test("a matching clue keeps the category and selection needed to edit it later", (t) => {
+    useStorageEntries(t, {});
+    const clue = {
+        id: "district",
+        label: "District 9",
+        kind: "matching" as const,
+        answer: "exclude" as const,
+        enabled: true,
+        sourceKey: "district-9",
+        location: {
+            point: { longitude: -122.4194, latitude: 37.7749 },
+            label: "Search point",
+        },
+        matching: {
+            category: MapStatus.SUPERVISOR_DISTRICTS,
+            sourceKey: "district-9",
+            label: "District 9",
+            anchor: { longitude: -122.4194, latitude: 37.7749 },
+        },
+        area: {
+            type: "Polygon" as const,
+            coordinates: [[
+                [-122.43, 37.75], [-122.41, 37.75], [-122.41, 37.77],
+                [-122.43, 37.77], [-122.43, 37.75],
+            ]],
+        },
+        answeredAt: "2026-01-01T10:00:00.000Z",
+    };
+    saveState({ clues: [clue], thermometerPairs: [] });
+
+    const saved = loadSavedState();
+    assert.ok(saved);
+    assert.deepEqual(saved.clues, [clue]);
 });
 
 test("pending questions survive a reload without becoming clues", (t) => {

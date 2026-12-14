@@ -119,6 +119,11 @@ import {
     type MatchingCandidate,
 } from "./utils/landmarkMatching";
 import {
+    districtCandidate,
+    districtCandidateForSelection,
+} from "./utils/districtMatching";
+import { createMatchingMetadata } from "./utils/matchingMetadata";
+import {
     previewQuestionOutcomes,
     recordQuestionAnswer,
     undoQuestionAnswer,
@@ -452,18 +457,34 @@ function App({ toggleDarkMode }: AppProps) {
             : layerGroups.find(({ layer }) => layer === questionCategory) ?? null,
         [layerGroups, questionCategory]
     );
-    const matchingNearest = useMemo<MatchingCandidate | null>(
-        () => matchingGroup
+    const matchingIsDistrict = questionCategory === MapStatus.SUPERVISOR_DISTRICTS;
+    const matchingNearest = useMemo<MatchingCandidate | null>(() => {
+        // Districts are selected by containment; there is no nearest feature.
+        if (matchingIsDistrict) {
+            return supDistrictData
+                ? districtCandidate(supDistrictData.features, matchingAnchor)
+                : null;
+        }
+        return matchingGroup
             ? nearestCandidate(
                 matchingGroup.layer,
                 matchingGroup.points,
                 matchingGroup.cells,
                 matchingAnchor
             )
-            : null,
-        [matchingGroup, matchingAnchor]
-    );
+            : null;
+    }, [matchingIsDistrict, supDistrictData, matchingAnchor, matchingGroup]);
     const matchingSelection = useMemo<MatchingCandidate | null>(() => {
+        if (matchingIsDistrict) {
+            if (matchingChosenKey === null) return matchingNearest;
+            return supDistrictData
+                ? districtCandidateForSelection(
+                    supDistrictData.features,
+                    matchingAnchor,
+                    matchingChosenKey
+                ) ?? matchingNearest
+                : matchingNearest;
+        }
         if (!matchingGroup || matchingChosenKey === null) return matchingNearest;
         // An override survives reloads but never outlives its category: fall
         // back to the nearest landmark when the saved marker is gone.
@@ -474,7 +495,14 @@ function App({ toggleDarkMode }: AppProps) {
             matchingAnchor,
             matchingChosenKey
         ) ?? matchingNearest;
-    }, [matchingGroup, matchingAnchor, matchingChosenKey, matchingNearest]);
+    }, [
+        matchingIsDistrict,
+        supDistrictData,
+        matchingGroup,
+        matchingAnchor,
+        matchingChosenKey,
+        matchingNearest,
+    ]);
     const matchingIsOverridden = matchingSelection !== null &&
         (matchingNearest === null ||
             matchingSelection.sourceKey !== matchingNearest.sourceKey);
@@ -488,6 +516,12 @@ function App({ toggleDarkMode }: AppProps) {
                 location: matchingAnchor
                     ? { point: matchingAnchor, label: "Search point" }
                     : undefined,
+                matching: createMatchingMetadata({
+                    category: matchingSelection.layer,
+                    sourceKey: matchingSelection.sourceKey,
+                    label: matchingSelection.label,
+                    anchor: matchingAnchor,
+                }),
             }
             : null,
         [matchingSelection, matchingAnchor]
@@ -1043,6 +1077,20 @@ function App({ toggleDarkMode }: AppProps) {
         setMatchingPreviewAnswer("keep");
     }
 
+    /**
+     * Tapping a district while Matching is open chooses it directly. The
+     * search point stays where the seeker put it, so the choice is a visible
+     * correction rather than a new distance measurement.
+     */
+    function selectMatchingDistrict(point: CluePoint) {
+        if (!supDistrictData) return;
+        const candidate = districtCandidate(supDistrictData.features, point);
+        if (!candidate) return;
+        setMatchingAnchor((current) => current ?? point);
+        setMatchingChosenKey(candidate.sourceKey);
+        setIsPlacingMatching(false);
+    }
+
     const editedRadar = clues.find((clue) => clue.id === editingRadarId);
     function editRadar(clue: Extract<Clue, { kind: "radar" }>) {
         setEditingRadarId(clue.id);
@@ -1195,6 +1243,18 @@ function App({ toggleDarkMode }: AppProps) {
             if (crosshairMode) return;
             moveMatchingPoint(point);
             return;
+        }
+        if (
+            panelView === "matching" &&
+            questionCategory === MapStatus.SUPERVISOR_DISTRICTS &&
+            supDistrictData
+        ) {
+            // Choosing another district is immediate and never opens a popup.
+            const candidate = districtCandidate(supDistrictData.features, point);
+            if (candidate) {
+                selectMatchingDistrict(point);
+                return;
+            }
         }
         if (isPlacingThermometer) {
             handleThermometerPlacement(e);
@@ -1559,7 +1619,12 @@ function App({ toggleDarkMode }: AppProps) {
                         ? pendingQuestionTitle(viewedPending.question)
                         : "Question",
                 }
-                : PANEL_TITLES[panelView];
+                : panelView === "matching"
+                    ? {
+                        kicker: "Ask · Matching",
+                        title: matchingIsDistrict ? "District" : "Landmark",
+                    }
+                    : PANEL_TITLES[panelView];
     const highlightedArea = (() => {
         if (!highlightMyPolygon || !currentLocation) return null;
         if (visibleLayers.includes(MapStatus.SUPERVISOR_DISTRICTS)) {

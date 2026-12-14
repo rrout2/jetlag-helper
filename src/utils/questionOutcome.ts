@@ -6,6 +6,7 @@ import {
     type Clue,
     type CluePoint,
 } from "./clues.ts";
+import type { MatchingMetadata } from "./matchingMetadata.ts";
 
 /**
  * A question before it becomes a clue. Radar keeps its center and radius so a
@@ -21,7 +22,16 @@ export type ConfiguredQuestion =
           label?: string;
       }
     | {
-          kind: "matching" | "thermometer";
+          kind: "matching";
+          area: Area;
+          label?: string;
+          sourceKey?: string;
+          location?: { point: CluePoint; label: string };
+          /** The category and occurrence, kept so edits and pending reopen exactly. */
+          matching?: MatchingMetadata;
+      }
+    | {
+          kind: "thermometer";
           area: Area;
           label?: string;
           sourceKey?: string;
@@ -92,9 +102,20 @@ export function clueFromQuestion(
         };
     }
 
+    if (question.kind === "matching") {
+        return {
+            ...base,
+            kind: "matching",
+            area: question.area,
+            sourceKey: question.sourceKey,
+            location: question.location,
+            matching: question.matching,
+        };
+    }
+
     return {
         ...base,
-        kind: question.kind,
+        kind: "thermometer",
         area: question.area,
         sourceKey: question.sourceKey,
         location: question.location,

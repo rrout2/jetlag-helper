@@ -11,6 +11,7 @@ import {
     truncate,
 } from "@turf/turf";
 import type { Feature, MultiPolygon, Polygon } from "geojson";
+import type { MatchingMetadata } from "./matchingMetadata.ts";
 
 export type Area = Polygon | MultiPolygon;
 
@@ -41,6 +42,8 @@ export type Clue = ClueBase &
               area: Area;
               sourceKey?: string;
               location?: { point: CluePoint; label: string };
+              /** Matching only: the category and occurrence this clue came from. */
+              matching?: MatchingMetadata;
           }
     );
 

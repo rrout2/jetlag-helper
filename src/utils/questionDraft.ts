@@ -21,11 +21,12 @@ export type RadarDraft = {
     radius: string;
 };
 
-/** A chosen landmark, kept by key so a resume can restore an override. */
+/** A chosen landmark or district, kept by key so a resume restores an override. */
 export type MatchingSelection = {
     sourceKey: string;
     label: string;
-    point: CluePoint;
+    /** The chosen feature's point, or null for a region such as a district. */
+    point: CluePoint | null;
 };
 
 export type MatchingDraft = {
@@ -56,7 +57,7 @@ function isMatchingSelection(value: unknown): value is MatchingSelection {
     return selection !== null && typeof selection === "object" &&
         typeof selection.sourceKey === "string" &&
         typeof selection.label === "string" &&
-        isCluePoint(selection.point);
+        (selection.point === null || isCluePoint(selection.point));
 }
 
 function isRadarDraft(value: unknown): value is RadarDraft {

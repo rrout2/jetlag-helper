@@ -2,6 +2,7 @@ import type { Polygon } from "geojson";
 import { DEFAULT_VIEW_STATE } from "../consts/coordinates.ts";
 import { polygonArea, type Area, type Clue, type CluePoint } from "./clues.ts";
 import { normalizeLandmarkLayers, type LandmarkLayer } from "./landmarkLayers.ts";
+import { isMatchingMetadata } from "./matchingMetadata.ts";
 import { isPendingQuestion, type PendingQuestion } from "./pendingQuestions.ts";
 
 export const GAME_STORAGE_KEY = "jetlag-helper-state";
@@ -103,6 +104,7 @@ function isSavedClue(value: unknown): value is Clue {
         (clue.sourceKey === undefined || typeof clue.sourceKey === "string") &&
         (clue.location === undefined ||
             (typeof clue.location?.label === "string" && isCluePoint(clue.location.point))) &&
+        (clue.matching === undefined || isMatchingMetadata(clue.matching)) &&
         isArea(clue.area);
 }
 

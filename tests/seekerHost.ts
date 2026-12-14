@@ -65,6 +65,9 @@ export type SeekerAction =
     | { op: "matchingAnswer"; answer: "keep" | "exclude" }
     | { op: "matchingOverride"; category: number; name: string }
     | { op: "matchingUseNearest" }
+    | { op: "matchingTapDistrict"; at: MapGeoPoint }
+    | { op: "matchingPickGeo"; at: MapGeoPoint }
+    | { op: "zoomOut"; times: number }
     | { op: "matchingConfirmCrosshair"; drag?: { dx: number; dy: number } }
     | { op: "discardMatchingDraft" }
     | { op: "phoneNav" }
@@ -106,6 +109,9 @@ export type SeekerAction =
       };
 
 export type LocationMode = "fixed" | "moving" | "denied" | "delayed";
+
+/** A geographic point the host projects into the current map viewport. */
+export type MapGeoPoint = { longitude: number; latitude: number };
 
 const LOCATION_A = { latitude: 37.7749, longitude: -122.4194 };
 const LOCATION_B = { latitude: 37.7849, longitude: -122.4094 };
@@ -213,6 +219,10 @@ export type SeekerSnapshot = {
         anchor: string | null;
         overridden: boolean;
         canAnswer: boolean;
+        /** True when the category is Districts, selected by containment. */
+        isDistrict: boolean;
+        /** The stable key of the proposed or overridden occurrence. */
+        sourceKey: string | null;
         preview: {
             keep: number | null;
             exclude: number | null;
@@ -220,6 +230,13 @@ export type SeekerSnapshot = {
         } | null;
         locationStatus: string | null;
     } | null;
+    /** Matching metadata carried by each recorded clue, aligned with `ids`. */
+    matchingMetadata: ({
+        category: number;
+        sourceKey: string;
+        label: string;
+        anchor: { longitude: number; latitude: number } | null;
+    } | null)[];
     radarSaveDisabled: boolean;
     radarRadiusError: string | null;
     /** Questions waiting for the hider, read from the saved game. */
@@ -634,6 +651,90 @@ async function matchingOverride(page: Page, category: number, name: string) {
 async function matchingUseNearest(page: Page) {
     await page.getByTestId("matching-use-nearest").click();
     await page.getByTestId("matching-use-nearest").waitFor({ state: "detached" });
+}
+
+/**
+ * Project a geographic point through the saved map view so a journey can name
+ * a real street corner instead of depending on screen coordinates. Mapbox's
+ * default view has no bearing or pitch.
+ */
+async function mapScreenFor(
+    page: Page,
+    point: MapGeoPoint
+): Promise<{ x: number; y: number }> {
+    await page.clock.fastForward(1_000);
+    const view = await page.evaluate(() => {
+        const raw = localStorage.getItem("jetlag-helper-preferences");
+        if (!raw) return null;
+        const parsed = JSON.parse(raw) as { viewState?: { longitude: number; latitude: number; zoom?: number } };
+        return parsed.viewState ?? null;
+    });
+    const center = view ?? { longitude: -122.43, latitude: 37.76, zoom: 12 };
+    const zoom = center.zoom ?? 12;
+    const viewport = page.viewportSize() ?? { width: 800, height: 600 };
+    const scale = 512 * 2 ** zoom;
+    const project = ({ longitude, latitude }: MapGeoPoint) => {
+        const x = ((longitude + 180) / 360) * scale;
+        const sine = Math.sin((latitude * Math.PI) / 180);
+        const y = (0.5 - Math.log((1 + sine) / (1 - sine)) / (4 * Math.PI)) * scale;
+        return { x, y };
+    };
+    const mapCenter = project(center);
+    const target = project(point);
+    const x = Math.round(viewport.width / 2 + target.x - mapCenter.x);
+    const y = Math.round(viewport.height / 2 + target.y - mapCenter.y);
+    if (x < 4 || y < 4 || x > viewport.width - 4 || y > viewport.height - 4) {
+        throw new Error(
+            `Point ${point.longitude},${point.latitude} is outside the map view ` +
+            `(center ${center.longitude},${center.latitude} zoom ${zoom}, screen ${x},${y}).`
+        );
+    }
+    const covered = await page.evaluate(({ x, y }) => {
+        const panel = document
+            .querySelector('[data-testid="clue-panel-body"]')
+            ?.getBoundingClientRect();
+        return Boolean(panel && x >= panel.left && x <= panel.right && y >= panel.top && y <= panel.bottom);
+    }, { x, y });
+    if (covered) {
+        throw new Error(`Point ${point.longitude},${point.latitude} is hidden by the panel.`);
+    }
+    return { x, y };
+}
+
+async function waitForMatchingSelection(page: Page) {
+    await page
+        .locator('[data-testid="matching-selection-name"], [data-testid="matching-no-selection"]')
+        .first()
+        .waitFor();
+}
+
+/** Choose the district under a geographic point without entering placement mode. */
+async function matchingTapDistrict(page: Page, point: MapGeoPoint) {
+    if ((await panelView(page)) !== "matching") await openViewNamed(page, "matching");
+    const { x, y } = await mapScreenFor(page, point);
+    await page.mouse.click(x, y);
+    await waitForMatchingSelection(page);
+}
+
+/** Move the search point to a geographic point through matching placement. */
+async function matchingPickGeo(page: Page, point: MapGeoPoint) {
+    if ((await panelView(page)) !== "matching") await openViewNamed(page, "matching");
+    await page.getByTestId("matching-pick-map").click();
+    await page
+        .getByTestId("matching-map-direction")
+        .filter({ hasText: "Click the map" })
+        .waitFor();
+    const { x, y } = await mapScreenFor(page, point);
+    await page.mouse.click(x, y);
+    await waitForMatchingSelection(page);
+}
+
+/** Zoom the map out so city-wide questions such as districts are in view. */
+async function zoomOut(page: Page, times: number) {
+    for (let index = 0; index < times; index++) {
+        await page.locator(".mapboxgl-ctrl-zoom-out").click();
+        await page.clock.fastForward(1_000);
+    }
 }
 
 async function discardMatchingDraft(page: Page) {
@@ -1274,6 +1375,15 @@ export const seeker = host<
             case "matchingUseNearest":
                 await matchingUseNearest(page);
                 break;
+            case "matchingTapDistrict":
+                await matchingTapDistrict(page, action.at);
+                break;
+            case "matchingPickGeo":
+                await matchingPickGeo(page, action.at);
+                break;
+            case "zoomOut":
+                await zoomOut(page, action.times);
+                break;
             case "matchingConfirmCrosshair":
                 await matchingConfirmCrosshair(page, action.drag);
                 break;
@@ -1490,6 +1600,9 @@ export const seeker = host<
                           anchor: matchingRoot.getAttribute("data-anchor") || null,
                           overridden:
                               matchingRoot.getAttribute("data-overridden") === "true",
+                          isDistrict:
+                              matchingRoot.getAttribute("data-district") === "true",
+                          sourceKey: matchingRoot.getAttribute("data-selection") || null,
                           canAnswer: Boolean(
                               matchingRoot.querySelector<HTMLButtonElement>(
                                   '[data-testid="matching-save-keep"]:not([disabled])'
@@ -1656,6 +1769,9 @@ export const seeker = host<
             ids: clues.map((clue) => clue.id),
             labels: clues.map((clue) => clue.label),
             kinds: clues.map((clue) => clue.kind),
+            matchingMetadata: clues.map((clue) =>
+                clue.kind === "matching" ? clue.matching ?? null : null
+            ),
             answers: clues.map((clue) => clue.answer),
             enabled: clues.map((clue) => clue.enabled),
             answeredAt: clues.map((clue) => clue.answeredAt),
