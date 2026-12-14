@@ -85,7 +85,14 @@ export default test<SeekerAction, undefined, { seeker: typeof seeker }>({
             // Fitting zooms to the remaining circle without changing the share.
             expect(snapshot.view !== null && (snapshot.view.zoom ?? 0) > 12.5, "fit-zooms-in")
                 .toEqual(true);
-            const center = snapshot.centers[0];
+            // The log lists newest answers first, so the disabled row is not
+            // always the later one. Center on the radar clue that still counts.
+            const radarEnabled = snapshot.kinds
+                .map((kind, index) => (kind === "radar" ? snapshot.enabled[index] : null))
+                .filter((enabled): enabled is boolean => enabled !== null);
+            const remaining = snapshot.centers.filter((_, index) => radarEnabled[index]);
+            expect(remaining.length, "one-radar-area-remains").toEqual(1);
+            const center = remaining[0];
             expect(
                 Math.abs((snapshot.view?.longitude ?? 0) - center.longitude) < 0.02 &&
                     Math.abs((snapshot.view?.latitude ?? 0) - center.latitude) < 0.02,

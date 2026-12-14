@@ -184,4 +184,58 @@ test("the first clue to empty the area keeps the conflict and later clues do not
     assert.equal(after.conflictCause, false);
     assert.equal(history.conflictClueId, "everything");
     closeTo(history.remainingFraction, 0, "overall zero");
+    // Removing the clue that emptied the area restores it; the later answer
+    // covers everything and is therefore not part of the contradiction.
+    assert.deepEqual(history.conflictingClueIds, ["everything"]);
+});
+
+test("conflicting clues are those whose removal restores a possible area", () => {
+    // A and B overlap, and C keeps two strips that miss their overlap. No
+    // single clue is the cause on its own: dropping any one restores an area.
+    const clashes: Area = {
+        type: "MultiPolygon",
+        coordinates: [
+            rect(1, 0, 2, 10).coordinates,
+            rect(7, 0, 8, 10).coordinates,
+        ],
+    };
+    const clues = [
+        clue("a", rect(0, 0, 6, 10), "keep", "2026-01-01T00:00:00.000Z"),
+        clue("b", rect(4, 0, 10, 10), "keep", "2026-01-02T00:00:00.000Z"),
+        clue("c", clashes, "keep", "2026-01-03T00:00:00.000Z"),
+        clue("later", rect(0, 0, 10, 10), "keep", "2026-01-04T00:00:00.000Z"),
+    ];
+
+    const history = buildClueHistory(clues, PLAYABLE);
+
+    assert.equal(history.conflictClueId, "c");
+    assert.deepEqual(history.conflictingClueIds, ["a", "b", "c"]);
+    closeTo(history.remainingFraction, 0, "triple conflict leaves nothing");
+});
+
+test("individually disjoint keeps report only the first cause", () => {
+    const clues = [
+        clue("first", rect(0, 0, 4, 10), "keep", "2026-01-01T00:00:00.000Z"),
+        clue("second", rect(6, 0, 10, 10), "keep", "2026-01-02T00:00:00.000Z"),
+        clue("third", rect(4, 0, 5, 10), "keep", "2026-01-03T00:00:00.000Z"),
+    ];
+
+    const history = buildClueHistory(clues, PLAYABLE);
+
+    assert.equal(history.conflictClueId, "second");
+    // Dropping either later keep still leaves the first and second disjoint.
+    assert.deepEqual(history.conflictingClueIds, []);
+});
+
+test("a disabled clue never reports as conflicting", () => {
+    const clues = [
+        clue("wide", rect(0, 0, 8, 10), "keep", "2026-01-01T00:00:00.000Z"),
+        clue("everything", rect(0, 0, 10, 10), "exclude", "2026-01-02T00:00:00.000Z"),
+        clue("off", rect(0, 0, 10, 10), "exclude", "2026-01-03T00:00:00.000Z", false),
+    ];
+
+    const history = buildClueHistory(clues, PLAYABLE);
+
+    assert.equal(history.conflictClueId, "everything");
+    assert.deepEqual(history.conflictingClueIds, ["everything"]);
 });

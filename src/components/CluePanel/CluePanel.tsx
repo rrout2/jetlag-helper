@@ -22,6 +22,10 @@ export type CluePanelProps = {
     onOpenPending: (id: string) => void;
     onDiscardPending: (id: string) => void;
     conflictClueId: string | null;
+    /** Enabled clues whose correction restores a possible area. */
+    conflictingClueIds: readonly string[];
+    /** Undo the answer that produced the current result, when it is still recent. */
+    onUndoLastAnswer?: () => void;
     radarCenter: CluePoint | null;
     radarRadius: string;
     onRadarRadiusChange: (value: string) => void;
@@ -351,12 +355,41 @@ function ClueLog(props: CluePanelProps) {
         );
     }
 
+    const cause = props.conflictClueId === null
+        ? null
+        : props.history.find(({ clue }) => clue.id === props.conflictClueId) ?? null;
+    const otherConflicts = props.conflictingClueIds
+        .filter((id) => id !== props.conflictClueId)
+        .map((id) => props.history.find(({ clue }) => clue.id === id))
+        .filter((entry): entry is ClueHistoryEntry => Boolean(entry));
+
     return (
         <>
             {pending}
             {props.conflictClueId !== null && (
                 <div className={styles.conflict} role="alert" data-testid="clue-conflict">
-                    No area matches all active clues.
+                    <strong>No possible area remains.</strong>{" "}
+                    {cause
+                        ? `Answer ${cause.order} (${clueName(cause.clue, cause.order - 1)}) was the first to leave nothing possible.`
+                        : "The recorded answers leave nothing possible."}
+                    {otherConflicts.length > 0 && (
+                        <> {otherConflicts.length === 1
+                            ? "One other clue also conflicts."
+                            : `${otherConflicts.length} other clues also conflict.`}</>
+                    )}{" "}
+                    Review, disable or correct a conflicting clue to restore the area.
+                    {props.onUndoLastAnswer && (
+                        <div className={styles.conflictActions}>
+                            <button
+                                type="button"
+                                className={styles.conflictAction}
+                                onClick={props.onUndoLastAnswer}
+                                data-testid="clue-conflict-undo"
+                            >
+                                Undo last answer
+                            </button>
+                        </div>
+                    )}
                 </div>
             )}
             <ul className={styles.list} data-testid="clue-list">
@@ -367,11 +400,13 @@ function ClueLog(props: CluePanelProps) {
                 const next = clue.answer === "keep" ? "exclude" : "keep";
                 const time = answeredTime(clue);
                 const expanded = clue.id === props.inspectedClueId;
+                const conflicting = props.conflictingClueIds.includes(clue.id);
                 const detailsId = `clue-details-${clue.id}`;
                 return (
                     <li key={clue.id} className={clue.enabled ? styles.row : `${styles.row} ${styles.rowOff}`}
                         data-clue-id={clue.id} data-clue-kind={clue.kind}
-                        data-enabled={clue.enabled ? "true" : "false"} data-testid="clue-row">
+                        data-enabled={clue.enabled ? "true" : "false"}
+                        data-conflicting={conflicting || undefined} data-testid="clue-row">
                         <div className={styles.rowTop}>
                             <span className={styles.kind}>{KINDS[clue.kind]}</span>
                             <span className={styles.name} data-testid="clue-label">{name}</span>
@@ -403,6 +438,11 @@ function ClueLog(props: CluePanelProps) {
                         {entry.conflictCause && (
                             <p className={styles.error} data-testid="clue-conflict-cause">
                                 No area remains after this clue.
+                            </p>
+                        )}
+                        {conflicting && !entry.conflictCause && (
+                            <p className={styles.error} data-testid="clue-also-conflicts">
+                                Also conflicts with the other answers.
                             </p>
                         )}
                         {expanded && (

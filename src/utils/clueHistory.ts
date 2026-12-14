@@ -27,6 +27,11 @@ export type ClueHistory = {
     remainingFraction: number | null;
     /** The first enabled clue in answer order that emptied the area. */
     conflictClueId: string | null;
+    /**
+     * Enabled clues whose removal restores a possible area. When the area is
+     * already empty, these are the corrections that can clear the warning.
+     */
+    conflictingClueIds: string[];
 };
 
 function answeredTime(clue: Clue): number {
@@ -52,6 +57,30 @@ function remainingAfter(playableArea: Area, area: Area | null): number | null {
     // Once an enabled clue empties the area, zero is known even though there
     // is no geometry left to measure.
     return area === null ? 0 : remainingFraction(playableArea, area);
+}
+
+/**
+ * Enabled clues that individually hold an empty area together. A clue is
+ * conflicting when removing it restores a possible area, so correcting that
+ * clue clears the warning. Clues that only arrive after the area emptied, or
+ * that are redundant within a larger disagreement, are not blamed.
+ */
+export function findConflictingClues(
+    clues: readonly Clue[],
+    playableArea: Area
+): string[] {
+    // The question only has an answer while the whole set is contradictory.
+    if (searchAreaForClues(clues, playableArea).area !== null) return [];
+
+    return cluesInAnswerOrder(clues)
+        .filter((clue) => clue.enabled)
+        .filter((clue) =>
+            searchAreaForClues(
+                clues.filter((candidate) => candidate.id !== clue.id),
+                playableArea
+            ).area !== null
+        )
+        .map((clue) => clue.id);
 }
 
 /**
@@ -107,5 +136,8 @@ export function buildClueHistory(
         chronological,
         remainingFraction: remainingAfter(playableArea, current),
         conflictClueId,
+        conflictingClueIds: conflictClueId === null
+            ? []
+            : findConflictingClues(clues, playableArea),
     };
 }

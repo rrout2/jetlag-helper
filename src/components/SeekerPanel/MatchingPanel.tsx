@@ -1,30 +1,259 @@
-import { type MapStatusType } from "../../consts/mapLayers";
+import { MapStatus, type MapStatusType } from "../../consts/mapLayers";
+import type { Clue } from "../../utils/clues";
+import { formatMiles, type MatchingCandidate } from "../../utils/landmarkMatching";
+import type { LocationStatus } from "../../utils/pointPlacement";
+import type { QuestionAnswer, QuestionPreview } from "../../utils/questionOutcome";
+import { formatRemainingPercent } from "../RemainingAreaBadge/RemainingAreaBadge";
 import LandmarkCategoryPicker from "./LandmarkCategoryPicker";
 import styles from "./panel.module.css";
 
 export type MatchingPanelProps = {
-    /** The category this question is using; it is temporary, not a saved layer. */
     category: MapStatusType | null;
     onCategoryChange: (value: MapStatusType) => void;
+    /** The nearest landmark, or the one the seeker overrode. */
+    selection: MatchingCandidate | null;
+    /** The point the nearest landmark is measured from. */
+    anchor: { longitude: number; latitude: number } | null;
+    isOverridden: boolean;
+    onUseNearest: () => void;
+    locationStatus: LocationStatus;
+    isPlacing: boolean;
+    onPlacementChange: (placing: boolean) => void;
+    crosshairMode: boolean;
+    onConfirmCrosshair: () => void;
+    /** Both answers measured against the current possible area, or null. */
+    preview: QuestionPreview | null;
+    previewAnswer: QuestionAnswer;
+    onPreviewAnswerChange: (answer: QuestionAnswer) => void;
+    onSave: (answer: Clue["answer"]) => void;
+    onDiscardDraft: () => void;
 };
 
-export default function MatchingPanel({ category, onCategoryChange }: MatchingPanelProps) {
+function locationText(
+    status: LocationStatus,
+    hasAnchor: boolean,
+    hasSelection: boolean
+): string {
+    if (hasSelection) {
+        return "Region highlighted. Tap the answer the hider gave.";
+    }
+    switch (status) {
+        case "locating":
+            return "Finding your location…";
+        case "denied":
+            return "Location access is off. Pick a point on the map or a landmark.";
+        case "unavailable":
+            return "Location is unavailable. Pick a point on the map or a landmark.";
+        default:
+            return hasAnchor
+                ? "Choose a category to find the nearest landmark."
+                : "Pick a point on the map, or tap a landmark.";
+    }
+}
+
+/**
+ * Ask → Matching. The seeker searches a category, verifies the proposed
+ * landmark and its region, previews both replies, then records the reply.
+ */
+export default function MatchingPanel({
+    category,
+    onCategoryChange,
+    selection,
+    anchor,
+    isOverridden,
+    onUseNearest,
+    locationStatus,
+    isPlacing,
+    onPlacementChange,
+    crosshairMode,
+    onConfirmCrosshair,
+    preview,
+    previewAnswer,
+    onPreviewAnswerChange,
+    onSave,
+    onDiscardDraft,
+}: MatchingPanelProps) {
+    const distance = formatMiles(selection?.distanceMiles ?? null);
+    const canSave = selection !== null && !isPlacing && preview !== null;
+
     return (
-        <div data-testid="matching-panel">
-            <p className={styles.direction}>
-                Choose a category, then tap a landmark on the map to record the hider&rsquo;s
-                answer.
+        <div
+            data-testid="matching-panel"
+            data-category={category ?? ""}
+            data-selection={selection?.sourceKey ?? ""}
+            data-anchor={anchor ? `${anchor.longitude},${anchor.latitude}` : ""}
+            data-overridden={isOverridden ? "true" : "false"}
+        >
+            <p className={styles.direction} data-testid="matching-directions">
+                Search a category. The nearest landmark&rsquo;s region is the question.
             </p>
             <LandmarkCategoryPicker
                 values={category === null ? [] : [category]}
                 onToggle={onCategoryChange}
+                exclude={[MapStatus.SUPERVISOR_DISTRICTS]}
                 testId="matching-category"
             />
-            <p className={styles.hint}>
-                {category === null
-                    ? "No category selected yet."
-                    : "Markers are showing. Tap the closest one to answer."}
+            <p
+                className={styles.hint}
+                aria-live="polite"
+                data-testid="matching-location-status"
+                data-status={locationStatus}
+            >
+                {locationText(locationStatus, anchor !== null, selection !== null)}
             </p>
+            {category === null ? (
+                <p className={styles.hint}>Search for the category on your card.</p>
+            ) : (
+                <>
+                    <div className={styles.center} data-testid="matching-selection">
+                        <span>Nearest landmark</span>
+                        {selection ? (
+                            <>
+                                <strong data-testid="matching-selection-name">
+                                    {selection.label}
+                                </strong>
+                                <span
+                                    className={styles.coords}
+                                    data-testid="matching-selection-distance"
+                                >
+                                    {distance ?? "Distance unknown"}
+                                </span>
+                            </>
+                        ) : (
+                            <em>No landmark to propose yet.</em>
+                        )}
+                    </div>
+                    <div className={styles.actions}>
+                        <button
+                            type="button"
+                            className={styles.button}
+                            aria-pressed={isPlacing}
+                            onClick={() => onPlacementChange(true)}
+                            data-testid="matching-pick-map"
+                        >
+                            {isPlacing
+                                ? "Pick on map…"
+                                : anchor
+                                    ? "Move search point"
+                                    : "Pick on map"}
+                        </button>
+                        {isPlacing && crosshairMode && (
+                            <button
+                                type="button"
+                                className={styles.button}
+                                onClick={onConfirmCrosshair}
+                                data-testid="matching-confirm-crosshair"
+                            >
+                                Confirm point
+                            </button>
+                        )}
+                        {isPlacing && (
+                            <button
+                                type="button"
+                                className={styles.text}
+                                onClick={() => onPlacementChange(false)}
+                                data-testid="matching-cancel-pick"
+                            >
+                                Cancel pick
+                            </button>
+                        )}
+                        {isOverridden && !isPlacing && (
+                            <button
+                                type="button"
+                                className={styles.text}
+                                onClick={onUseNearest}
+                                data-testid="matching-use-nearest"
+                            >
+                                Use nearest
+                            </button>
+                        )}
+                    </div>
+                    <p
+                        className={styles.direction}
+                        data-testid="matching-map-direction"
+                    >
+                        {isPlacing
+                            ? crosshairMode
+                                ? "Move the map under the crosshair, then confirm."
+                                : "Click the map to place the search point."
+                            : "Tap another landmark on the map to override the proposal."}
+                    </p>
+                    {preview && selection && (
+                        <div
+                            className={styles.outcomes}
+                            role="group"
+                            aria-label="Preview each answer without recording it"
+                            data-testid="matching-outcomes"
+                        >
+                            <span className={styles.label}>
+                                Preview · share of current area
+                            </span>
+                            <div className={styles.outcomeButtons}>
+                                {([
+                                    ["keep", "Same"],
+                                    ["exclude", "Different"],
+                                ] as const).map(([answer, label]) => {
+                                    const outcome = preview[answer];
+                                    const share =
+                                        outcome.fractionOfCurrent === null
+                                            ? "—"
+                                            : `${formatRemainingPercent(
+                                                  outcome.fractionOfCurrent
+                                              )} remains`;
+                                    return (
+                                        <button
+                                            key={answer}
+                                            type="button"
+                                            className={styles.outcomeButton}
+                                            aria-pressed={previewAnswer === answer}
+                                            onClick={() => onPreviewAnswerChange(answer)}
+                                            data-testid={`matching-preview-${answer}`}
+                                        >
+                                            <span>{label} preview</span>
+                                            <strong>{share}</strong>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                            <p className={styles.hint} data-testid="matching-preview-note">
+                                Showing where the hider could be for this answer. No clue is
+                                recorded until you answer.
+                            </p>
+                        </div>
+                    )}
+                    <div
+                        className={styles.answers}
+                        role="group"
+                        aria-label="Record the hider's answer"
+                    >
+                        {([
+                            ["keep", "Yes, same"],
+                            ["exclude", "No, different"],
+                        ] as const).map(([answer, label]) => (
+                            <button
+                                key={answer}
+                                type="button"
+                                disabled={!canSave}
+                                onClick={() => onSave(answer)}
+                                data-testid={`matching-save-${answer}`}
+                            >
+                                <span>Answer</span>
+                                <strong>{label}</strong>
+                            </button>
+                        ))}
+                    </div>
+                </>
+            )}
+            <div className={styles.footer}>
+                <button
+                    type="button"
+                    className={styles.text}
+                    onClick={onDiscardDraft}
+                    data-testid="matching-discard-draft"
+                >
+                    Discard draft
+                </button>
+            </div>
         </div>
     );
 }

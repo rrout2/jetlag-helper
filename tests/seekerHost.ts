@@ -60,6 +60,13 @@ export type SeekerAction =
     | { op: "clearLandmarks" }
     | { op: "askMatchingCategory"; category: number }
     | { op: "answerLandmark"; category: number }
+    | { op: "matchingPickAt"; at: { x: number; y: number } }
+    | { op: "matchingSelectPreview"; answer: "keep" | "exclude" }
+    | { op: "matchingAnswer"; answer: "keep" | "exclude" }
+    | { op: "matchingOverride"; category: number; name: string }
+    | { op: "matchingUseNearest" }
+    | { op: "matchingConfirmCrosshair"; drag?: { dx: number; dy: number } }
+    | { op: "discardMatchingDraft" }
     | { op: "phoneNav" }
     | { op: "phonePickRadar" }
     | { op: "pickRadarAt"; at?: { x: number; y: number } }
@@ -76,6 +83,7 @@ export type SeekerAction =
     | { op: "resolveLocation" }
     | { op: "moveLocation"; at: { latitude: number; longitude: number } }
     | { op: "openRadarPrompt" }
+    | { op: "openMatchingPrompt" }
     | { op: "resumeDraft" }
     | { op: "discardSavedDraft" }
     | { op: "discardDraftAndStart" }
@@ -92,6 +100,7 @@ export type SeekerAction =
     | { op: "openPending"; index: number }
     | { op: "answerPending"; index: number; answer: "keep" | "exclude" }
     | { op: "undoAnswer" }
+    | { op: "reviewConflict" }
     | {
           op: "phoneConfirmCrosshair";
           drag?: { dx: number; dy: number };
@@ -109,6 +118,7 @@ type ClueRow = {
     answer: string | null;
     enabled: boolean;
     conflictCause: boolean;
+    conflicting: boolean;
     /** Absolute answer time as rendered and as an ISO attribute. */
     timestamp: string | null;
     timestampIso: string | null;
@@ -140,6 +150,10 @@ export type SeekerSnapshot = {
     centers: { longitude: number; latitude: number }[];
     radii: number[];
     conflict: boolean;
+    /** The rendered explanation of an empty search area, or null. */
+    conflictDetail: string | null;
+    /** A Review clues action is reachable from the result or the badge. */
+    reviewAvailable: boolean;
     panel: string | null;
     rows: ClueRow[];
     /** Clue whose details are open and whose area is highlighted on the map. */
@@ -196,6 +210,21 @@ export type SeekerSnapshot = {
         remaining: string | null;
         impactPercent: number | null;
         remainingPercent: number | null;
+    } | null;
+    /** The Matching question: proposed landmark, region and both previews. */
+    matching: {
+        category: number | null;
+        name: string | null;
+        distance: string | null;
+        anchor: string | null;
+        overridden: boolean;
+        canAnswer: boolean;
+        preview: {
+            keep: number | null;
+            exclude: number | null;
+            selected: string | null;
+        } | null;
+        locationStatus: string | null;
     } | null;
     radarSaveDisabled: boolean;
     radarRadiusError: string | null;
@@ -254,6 +283,12 @@ async function chooseAsk(page: Page, view: "radar" | "matching" | "thermometer")
     await page.getByTestId(`ask-${view}`).click();
     await settleDraftPrompt(page);
     await page.locator(`${PANEL}[data-panel-view="${view}"]`).waitFor();
+    if (view === "matching") {
+        // Let the opening location settle so a journey can read the fallback.
+        await page
+            .locator('[data-testid="matching-location-status"][data-status]')
+            .waitFor();
+    }
 }
 
 async function openView(page: Page, view: "radar" | "clues") {
@@ -509,14 +544,23 @@ async function askMatchingCategory(page: Page, category: number) {
  * Clicks a visible marker of one category while the question panel stays open,
  * so the journey proves the temporary layer is still answering the question.
  */
-async function answerLandmark(page: Page, category: number) {
-    const locate = () => page.evaluate((wanted) => {
+async function clickLandmark(
+    page: Page,
+    category: number,
+    name?: string,
+    notName?: string
+) {
+    const locate = () => page.evaluate(({ wanted, wantedName, excludedName }) => {
         const panel = document
             .querySelector('[data-testid="clue-panel-body"]')
             ?.getBoundingClientRect();
         const markers = Array.from(
             document.querySelectorAll(`[data-landmark-layer="${wanted}"]`)
-        );
+        ).filter((marker) => {
+            const markerName = marker.getAttribute("data-landmark-name");
+            return (!wantedName || markerName === wantedName) &&
+                (!excludedName || markerName !== excludedName);
+        });
         for (const marker of markers) {
             const rect = marker.getBoundingClientRect();
             const x = rect.left + rect.width / 2;
@@ -529,21 +573,97 @@ async function answerLandmark(page: Page, category: number) {
             if (hit === marker || marker.contains(hit)) return { x, y };
         }
         return null;
-    }, category);
+    }, { wanted: category, wantedName: name, excludedName: notName });
 
     let point = await locate();
+    let wasCollapsed = false;
     if (!point) {
         await page.getByTestId("seeker-panel-collapse").click();
         await page.locator(`${PANEL}[data-collapsed="true"]`).waitFor();
+        wasCollapsed = true;
+        point = await locate();
+    }
+    // Geolocation can leave the map zoomed too far in to show any landmark;
+    // zoom out as a seeker would before choosing one.
+    for (let attempt = 0; !point && attempt < 5; attempt++) {
+        await page.locator(".mapboxgl-ctrl-zoom-out").click();
+        await page.clock.fastForward(1_000);
         point = await locate();
     }
     if (!point) throw new Error(`No visible marker for category ${category}.`);
 
     await page.mouse.click(point.x, point.y);
-    const popup = page.locator(POPUP);
-    await popup.waitFor();
-    await popup.getByRole("button", { name: "Eliminate", exact: true }).click();
-    await popup.waitFor({ state: "hidden" });
+    if (wasCollapsed) {
+        await page.getByTestId("seeker-panel-reopen").click();
+        await page.locator(`${PANEL}[data-collapsed="false"]`).waitFor();
+    }
+}
+
+async function answerLandmark(page: Page, category: number) {
+    await clickLandmark(page, category);
+    await page.getByTestId("matching-selection-name").waitFor();
+    await matchingAnswer(page, "exclude");
+}
+
+async function matchingAnswer(page: Page, answer: "keep" | "exclude") {
+    await page.getByTestId(`matching-save-${answer}`).click();
+    await page.getByTestId("answer-summary").waitFor();
+    await page.locator(PANEL).waitFor({ state: "detached" });
+}
+
+async function matchingPickAt(page: Page, at: { x: number; y: number }) {
+    if ((await panelView(page)) !== "matching") await openViewNamed(page, "matching");
+    await page.getByTestId("matching-pick-map").click();
+    await page
+        .getByTestId("matching-map-direction")
+        .filter({ hasText: "Click the map" })
+        .waitFor();
+    await page.mouse.click(at.x, at.y);
+    await page.getByTestId("matching-selection-name").waitFor();
+}
+
+async function matchingSelectPreview(page: Page, answer: "keep" | "exclude") {
+    if ((await panelView(page)) !== "matching") await openViewNamed(page, "matching");
+    await page.getByTestId(`matching-preview-${answer}`).click();
+}
+
+async function matchingOverride(page: Page, category: number, name: string) {
+    // An empty name means "any landmark other than the current proposal",
+    // which keeps the journey independent of where the map is looking.
+    const excluded = name || (await page
+        .getByTestId("matching-selection-name")
+        .textContent())?.trim();
+    await clickLandmark(page, category, name || undefined, excluded);
+    await page.getByTestId("matching-selection-name").waitFor();
+}
+
+async function matchingUseNearest(page: Page) {
+    await page.getByTestId("matching-use-nearest").click();
+    await page.getByTestId("matching-use-nearest").waitFor({ state: "detached" });
+}
+
+async function discardMatchingDraft(page: Page) {
+    await page.getByTestId("matching-discard-draft").click();
+    await page.locator(PANEL).waitFor({ state: "detached" });
+}
+
+async function matchingConfirmCrosshair(
+    page: Page,
+    drag?: { dx: number; dy: number }
+) {
+    if ((await panelView(page)) !== "matching") await openViewNamed(page, "matching");
+    await page.getByTestId("matching-pick-map").click();
+    await page.getByTestId("radar-crosshair").waitFor();
+    if (drag) {
+        const start = { x: 195, y: 210 };
+        await page.mouse.move(start.x, start.y);
+        await page.mouse.down();
+        await page.mouse.move(start.x + drag.dx, start.y + drag.dy, { steps: 8 });
+        await page.mouse.up();
+        await page.clock.fastForward(1_000);
+    }
+    await page.getByTestId("matching-confirm-crosshair").click();
+    await page.getByTestId("matching-selection-name").waitFor();
 }
 
 async function toggleRemainingOverlay(page: Page) {
@@ -805,7 +925,19 @@ async function openRadarPrompt(page: Page) {
 
 async function resumeDraft(page: Page) {
     await page.getByTestId("draft-resume").click();
-    await page.locator(`${PANEL}[data-panel-view="radar"]`).waitFor();
+    await page
+        .locator(
+            `${PANEL}:is([data-panel-view="radar"], [data-panel-view="matching"], [data-panel-view="thermometer"])`
+        )
+        .waitFor();
+}
+
+async function openMatchingPrompt(page: Page) {
+    await openAsk(page);
+    await page.getByTestId("ask-matching").click();
+    await page
+        .locator(`${PANEL}[data-panel-view="matching"], [data-testid="draft-replace"]`)
+        .waitFor();
 }
 
 async function discardSavedDraft(page: Page) {
@@ -918,8 +1050,25 @@ async function answerPending(
 }
 
 async function undoAnswer(page: Page) {
-    await page.getByTestId("answer-summary-undo").click();
+    // The clue log covers the brief result on a narrow screen; its conflict
+    // banner exposes the same Undo while the result is still recent.
+    const conflictUndo = page.getByTestId("clue-conflict-undo");
+    if (await conflictUndo.count()) {
+        await conflictUndo.click();
+    } else {
+        await page.getByTestId("answer-summary-undo").click();
+    }
     await page.getByTestId("answer-summary").waitFor({ state: "detached" });
+}
+
+async function reviewConflict(page: Page) {
+    const fromResult = page.getByTestId("answer-summary-review");
+    if (await fromResult.count()) {
+        await fromResult.click();
+    } else {
+        await page.getByTestId("conflict-review").click();
+    }
+    await page.locator(`${PANEL}[data-panel-view="clues"]`).waitFor();
 }
 
 /**
@@ -1133,6 +1282,27 @@ export const seeker = host<
             case "answerLandmark":
                 await answerLandmark(page, action.category);
                 break;
+            case "matchingPickAt":
+                await matchingPickAt(page, action.at);
+                break;
+            case "matchingSelectPreview":
+                await matchingSelectPreview(page, action.answer);
+                break;
+            case "matchingAnswer":
+                await matchingAnswer(page, action.answer);
+                break;
+            case "matchingOverride":
+                await matchingOverride(page, action.category, action.name);
+                break;
+            case "matchingUseNearest":
+                await matchingUseNearest(page);
+                break;
+            case "matchingConfirmCrosshair":
+                await matchingConfirmCrosshair(page, action.drag);
+                break;
+            case "discardMatchingDraft":
+                await discardMatchingDraft(page);
+                break;
             case "toggleRemainingOverlay":
                 await toggleRemainingOverlay(page);
                 break;
@@ -1150,6 +1320,9 @@ export const seeker = host<
                 break;
             case "openRadarPrompt":
                 await openRadarPrompt(page);
+                break;
+            case "openMatchingPrompt":
+                await openMatchingPrompt(page);
                 break;
             case "resumeDraft":
                 await resumeDraft(page);
@@ -1190,6 +1363,9 @@ export const seeker = host<
             case "undoAnswer":
                 await undoAnswer(page);
                 break;
+            case "reviewConflict":
+                await reviewConflict(page);
+                break;
             case "phoneConfirmCrosshair":
                 await confirmCrosshair(page, action.drag);
                 break;
@@ -1215,6 +1391,17 @@ export const seeker = host<
                 ?.querySelector('[data-testid^="radar-preview-"][aria-pressed="true"]')
                 ?.getAttribute("data-testid")
                 ?.replace("radar-preview-", "") ?? null;
+            const matchingRoot = document.querySelector('[data-testid="matching-panel"]');
+            const matchingPreviewRoot = document.querySelector('[data-testid="matching-outcomes"]');
+            const matchingShare = (answer: string) =>
+                matchingPreviewRoot
+                    ?.querySelector(`[data-testid="matching-preview-${answer}"] strong`)
+                    ?.textContent ?? null;
+            const matchingSelected = matchingPreviewRoot
+                ?.querySelector('[data-testid^="matching-preview-"][aria-pressed="true"]')
+                ?.getAttribute("data-testid")
+                ?.replace("matching-preview-", "") ?? null;
+            const matchingCategory = matchingRoot?.getAttribute("data-category") ?? "";
             const rows = Array.from(document.querySelectorAll('[data-testid="clue-row"]')).map(
                 (row) => {
                     const time = row.querySelector<HTMLTimeElement>(
@@ -1232,6 +1419,7 @@ export const seeker = host<
                         conflictCause: Boolean(
                             row.querySelector('[data-testid="clue-conflict-cause"]')
                         ),
+                        conflicting: row.getAttribute("data-conflicting") === "true",
                         timestamp: time?.textContent?.replace(/\s+/g, " ").trim() ?? null,
                         timestampIso: time?.getAttribute("datetime") ?? null,
                         impact:
@@ -1314,6 +1502,39 @@ export const seeker = host<
                           selected: selectedPreview,
                       }
                     : null,
+                matching: matchingRoot
+                    ? {
+                          category:
+                              matchingCategory === "" ? null : Number(matchingCategory),
+                          name:
+                              matchingRoot
+                                  .querySelector('[data-testid="matching-selection-name"]')
+                                  ?.textContent ?? null,
+                          distance:
+                              matchingRoot
+                                  .querySelector('[data-testid="matching-selection-distance"]')
+                                  ?.textContent ?? null,
+                          anchor: matchingRoot.getAttribute("data-anchor") || null,
+                          overridden:
+                              matchingRoot.getAttribute("data-overridden") === "true",
+                          canAnswer: Boolean(
+                              matchingRoot.querySelector<HTMLButtonElement>(
+                                  '[data-testid="matching-save-keep"]:not([disabled])'
+                              )
+                          ),
+                          preview: matchingPreviewRoot
+                              ? {
+                                    keep: matchingShare("keep"),
+                                    exclude: matchingShare("exclude"),
+                                    selected: matchingSelected,
+                                }
+                              : null,
+                          locationStatus:
+                              matchingRoot
+                                  .querySelector('[data-testid="matching-location-status"]')
+                                  ?.getAttribute("data-status") ?? null,
+                      }
+                    : null,
                 panel:
                     document
                         .querySelector('[data-testid="clue-panel-body"]')
@@ -1338,6 +1559,13 @@ export const seeker = host<
                     );
                     return badge ? !badge.disabled : false;
                 })(),
+                conflictDetail:
+                    document
+                        .querySelector('[data-testid="clue-conflict"]')
+                        ?.textContent?.replace(/\s+/g, " ").trim() ?? null,
+                reviewAvailable:
+                    Boolean(document.querySelector('[data-testid="answer-summary-review"]')) ||
+                    Boolean(document.querySelector('[data-testid="conflict-review"]')),
             };
         }, DRAFT_STORAGE_KEY);
 
@@ -1472,6 +1700,8 @@ export const seeker = host<
                 clue.kind === "radar" ? [clue.radiusMiles] : []
             ),
             conflict: state.conflict,
+            conflictDetail: state.conflictDetail,
+            reviewAvailable: state.reviewAvailable,
             panel: state.panel,
             rows: state.rows,
             inspectedClue: mapUi.inspectedClue,
@@ -1518,6 +1748,18 @@ export const seeker = host<
                       keep: percentValue(state.preview.keep),
                       exclude: percentValue(state.preview.exclude),
                       selected: state.preview.selected,
+                  }
+                : null,
+            matching: state.matching
+                ? {
+                      ...state.matching,
+                      preview: state.matching.preview
+                          ? {
+                                keep: percentValue(state.matching.preview.keep),
+                                exclude: percentValue(state.matching.preview.exclude),
+                                selected: state.matching.preview.selected,
+                            }
+                          : null,
                   }
                 : null,
             summary: state.summary
