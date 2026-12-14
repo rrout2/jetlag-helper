@@ -4,8 +4,21 @@ import {
     DRAFT_STORAGE_KEY,
     clearQuestionDraft,
     loadQuestionDraft,
+    sameQuestionDraft,
     saveQuestionDraft,
 } from "../src/utils/questionDraft.ts";
+import { MapStatus } from "../src/consts/mapLayers.ts";
+
+const MATCHING_DRAFT = {
+    kind: "matching" as const,
+    category: MapStatus.HOSPITALS,
+    anchor: { longitude: -122.4345, latitude: 37.7683 },
+    selection: {
+        sourceKey: "landmark:6:-122.4344964:37.76829443",
+        label: "CPMC Davies Campus",
+        point: { longitude: -122.4344964, latitude: 37.76829443 },
+    },
+};
 
 function useStorage(t: TestContext, initial: Record<string, string> = {}) {
     const stored = new Map(Object.entries(initial));
@@ -65,6 +78,65 @@ test("invalid or unknown drafts are ignored", (t) => {
         [DRAFT_STORAGE_KEY]: JSON.stringify({ kind: "volcano", radius: "1" }),
     });
     assert.equal(loadQuestionDraft(), null);
+});
+
+test("a matching draft keeps the category, search point and chosen landmark", (t) => {
+    useStorage(t);
+
+    saveQuestionDraft(MATCHING_DRAFT);
+
+    assert.deepEqual(loadQuestionDraft(), MATCHING_DRAFT);
+});
+
+test("a matching draft can wait for a category or a search point", (t) => {
+    useStorage(t);
+    const planning = {
+        kind: "matching" as const,
+        category: MapStatus.LIBRARIES,
+        anchor: null,
+        selection: null,
+    };
+
+    saveQuestionDraft(planning);
+    assert.deepEqual(loadQuestionDraft(), planning);
+});
+
+test("invalid matching drafts are ignored", (t) => {
+    useStorage(t, {
+        [DRAFT_STORAGE_KEY]: JSON.stringify({
+            ...MATCHING_DRAFT,
+            category: "hospitals",
+        }),
+    });
+    assert.equal(loadQuestionDraft(), null);
+
+    useStorage(t, {
+        [DRAFT_STORAGE_KEY]: JSON.stringify({
+            ...MATCHING_DRAFT,
+            selection: { sourceKey: "x", label: 7, point: null },
+        }),
+    });
+    assert.equal(loadQuestionDraft(), null);
+});
+
+test("drafts of different kinds or selections are never treated as the same", (t) => {
+    useStorage(t);
+    const radar = {
+        kind: "radar" as const,
+        center: null,
+        radius: "1",
+    };
+    const otherSelection = {
+        ...MATCHING_DRAFT,
+        selection: {
+            ...MATCHING_DRAFT.selection,
+            sourceKey: "landmark:6:-122.4:37.7",
+        },
+    };
+
+    assert.equal(sameQuestionDraft(MATCHING_DRAFT, structuredClone(MATCHING_DRAFT)), true);
+    assert.equal(sameQuestionDraft(radar, MATCHING_DRAFT), false);
+    assert.equal(sameQuestionDraft(MATCHING_DRAFT, otherSelection), false);
 });
 
 test("discarding removes the saved draft", (t) => {

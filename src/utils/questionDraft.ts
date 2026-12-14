@@ -1,3 +1,4 @@
+import { MapStatus, type MapStatusType } from "../consts/mapLayers.ts";
 import type { CluePoint } from "./clues.ts";
 
 /**
@@ -15,7 +16,22 @@ export type RadarDraft = {
     radius: string;
 };
 
-export type QuestionDraft = RadarDraft;
+/** A chosen landmark, kept by key so a resume can restore an override. */
+export type MatchingSelection = {
+    sourceKey: string;
+    label: string;
+    point: CluePoint;
+};
+
+export type MatchingDraft = {
+    kind: "matching";
+    category: MapStatusType | null;
+    /** The point the nearest landmark was measured from. */
+    anchor: CluePoint | null;
+    selection: MatchingSelection | null;
+};
+
+export type QuestionDraft = RadarDraft | MatchingDraft;
 
 function isCluePoint(value: unknown): value is CluePoint {
     const point = value as CluePoint | null;
@@ -23,12 +39,40 @@ function isCluePoint(value: unknown): value is CluePoint {
         Number.isFinite(point.longitude) && Number.isFinite(point.latitude);
 }
 
-function isQuestionDraft(value: unknown): value is QuestionDraft {
+function isCategory(value: unknown): value is MapStatusType {
+    return typeof value === "number" &&
+        Number.isInteger(value) &&
+        value >= MapStatus.AQUARIUM &&
+        value <= MapStatus.FOREIGN_CONSULATES;
+}
+
+function isMatchingSelection(value: unknown): value is MatchingSelection {
+    const selection = value as MatchingSelection | null;
+    return selection !== null && typeof selection === "object" &&
+        typeof selection.sourceKey === "string" &&
+        typeof selection.label === "string" &&
+        isCluePoint(selection.point);
+}
+
+function isRadarDraft(value: unknown): value is RadarDraft {
     const draft = value as Partial<RadarDraft> | null;
     return draft !== null && typeof draft === "object" &&
         draft.kind === "radar" &&
         (draft.center === null || isCluePoint(draft.center)) &&
         typeof draft.radius === "string";
+}
+
+function isMatchingDraft(value: unknown): value is MatchingDraft {
+    const draft = value as Partial<MatchingDraft> | null;
+    return draft !== null && typeof draft === "object" &&
+        draft.kind === "matching" &&
+        (draft.category === null || isCategory(draft.category)) &&
+        (draft.anchor === null || isCluePoint(draft.anchor)) &&
+        (draft.selection === null || isMatchingSelection(draft.selection));
+}
+
+function isQuestionDraft(value: unknown): value is QuestionDraft {
+    return isRadarDraft(value) || isMatchingDraft(value);
 }
 
 export function loadQuestionDraft(): QuestionDraft | null {
@@ -59,16 +103,29 @@ export function clearQuestionDraft(): void {
     }
 }
 
+function samePoint(a: CluePoint | null, b: CluePoint | null): boolean {
+    return a === null
+        ? b === null
+        : b !== null &&
+          a.longitude === b.longitude &&
+          a.latitude === b.latitude;
+}
+
 export function sameQuestionDraft(
     a: QuestionDraft | null,
     b: QuestionDraft | null
 ): boolean {
     if (a === null || b === null) return a === b;
-    return a.kind === b.kind &&
-        (a.center === null
-            ? b.center === null
-            : b.center !== null &&
-              a.center.longitude === b.center.longitude &&
-              a.center.latitude === b.center.latitude) &&
-        a.radius === b.radius;
+    if (a.kind !== b.kind) return false;
+    if (a.kind === "radar") {
+        const other = b as RadarDraft;
+        return samePoint(a.center, other.center) && a.radius === other.radius;
+    }
+    const other = b as MatchingDraft;
+    return a.category === other.category &&
+        samePoint(a.anchor, other.anchor) &&
+        (a.selection === null
+            ? other.selection === null
+            : other.selection !== null &&
+              a.selection.sourceKey === other.selection.sourceKey);
 }
