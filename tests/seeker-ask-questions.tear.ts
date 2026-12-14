@@ -42,7 +42,7 @@ export default test<SeekerAction, undefined, { seeker: typeof seeker }>({
                 "thermometer",
             ]);
             expect(snapshot.answers, "thermometer-answer").toEqual(["exclude", "exclude"]);
-            expect(snapshot.thermometers, "thermometer-pair-created").toEqual(1);
+            expect(snapshot.thermometers, "manual-thermometer-does-not-need-a-settings-pair").toEqual(0);
             expect(snapshot.remainingOverlay, "thermometer-narrows-area").toEqual(true);
         }
         if (step === 4) {

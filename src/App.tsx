@@ -89,10 +89,12 @@ import CluePanel from "./components/CluePanel/CluePanel";
 import MapCrosshair from "./components/MapCrosshair/MapCrosshair";
 import SeekerNav from "./components/SeekerNav/SeekerNav";
 import SeekerPanel from "./components/SeekerPanel/SeekerPanel";
-import AskPanel, { type QuestionKind } from "./components/SeekerPanel/AskPanel";
+import AskPanel, { type DraftSummary, type QuestionKind } from "./components/SeekerPanel/AskPanel";
 import LayersPanel from "./components/SeekerPanel/LayersPanel";
 import MatchingPanel from "./components/SeekerPanel/MatchingPanel";
-import ThermometerPanel from "./components/SeekerPanel/ThermometerPanel";
+import ThermometerPanel, {
+    type ThermometerEndpoint,
+} from "./components/SeekerPanel/ThermometerPanel";
 import RemainingAreaBadge from "./components/RemainingAreaBadge/RemainingAreaBadge";
 import {
     areaBounds, areaContains, clueArea, parseRadarRadius, polygonArea, radarArea,
@@ -125,6 +127,14 @@ import {
     playableAreaUrl,
 } from "./utils/playableArea";
 import { revealOffset } from "./utils/mapViewport";
+import {
+    DEFAULT_THERMOMETER_TARGET,
+    parseThermometerTarget,
+    sameThermometerPoint,
+    thermometerDistanceMiles,
+    thermometerQuestion,
+    thermometerSides,
+} from "./utils/thermometerQuestion";
 
 export { MapStatus };
 export type { MapStatusType };
@@ -138,6 +148,8 @@ const REMAINING_AREA_COLOR = "#168579";
 const ELIMINATED_AREA_COLOR = "#0b0f12";
 const REMOVED_AREA_OPACITY = 0.5;
 const RADAR_COLOR = "#d88a27";
+const THERMOMETER_START_COLOR = "#2f6fdf";
+const THERMOMETER_FINISH_COLOR = "#d8382f";
 const OUTCOME_COLOR = "#2f8f5b";
 const ANSWER_SUMMARY_MS = 12_000;
 
@@ -227,6 +239,8 @@ function App({ toggleDarkMode }: AppProps) {
     const [initialDraft] = useState<QuestionDraft | null>(loadQuestionDraft);
     const initialRadarDraft: RadarDraft | null =
         initialDraft?.kind === "radar" ? initialDraft : null;
+    const initialThermometerDraft =
+        initialDraft?.kind === "thermometer" ? initialDraft : null;
     const [draft, setDraft] = useState<QuestionDraft | null>(initialDraft);
     const [replacingKind, setReplacingKind] = useState<QuestionKind | null>(null);
     const [questionSession, setQuestionSession] = useState(0);
@@ -239,6 +253,22 @@ function App({ toggleDarkMode }: AppProps) {
     );
     const [isPlacingRadar, setIsPlacingRadar] = useState(false);
     const [editingRadarId, setEditingRadarId] = useState<string | null>(null);
+    // A manual Thermometer walk: two fixed endpoints, a target distance, and
+    // the same one persisted draft slot as every other question type.
+    const [thermometerStart, setThermometerStart] = useState<CluePoint | null>(
+        initialThermometerDraft?.start ?? null
+    );
+    const [thermometerFinish, setThermometerFinish] = useState<CluePoint | null>(
+        initialThermometerDraft?.finish ?? null
+    );
+    const [thermometerTarget, setThermometerTarget] = useState(
+        initialThermometerDraft?.target ?? DEFAULT_THERMOMETER_TARGET
+    );
+    const [thermometerPlacing, setThermometerPlacing] =
+        useState<ThermometerEndpoint | null>(null);
+    const [thermometerError, setThermometerError] = useState<string | null>(null);
+    const [thermometerPreviewAnswer, setThermometerPreviewAnswer] =
+        useState<QuestionAnswer>("keep");
     const crosshairMode = useCrosshairPlacement();
     const [zapperMode, setZapperMode] = useState(false);
     const [highlightMyPolygon, setHighlightMyPolygon] = useState(false);
@@ -326,6 +356,46 @@ function App({ toggleDarkMode }: AppProps) {
         ? radarOutcomes[radarPreviewAnswer].area
         : null;
 
+    const thermometerTargetMiles = parseThermometerTarget(thermometerTarget);
+    const thermometerMiles = thermometerStart && thermometerFinish
+        ? thermometerDistanceMiles(thermometerStart, thermometerFinish)
+        : null;
+    const thermometerCoincident = thermometerStart !== null &&
+        thermometerFinish !== null &&
+        sameThermometerPoint(thermometerStart, thermometerFinish);
+    const thermometerSideAreas = useMemo(
+        () => thermometerStart && thermometerFinish
+            ? thermometerSides(thermometerStart, thermometerFinish)
+            : null,
+        [thermometerStart, thermometerFinish]
+    );
+    const thermometer = useMemo<ConfiguredQuestion | null>(
+        () => thermometerStart && thermometerFinish && thermometerTargetMiles !== null
+            ? thermometerQuestion(
+                thermometerStart,
+                thermometerFinish,
+                thermometerTargetMiles
+            )
+            : null,
+        [thermometerStart, thermometerFinish, thermometerTargetMiles]
+    );
+    const thermometerOutcomes = useMemo(() => {
+        if (!thermometer || !playableArea) return null;
+        return previewQuestionOutcomes(thermometer, clues, playableArea);
+    }, [thermometer, playableArea, clues]);
+    const thermometerOutcomeArea = panelView === "thermometer" && thermometerOutcomes
+        ? thermometerOutcomes[thermometerPreviewAnswer].area
+        : null;
+    const thermometerPanelError = thermometerError ??
+        (thermometerCoincident
+            ? "Start and finish must be different points."
+            : null);
+    const canAnswerThermometer = thermometer !== null &&
+        thermometerTargetMiles !== null &&
+        !thermometerCoincident &&
+        thermometerPlacing === null &&
+        thermometerPanelError === null;
+
     const { status: locationStatus } = useOpeningLocation({
         active: panelView === "radar" && editingRadarId === null,
         session: questionSession,
@@ -335,6 +405,18 @@ function App({ toggleDarkMode }: AppProps) {
             setCapturedLocation(point);
             // A manual pick wins: only fill an empty center with a GPS fix.
             setRadarCenter((current) => current ?? point);
+        },
+    });
+
+    const { status: thermometerLocationStatus } = useOpeningLocation({
+        active: panelView === "thermometer",
+        session: questionSession,
+        hasPoint: thermometerStart !== null,
+        knownPoint: currentLocation,
+        onLocated: (point) => {
+            // The start is captured once and can be re-placed manually; the
+            // finish is never taken from GPS.
+            setThermometerStart((current) => current ?? point);
         },
     });
 
@@ -351,6 +433,25 @@ function App({ toggleDarkMode }: AppProps) {
         else clearQuestionDraft();
         setDraft(next);
     }, [panelView, editingRadarId, radarCenter, radarRadius, draft]);
+
+    useEffect(() => {
+        if (panelView !== "thermometer") return;
+        const next: QuestionDraft | null =
+            thermometerStart === null &&
+            thermometerFinish === null &&
+            thermometerTarget === DEFAULT_THERMOMETER_TARGET
+                ? null
+                : {
+                    kind: "thermometer",
+                    start: thermometerStart,
+                    finish: thermometerFinish,
+                    target: thermometerTarget,
+                };
+        if (sameQuestionDraft(draft, next)) return;
+        if (next) saveQuestionDraft(next);
+        else clearQuestionDraft();
+        setDraft(next);
+    }, [panelView, thermometerStart, thermometerFinish, thermometerTarget, draft]);
 
     useEffect(() => {
         if (!radarCenter) return;
@@ -593,6 +694,69 @@ function App({ toggleDarkMode }: AppProps) {
         setEditingRadarId(null);
     }
 
+    function resetThermometerQuestion() {
+        setThermometerStart(null);
+        setThermometerFinish(null);
+        setThermometerTarget(DEFAULT_THERMOMETER_TARGET);
+        setThermometerPlacing(null);
+        setThermometerError(null);
+        setThermometerPreviewAnswer("keep");
+    }
+
+    function setThermometerEndpointPlacement(endpoint: ThermometerEndpoint | null) {
+        if (endpoint) {
+            setIsPlacingRadar(false);
+            setIsPlacingThermometer(false);
+            setFocusedMarker(null);
+            setShowPopup(false);
+        }
+        setThermometerPlacing(endpoint);
+        setThermometerError(null);
+    }
+
+    function placeThermometerEndpoint(point: CluePoint) {
+        const endpoint = thermometerPlacing;
+        if (!endpoint) return;
+        const other = endpoint === "start" ? thermometerFinish : thermometerStart;
+        if (other && sameThermometerPoint(point, other)) {
+            setThermometerError("Start and finish must be different points.");
+            return;
+        }
+        if (endpoint === "start") setThermometerStart(point);
+        else setThermometerFinish(point);
+        setThermometerPlacing(null);
+        setThermometerError(null);
+    }
+
+    function confirmThermometerCrosshair() {
+        mapRef.current?.stop();
+        const point = readMapCenter(mapRef.current);
+        if (!point) return;
+        placeThermometerEndpoint(point);
+    }
+
+    function saveThermometer(answer: QuestionAnswer) {
+        if (!thermometer || !playableArea || !canAnswerThermometer) return;
+        // Hotter keeps the finish side, Colder excludes it. The shared record
+        // seam produces the same deduction the preview showed.
+        const { clues: next, record } = recordQuestionAnswer(
+            thermometer,
+            clues,
+            playableArea,
+            answer
+        );
+        setClues(next);
+        setAnswerSummary(record);
+        clearQuestionDraft();
+        setDraft(null);
+        resetThermometerQuestion();
+        setPanelView(null);
+    }
+
+    function discardThermometerDraft() {
+        discardDraft(true);
+    }
+
     function discardDraft(closePanelAfter: boolean) {
         clearQuestionDraft();
         setDraft(null);
@@ -601,12 +765,14 @@ function App({ toggleDarkMode }: AppProps) {
         setRadarCenter(null);
         setRadarRadius(DEFAULT_RADAR_RADIUS);
         setIsPlacingRadar(false);
+        resetThermometerQuestion();
         if (closePanelAfter) setPanelView(null);
     }
 
     function setRadarPlacement(placing: boolean) {
         if (placing) {
             setIsPlacingThermometer(false);
+            setThermometerPlacing(null);
             setFocusedMarker(null);
             setShowPopup(false);
         }
@@ -755,6 +921,11 @@ function App({ toggleDarkMode }: AppProps) {
             setIsPlacingRadar(false);
             return;
         }
+        if (thermometerPlacing) {
+            if (crosshairMode) return;
+            placeThermometerEndpoint(point);
+            return;
+        }
         if (isPlacingThermometer) {
             handleThermometerPlacement(e);
             return;
@@ -842,6 +1013,7 @@ function App({ toggleDarkMode }: AppProps) {
         setThermometerFirstPoint(null);
         setThermometerPreview(null);
         setThermometerLength(1);
+        resetThermometerQuestion();
         setFocusedMarker(null);
         setShowPopup(false);
         setPanelView(null);
@@ -922,6 +1094,7 @@ function App({ toggleDarkMode }: AppProps) {
         // the borrowed form fields.
         if (panelView === "radar" && editingRadarId !== null) cancelRadar();
         if (panelView === "radar") setIsPlacingRadar(false);
+        if (panelView === "thermometer") setThermometerPlacing(null);
         setReplacingKind(null);
         // Closing exits the question, so a temporary question layer is dismissed.
         setQuestionCategory(null);
@@ -936,6 +1109,7 @@ function App({ toggleDarkMode }: AppProps) {
         // Navigation never discards the question being configured. Only Ask
         // leaves the question itself and restores the chosen layers.
         if (panelView === "radar") setIsPlacingRadar(false);
+        if (panelView === "thermometer") setThermometerPlacing(null);
         setReplacingKind(null);
         if (view === "ask") setQuestionCategory(null);
         setPanelView(view);
@@ -953,6 +1127,17 @@ function App({ toggleDarkMode }: AppProps) {
             setRadarPreviewAnswer("keep");
             setIsPlacingRadar(false);
             setCapturedLocation(null);
+            setQuestionSession((session) => session + 1);
+        }
+        if (kind === "thermometer") {
+            const saved =
+                resumeSavedDraft && draft?.kind === "thermometer" ? draft : null;
+            setThermometerStart(saved?.start ?? null);
+            setThermometerFinish(saved?.finish ?? null);
+            setThermometerTarget(saved?.target ?? DEFAULT_THERMOMETER_TARGET);
+            setThermometerPlacing(null);
+            setThermometerError(null);
+            setThermometerPreviewAnswer("keep");
             setQuestionSession((session) => session + 1);
         }
         setPanelView(kind);
@@ -990,23 +1175,35 @@ function App({ toggleDarkMode }: AppProps) {
 
     function backToAsk() {
         setQuestionCategory(null);
+        setThermometerPlacing(null);
         setPanelView("ask");
     }
 
     function toggleThermometerPlacement() {
         setIsPlacingRadar(false);
+        setThermometerPlacing(null);
         setIsPlacingThermometer(!isPlacingThermometer);
     }
 
-    const draftSummary = draft?.kind === "radar"
+    const draftSummary: DraftSummary | null = draft?.kind === "radar"
         ? {
-            kind: "radar" as const,
+            kind: "radar",
             label: "Radar",
             detail: draft.center
                 ? `Center pinned · ${draft.radius} mi`
                 : `Radius ${draft.radius} mi`,
         }
-        : null;
+        : draft?.kind === "thermometer"
+            ? {
+                kind: "thermometer",
+                label: "Thermometer",
+                detail: [
+                    `${draft.target} mi target`,
+                    draft.start ? "start pinned" : "start pending",
+                    draft.finish ? "finish pinned" : "finish pending",
+                ].join(" · "),
+            }
+            : null;
     const clueBoundaryCells = layerGroups.flatMap(({ layer, cells }) =>
         cells.flatMap((cell, index) => cell === null
             ? []
@@ -1055,6 +1252,7 @@ function App({ toggleDarkMode }: AppProps) {
                 className={isPlacingRadar ? `${styles.mapWrapper} ${styles.placingRadar}` : styles.mapWrapper}
                 data-landmark-layers={visibleLayers.join(" ")}
                 data-clue-boundaries={clueBoundariesVisible && hasClueBoundaries ? "on" : "off"}
+                data-thermometer-divider={panelView === "thermometer" && thermometerSideAreas ? "on" : "off"}
             >
                 <Map
                     {...viewState}
@@ -1131,6 +1329,63 @@ function App({ toggleDarkMode }: AppProps) {
                             <div className={`${styles.radarPin} ${styles.savedRadarPin}`} style={{ backgroundColor: RADAR_COLOR }} />
                         </Marker>
                     ))}
+                    {thermometerSideAreas && panelView === "thermometer" && (
+                        <Line
+                            coords={thermometerSideAreas.divider}
+                            color={RADAR_COLOR}
+                            width={2}
+                        />
+                    )}
+                    {thermometerOutcomeArea && (
+                        <Source
+                            id="thermometer-outcome-preview"
+                            type="geojson"
+                            data={{ type: "Feature", geometry: thermometerOutcomeArea, properties: {} }}
+                        >
+                            <Layer type="fill" paint={{ "fill-color": OUTCOME_COLOR, "fill-opacity": 0.24 }} />
+                            <Layer type="line" paint={{ "line-color": OUTCOME_COLOR, "line-width": 2 }} />
+                        </Source>
+                    )}
+                    {thermometerStart && (
+                        <Marker
+                            longitude={thermometerStart.longitude}
+                            latitude={thermometerStart.latitude}
+                            anchor="center"
+                        >
+                            <div
+                                data-testid="thermometer-start-pin"
+                                style={{
+                                    width: "16px",
+                                    height: "16px",
+                                    borderRadius: "50%",
+                                    background: THERMOMETER_START_COLOR,
+                                    border: "3px solid #fff",
+                                    boxShadow: "0 0 0 1px rgba(0, 0, 0, 0.45)",
+                                    pointerEvents: "none",
+                                }}
+                            />
+                        </Marker>
+                    )}
+                    {thermometerFinish && (
+                        <Marker
+                            longitude={thermometerFinish.longitude}
+                            latitude={thermometerFinish.latitude}
+                            anchor="center"
+                        >
+                            <div
+                                data-testid="thermometer-finish-pin"
+                                style={{
+                                    width: "16px",
+                                    height: "16px",
+                                    borderRadius: "50%",
+                                    background: THERMOMETER_FINISH_COLOR,
+                                    border: "3px solid #fff",
+                                    boxShadow: "0 0 0 1px rgba(0, 0, 0, 0.45)",
+                                    pointerEvents: "none",
+                                }}
+                            />
+                        </Marker>
+                    )}
                     <GeolocateControl
                         trackUserLocation={true}
                         positionOptions={{
@@ -1365,6 +1620,9 @@ function App({ toggleDarkMode }: AppProps) {
                     </div>
                 </Map>
                 {isPlacingRadar && crosshairMode && <MapCrosshair />}
+                {thermometerPlacing && crosshairMode && (
+                    <MapCrosshair testId="thermometer-crosshair" />
+                )}
                 <SeekerNav
                     clueCount={clues.length}
                     askActive={panelView === "ask" ||
@@ -1449,12 +1707,24 @@ function App({ toggleDarkMode }: AppProps) {
                         )}
                         {panelView === "thermometer" && (
                             <ThermometerPanel
-                                distance={thermometerLength}
-                                onDistanceChange={setThermometerLength}
-                                isPlacing={isPlacingThermometer}
-                                onTogglePlacement={toggleThermometerPlacement}
-                                pairs={thermometerPairs}
-                                onRemove={removeThermometer}
+                                start={thermometerStart}
+                                finish={thermometerFinish}
+                                target={thermometerTarget}
+                                onTargetChange={setThermometerTarget}
+                                placing={thermometerPlacing}
+                                onPlace={setThermometerEndpointPlacement}
+                                onConfirmCrosshair={confirmThermometerCrosshair}
+                                crosshairMode={crosshairMode}
+                                locationStatus={thermometerLocationStatus}
+                                distanceMiles={thermometerMiles}
+                                targetMiles={thermometerTargetMiles}
+                                error={thermometerPanelError}
+                                preview={thermometerOutcomes}
+                                previewAnswer={thermometerPreviewAnswer}
+                                onPreviewAnswerChange={setThermometerPreviewAnswer}
+                                canAnswer={canAnswerThermometer}
+                                onAnswer={saveThermometer}
+                                onDiscard={discardThermometerDraft}
                             />
                         )}
                         {panelView === "layers" && (
