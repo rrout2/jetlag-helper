@@ -4,6 +4,8 @@ export type SeekerNavView = "clues" | "ask" | "layers";
 
 export type SeekerNavProps = {
     clueCount: number;
+    /** Questions waiting for the hider, reachable without opening Ask. */
+    pendingCount: number;
     /** True while Ask or one of its question panels is open. */
     askActive: boolean;
     activeView: string | null;
@@ -14,6 +16,7 @@ export type SeekerNavProps = {
 
 export default function SeekerNav({
     clueCount,
+    pendingCount,
     askActive,
     activeView,
     hintVisible,
@@ -36,6 +39,18 @@ export default function SeekerNav({
                         ×
                     </button>
                 </div>
+            )}
+            {pendingCount > 0 && (
+                <button
+                    type="button"
+                    className={styles.pending}
+                    onClick={() => onOpen("clues")}
+                    data-testid="pending-indicator"
+                    data-pending-count={pendingCount}
+                >
+                    <strong>{pendingCount}</strong>{" "}
+                    {pendingCount === 1 ? "question" : "questions"} awaiting answer
+                </button>
             )}
             <div className={styles.bar} data-testid="nav-bar">
                 <button

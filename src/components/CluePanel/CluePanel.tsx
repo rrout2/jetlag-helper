@@ -6,6 +6,8 @@ import type {
     QuestionAnswer,
     QuestionPreview,
 } from "../../utils/questionOutcome";
+import type { PendingQuestion } from "../../utils/pendingQuestions";
+import { PendingList } from "../SeekerPanel/PendingPanel";
 import { formatRemainingPercent } from "../RemainingAreaBadge/RemainingAreaBadge";
 import styles from "../SeekerPanel/panel.module.css";
 
@@ -16,6 +18,9 @@ export type CluePanelProps = {
     history: readonly ClueHistoryEntry[];
     inspectedClueId: string | null;
     onInspectClue: (id: string | null) => void;
+    pending: readonly PendingQuestion[];
+    onOpenPending: (id: string) => void;
+    onDiscardPending: (id: string) => void;
     conflictClueId: string | null;
     radarCenter: CluePoint | null;
     radarRadius: string;
@@ -25,6 +30,7 @@ export type CluePanelProps = {
     onRadarPlacementChange: (placing: boolean) => void;
     onClose: () => void;
     onSaveRadar: (answer: Clue["answer"]) => void;
+    onSetAsideRadar: () => void;
     onDiscardDraft: () => void;
     editedRadar: RadarClue | null;
     onEditRadar: (clue: RadarClue) => void;
@@ -286,14 +292,26 @@ function RadarForm(props: CluePanelProps) {
                                 data-testid="radar-save-edits">Save changes</button>
                         </div>
                     ) : (
-                        <div className={styles.answers} role="group" aria-label="Record the hider's answer">
-                            {([["keep", "Yes, inside"], ["exclude", "No, outside"]] as const).map(([answer, label]) => (
-                                <button key={answer} type="button" disabled={!canSave} onClick={() => save(answer)}
-                                    data-testid={`radar-save-${answer === "keep" ? "inside" : "outside"}`}>
-                                    <span>Answer</span><strong>{label}</strong>
+                        <>
+                            <div className={styles.setAside}>
+                                <button type="button" className={styles.button} disabled={!canSave}
+                                    onClick={() => canSave && props.onSetAsideRadar()}
+                                    data-testid="radar-save-pending">
+                                    Awaiting answer
                                 </button>
-                            ))}
-                        </div>
+                                <span className={styles.hint}>
+                                    Set the question aside and record the reply later.
+                                </span>
+                            </div>
+                            <div className={styles.answers} role="group" aria-label="Record the hider's answer">
+                                {([["keep", "Yes, inside"], ["exclude", "No, outside"]] as const).map(([answer, label]) => (
+                                    <button key={answer} type="button" disabled={!canSave} onClick={() => save(answer)}
+                                        data-testid={`radar-save-${answer === "keep" ? "inside" : "outside"}`}>
+                                        <span>Answer</span><strong>{label}</strong>
+                                    </button>
+                                ))}
+                            </div>
+                        </>
                     )}
                 </>
             )}
@@ -311,16 +329,31 @@ function RadarForm(props: CluePanelProps) {
 }
 
 function ClueLog(props: CluePanelProps) {
-    if (props.history.length === 0) {
+    const pending = (
+        <PendingList
+            pending={props.pending}
+            activeId={null}
+            onOpen={props.onOpenPending}
+            onDiscard={props.onDiscardPending}
+        />
+    );
+
+    if (props.history.length === 0 && props.clues.length === 0) {
         return (
-            <p className={styles.empty} data-testid="clue-empty">
-                No clues yet. Questions answered from the map appear here.
-            </p>
+            <>
+                {pending}
+                <p className={styles.empty} data-testid="clue-empty">
+                    {props.pending.length > 0
+                        ? "No answered clues yet. Answers appear here."
+                        : "No clues yet. Questions answered from the map appear here."}
+                </p>
+            </>
         );
     }
 
     return (
         <>
+            {pending}
             {props.conflictClueId !== null && (
                 <div className={styles.conflict} role="alert" data-testid="clue-conflict">
                     No area matches all active clues.

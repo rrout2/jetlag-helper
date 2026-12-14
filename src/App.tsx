@@ -92,6 +92,7 @@ import SeekerPanel from "./components/SeekerPanel/SeekerPanel";
 import AskPanel, { type QuestionKind } from "./components/SeekerPanel/AskPanel";
 import LayersPanel from "./components/SeekerPanel/LayersPanel";
 import MatchingPanel from "./components/SeekerPanel/MatchingPanel";
+import PendingQuestionPanel from "./components/SeekerPanel/PendingPanel";
 import ThermometerPanel from "./components/SeekerPanel/ThermometerPanel";
 import RemainingAreaBadge from "./components/RemainingAreaBadge/RemainingAreaBadge";
 import {
@@ -116,6 +117,14 @@ import {
     type ConfiguredQuestion,
     type QuestionAnswer,
 } from "./utils/questionOutcome";
+import {
+    addPendingQuestion,
+    answerPendingQuestion,
+    pendingQuestionTitle,
+    removePendingQuestion,
+    restorePendingQuestion,
+    type PendingQuestion,
+} from "./utils/pendingQuestions";
 import {
     readMapCenter,
     useCrosshairPlacement,
@@ -188,9 +197,9 @@ function matchesRegionAnswer(clue: Clue, target: RegionTarget, answer: Clue["ans
 // Version 1 used endpoint names (with or without "-others") as exclusion keys.
 const THERMO_POINT_NAME_PATTERN = /^tp-(\d+)(?:-others)?$/;
 
-type PanelView = "ask" | "radar" | "clues" | "layers" | "matching" | "thermometer";
+type PanelView = "ask" | "radar" | "clues" | "layers" | "matching" | "thermometer" | "pending";
 
-const PANEL_TITLES: Record<Exclude<PanelView, "clues">, { kicker: string; title: string }> = {
+const PANEL_TITLES: Record<Exclude<PanelView, "clues" | "pending">, { kicker: string; title: string }> = {
     ask: { kicker: "Ask", title: "New question" },
     radar: { kicker: "Ask · Radar", title: "Center & radius" },
     matching: { kicker: "Ask · Matching", title: "Landmark" },
@@ -321,7 +330,15 @@ function App({ toggleDarkMode }: AppProps) {
     );
     const [radarPreviewAnswer, setRadarPreviewAnswer] =
         useState<QuestionAnswer>("keep");
+    // Questions waiting for a reply live beside the clues. They are part of the
+    // saved game but never constrain the search until answered.
+    const [pendingQuestions, setPendingQuestions] = useState<PendingQuestion[]>([]);
+    const [viewingPendingId, setViewingPendingId] = useState<string | null>(null);
     const [answerSummary, setAnswerSummary] = useState<AnswerRecord | null>(null);
+    // Set only when the summary came from a pending question, so Undo also
+    // puts that question back into the queue.
+    const [undoRestoresPending, setUndoRestoresPending] =
+        useState<PendingQuestion | null>(null);
     const radarQuestion = useMemo<ConfiguredQuestion | null>(
         () => radarCenter && radarRadiusMiles !== null
             ? { kind: "radar", center: radarCenter, radiusMiles: radarRadiusMiles }
@@ -455,7 +472,10 @@ function App({ toggleDarkMode }: AppProps) {
         geoControlRef.current?.trigger();
     }, [geoControlRef.current]);
 
-    const gameState = useMemo(() => ({ clues, thermometerPairs }), [clues, thermometerPairs]);
+    const gameState = useMemo(
+        () => ({ clues, thermometerPairs, pendingQuestions }),
+        [clues, thermometerPairs, pendingQuestions]
+    );
     const preferences = useMemo(() => ({
         isDarkMode,
         mapStatus: landmarkLayers[0] ?? MapStatus.NONE,
@@ -473,7 +493,10 @@ function App({ toggleDarkMode }: AppProps) {
 
     useEffect(() => {
         if (!answerSummary) return;
-        const timer = window.setTimeout(() => setAnswerSummary(null), ANSWER_SUMMARY_MS);
+        const timer = window.setTimeout(() => {
+            setAnswerSummary(null);
+            setUndoRestoresPending(null);
+        }, ANSWER_SUMMARY_MS);
         return () => window.clearTimeout(timer);
     }, [answerSummary]);
 
@@ -593,6 +616,7 @@ function App({ toggleDarkMode }: AppProps) {
         );
         setClues(next);
         setAnswerSummary(record);
+        setUndoRestoresPending(null);
         clearQuestionDraft();
         setDraft(null);
         cancelRadar();
@@ -601,10 +625,63 @@ function App({ toggleDarkMode }: AppProps) {
         setPanelView(null);
     }
 
+    /** Freeze the configured Radar question without recording an answer. */
+    function setAsideRadar() {
+        if (!radarQuestion) return;
+        setPendingQuestions((current) => addPendingQuestion(current, radarQuestion));
+        clearQuestionDraft();
+        setDraft(null);
+        cancelRadar();
+        setRadarPreviewAnswer("keep");
+        setQuestionCategory(null);
+        setPanelView(null);
+    }
+
+    function openPending(id: string) {
+        if (!pendingQuestions.some((question) => question.id === id)) return;
+        setViewingPendingId(id);
+        setQuestionCategory(null);
+        setPanelView("pending");
+    }
+
+    function discardPending(id: string) {
+        setPendingQuestions((current) => removePendingQuestion(current, id));
+        if (viewingPendingId === id) {
+            setViewingPendingId(null);
+            setPanelView(null);
+        }
+    }
+
+    function answerPending(id: string, answer: QuestionAnswer) {
+        if (!playableArea) return;
+        const result = answerPendingQuestion(
+            pendingQuestions,
+            id,
+            clues,
+            playableArea,
+            answer
+        );
+        if (!result) return;
+        const answered = pendingQuestions.find((question) => question.id === id) ?? null;
+        setPendingQuestions(result.pending);
+        setClues(result.clues);
+        setAnswerSummary(result.record);
+        setUndoRestoresPending(answered);
+        setViewingPendingId(null);
+        setQuestionCategory(null);
+        setPanelView(null);
+    }
+
     function undoAnswer() {
         if (!answerSummary) return;
         setClues((current) => undoQuestionAnswer(current, answerSummary));
+        if (undoRestoresPending) {
+            setPendingQuestions((current) =>
+                restorePendingQuestion(current, undoRestoresPending)
+            );
+        }
         setAnswerSummary(null);
+        setUndoRestoresPending(null);
     }
 
     function cancelRadar() {
@@ -852,6 +929,7 @@ function App({ toggleDarkMode }: AppProps) {
         ]);
         setClues(saved.clues);
         setThermometerPairs(saved.thermometerPairs ?? []);
+        setPendingQuestions(saved.pendingQuestions ?? []);
     }
 
     function resetTransientQuestionState() {
@@ -869,6 +947,9 @@ function App({ toggleDarkMode }: AppProps) {
         setViewedArchiveId(null);
         setReplacingKind(null);
         setCapturedLocation(null);
+        setViewingPendingId(null);
+        setAnswerSummary(null);
+        setUndoRestoresPending(null);
     }
 
     function resetGameplay() {
@@ -876,6 +957,7 @@ function App({ toggleDarkMode }: AppProps) {
         setDraft(null);
         setClues([]);
         setThermometerPairs([]);
+        setPendingQuestions([]);
         resetTransientQuestionState();
     }
 
@@ -888,7 +970,7 @@ function App({ toggleDarkMode }: AppProps) {
         }
         // Drop any fields only known to later tickets along with this game.
         clearSavedGameRecord();
-        saveState({ clues: [], thermometerPairs: [] });
+        saveState({ clues: [], thermometerPairs: [], pendingQuestions: [] });
         resetGameplay();
         setSettingsAnchorEl(null);
     }
@@ -945,6 +1027,7 @@ function App({ toggleDarkMode }: AppProps) {
         if (panelView === "radar") setIsPlacingRadar(false);
         setReplacingKind(null);
         setInspectedClueId(null);
+        setViewingPendingId(null);
         // Closing exits the question, so a temporary question layer is dismissed.
         setQuestionCategory(null);
         setPanelView(null);
@@ -960,6 +1043,7 @@ function App({ toggleDarkMode }: AppProps) {
         if (panelView === "radar") setIsPlacingRadar(false);
         setReplacingKind(null);
         if (view !== "clues") setInspectedClueId(null);
+        setViewingPendingId(null);
         if (view === "ask") setQuestionCategory(null);
         setPanelView(view);
     }
@@ -1037,14 +1121,26 @@ function App({ toggleDarkMode }: AppProps) {
     );
     const hasClueBoundaries = clueBoundaryCells.length > 0 ||
         thermometerCells.some((cells) => cells.some((cell) => cell !== null));
+    const viewedPending = viewingPendingId === null
+        ? null
+        : pendingQuestions.find((question) => question.id === viewingPendingId) ?? null;
     const panelMeta = panelView === null
         ? null
         : panelView === "clues"
             ? {
-                kicker: `${clues.length} ${clues.length === 1 ? "clue" : "clues"}`,
+                kicker: pendingQuestions.length > 0
+                    ? `${pendingQuestions.length} awaiting · ${clues.length} ${clues.length === 1 ? "clue" : "clues"}`
+                    : `${clues.length} ${clues.length === 1 ? "clue" : "clues"}`,
                 title: "Clue log",
             }
-            : PANEL_TITLES[panelView];
+            : panelView === "pending"
+                ? {
+                    kicker: "Awaiting answer",
+                    title: viewedPending
+                        ? pendingQuestionTitle(viewedPending.question)
+                        : "Question",
+                }
+                : PANEL_TITLES[panelView];
     const highlightedArea = (() => {
         if (!highlightMyPolygon || !currentLocation) return null;
         if (visibleLayers.includes(MapStatus.SUPERVISOR_DISTRICTS)) {
@@ -1401,6 +1497,7 @@ function App({ toggleDarkMode }: AppProps) {
                 {isPlacingRadar && crosshairMode && <MapCrosshair />}
                 <SeekerNav
                     clueCount={clues.length}
+                    pendingCount={pendingQuestions.length}
                     askActive={panelView === "ask" ||
                         (panelView !== null && QUESTION_VIEWS.has(panelView))}
                     activeView={panelView}
@@ -1446,6 +1543,9 @@ function App({ toggleDarkMode }: AppProps) {
                                 history={clueHistory?.newestFirst ?? []}
                                 inspectedClueId={inspectedClueId}
                                 onInspectClue={setInspectedClueId}
+                                pending={pendingQuestions}
+                                onOpenPending={openPending}
+                                onDiscardPending={discardPending}
                                 conflictClueId={conflictClueId}
                                 radarCenter={radarCenter}
                                 radarRadius={radarRadius}
@@ -1458,6 +1558,7 @@ function App({ toggleDarkMode }: AppProps) {
                                 onRadarPlacementChange={setRadarPlacement}
                                 onClose={closePanel}
                                 onSaveRadar={saveRadar}
+                                onSetAsideRadar={setAsideRadar}
                                 onDiscardDraft={() => discardDraft(true)}
                                 editedRadar={editedRadar?.kind === "radar" ? editedRadar : null}
                                 onEditRadar={editRadar}
@@ -1492,6 +1593,14 @@ function App({ toggleDarkMode }: AppProps) {
                                 onTogglePlacement={toggleThermometerPlacement}
                                 pairs={thermometerPairs}
                                 onRemove={removeThermometer}
+                            />
+                        )}
+                        {panelView === "pending" && viewedPending && (
+                            <PendingQuestionPanel
+                                pending={viewedPending}
+                                onAnswer={(answer) => answerPending(viewedPending.id, answer)}
+                                onDiscard={() => discardPending(viewedPending.id)}
+                                onClose={closePanel}
                             />
                         )}
                         {panelView === "layers" && (
