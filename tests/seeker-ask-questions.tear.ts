@@ -27,7 +27,7 @@ export default test<SeekerAction, undefined, { seeker: typeof seeker }>({
         if (step === 1) {
             expect(snapshot.kinds, "ask-matching-records-clue").toEqual(["matching"]);
             expect(snapshot.answers, "matching-answer").toEqual(["exclude"]);
-            expect(snapshot.mapStatus, "matching-category-chosen").toEqual(2);
+            expect(snapshot.landmarkLayers, "question-category-is-temporary").toEqual([]);
             expect(snapshot.remainingOverlay, "matching-narrows-area").toEqual(true);
         }
         if (step === 2) {

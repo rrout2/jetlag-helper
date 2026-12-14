@@ -1,6 +1,7 @@
 import type { Polygon } from "geojson";
 import { DEFAULT_VIEW_STATE } from "../consts/coordinates.ts";
 import { polygonArea, type Area, type Clue, type CluePoint } from "./clues.ts";
+import { normalizeLandmarkLayers, type LandmarkLayer } from "./landmarkLayers.ts";
 
 export const GAME_STORAGE_KEY = "jetlag-helper-state";
 export const PREFERENCES_STORAGE_KEY = "jetlag-helper-preferences";
@@ -30,8 +31,12 @@ export type SavedState = {
 
 export type DisplayPreferences = {
     isDarkMode: boolean;
+    /** Last category chosen through the legacy settings picker. */
     mapStatus: number;
+    /** Chosen landmark categories; a temporary question layer is never stored here. */
+    landmarkLayers: number[];
     overlayVisible: boolean;
+    clueBoundariesVisible: boolean;
     zapperMode: boolean;
     highlightMyPolygon: boolean;
     viewState: ViewState;
@@ -40,7 +45,9 @@ export type DisplayPreferences = {
 export const DEFAULT_DISPLAY_PREFERENCES: DisplayPreferences = {
     isDarkMode: false,
     mapStatus: 0,
+    landmarkLayers: [],
     overlayVisible: true,
+    clueBoundariesVisible: true,
     zapperMode: false,
     highlightMyPolygon: false,
     viewState: DEFAULT_VIEW_STATE,
@@ -208,7 +215,8 @@ function isViewState(value: unknown): value is ViewState {
 
 function hasPreferences(value: unknown): boolean {
     if (!value || typeof value !== "object") return false;
-    return ["isDarkMode", "mapStatus", "overlayVisible", "showEliminatedAreas",
+    return ["isDarkMode", "mapStatus", "landmarkLayers", "overlayVisible",
+        "clueBoundariesVisible", "showEliminatedAreas",
         "zapperMode", "highlightMyPolygon", "viewState"]
         .some((key) => key in value);
 }
@@ -225,16 +233,25 @@ export function loadDisplayPreferences(): DisplayPreferences | null {
         const data = JSON.parse(raw) as
             (Partial<DisplayPreferences> & { showEliminatedAreas?: boolean }) | null;
         if (!hasPreferences(data)) return null;
+        const mapStatus = typeof data?.mapStatus === "number" && Number.isInteger(data.mapStatus)
+            ? data.mapStatus : DEFAULT_DISPLAY_PREFERENCES.mapStatus;
+        // Older saves only knew a single Map category; seed that as one chosen layer.
+        const landmarkLayers: LandmarkLayer[] = Array.isArray(data?.landmarkLayers)
+            ? normalizeLandmarkLayers(data.landmarkLayers)
+            : normalizeLandmarkLayers([mapStatus]);
         return {
             isDarkMode: typeof data?.isDarkMode === "boolean"
                 ? data.isDarkMode : DEFAULT_DISPLAY_PREFERENCES.isDarkMode,
-            mapStatus: typeof data?.mapStatus === "number" && Number.isInteger(data.mapStatus)
-                ? data.mapStatus : DEFAULT_DISPLAY_PREFERENCES.mapStatus,
+            mapStatus,
+            landmarkLayers,
             overlayVisible: typeof data?.overlayVisible === "boolean"
                 ? data.overlayVisible
                 : typeof data?.showEliminatedAreas === "boolean"
                     ? data.showEliminatedAreas
                     : DEFAULT_DISPLAY_PREFERENCES.overlayVisible,
+            clueBoundariesVisible: typeof data?.clueBoundariesVisible === "boolean"
+                ? data.clueBoundariesVisible
+                : DEFAULT_DISPLAY_PREFERENCES.clueBoundariesVisible,
             zapperMode: typeof data?.zapperMode === "boolean"
                 ? data.zapperMode : DEFAULT_DISPLAY_PREFERENCES.zapperMode,
             highlightMyPolygon: typeof data?.highlightMyPolygon === "boolean"

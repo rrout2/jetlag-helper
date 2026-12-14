@@ -1,19 +1,26 @@
 import { MapStatus, type MapStatusType } from "../../consts/mapLayers";
+import type { LandmarkLayer } from "../../utils/landmarkLayers";
 import LandmarkCategoryPicker from "./LandmarkCategoryPicker";
 import styles from "./panel.module.css";
 
 export type LayersPanelProps = {
     overlayVisible: boolean;
     onOverlayVisibleChange: (visible: boolean) => void;
-    mapStatus: MapStatusType;
-    onMapStatusChange: (value: MapStatusType) => void;
+    clueBoundariesVisible: boolean;
+    onClueBoundariesVisibleChange: (visible: boolean) => void;
+    landmarkLayers: readonly LandmarkLayer[];
+    onToggleLandmarkLayer: (layer: LandmarkLayer) => void;
+    onClearLandmarkLayers: () => void;
 };
 
 export default function LayersPanel({
     overlayVisible,
     onOverlayVisibleChange,
-    mapStatus,
-    onMapStatusChange,
+    clueBoundariesVisible,
+    onClueBoundariesVisibleChange,
+    landmarkLayers,
+    onToggleLandmarkLayer,
+    onClearLandmarkLayers,
 }: LayersPanelProps) {
     return (
         <div data-testid="layers-panel">
@@ -28,18 +35,31 @@ export default function LayersPanel({
             >
                 Remaining area <span>{overlayVisible ? "On" : "Off"}</span>
             </button>
-            <span className={styles.label}>Landmark layer</span>
+            <button
+                type="button"
+                role="switch"
+                className={styles.button}
+                aria-checked={clueBoundariesVisible}
+                aria-label={`Clue boundaries ${clueBoundariesVisible ? "on" : "off"}`}
+                onClick={() => onClueBoundariesVisibleChange(!clueBoundariesVisible)}
+                data-testid="layers-boundaries"
+            >
+                Clue boundaries <span>{clueBoundariesVisible ? "On" : "Off"}</span>
+            </button>
+            <span className={styles.label}>Landmark layers</span>
             <LandmarkCategoryPicker
-                value={mapStatus}
-                onChange={onMapStatusChange}
+                values={landmarkLayers}
+                onToggle={(value: MapStatusType) => {
+                    if (value !== MapStatus.NONE) onToggleLandmarkLayer(value as LandmarkLayer);
+                }}
                 testId="layers-category"
             />
             <div className={styles.footer}>
                 <button
                     type="button"
                     className={styles.text}
-                    disabled={mapStatus === MapStatus.NONE}
-                    onClick={() => onMapStatusChange(MapStatus.NONE)}
+                    disabled={landmarkLayers.length === 0}
+                    onClick={onClearLandmarkLayers}
                     data-testid="layers-clear"
                 >
                     Clear landmark layers

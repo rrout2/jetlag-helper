@@ -2,6 +2,7 @@ import { host } from "@anomaly/tear/mbt";
 import type { Browser, Page } from "playwright-core";
 
 import type { SavedState } from "../src/utils/saveState";
+import { MapStatus } from "../src/consts/mapLayers";
 import {
     MARKERS,
     POPUP,
@@ -50,6 +51,11 @@ export type SeekerAction =
     | { op: "askMatchingClue" }
     | { op: "askThermometerClue" }
     | { op: "toggleLayersOverlay" }
+    | { op: "toggleLandmark"; category: number }
+    | { op: "toggleClueBoundaries" }
+    | { op: "clearLandmarks" }
+    | { op: "askMatchingCategory"; category: number }
+    | { op: "answerLandmark"; category: number }
     | { op: "phoneNav" }
     | { op: "phonePickRadar" }
     | { op: "pickRadarAt"; at?: { x: number; y: number } }
@@ -118,9 +124,17 @@ export type SeekerSnapshot = {
     settingsGroups: { appearance: boolean; game: boolean; data: boolean };
     archives: ArchiveRow[];
     savedArchives: { clueCount: number; remainingFraction: number | null }[];
+    /** Saved landmark layer choices. Temporary question layers never appear here. */
+    landmarkLayers: number[];
+    clueBoundariesVisible: boolean;
+    /** Landmark layers currently painted on the map, including a temporary question layer. */
+    visibleLayers: number[];
+    clueBoundariesDrawn: boolean;
+    markerColors: { layer: number; color: string }[];
 };
 
-const PANEL = '[data-testid="clue-panel-body"]';const SOURCE_COLOR = { r: 0x16, g: 0x85, b: 0x79 };
+const PANEL = '[data-testid="clue-panel-body"]';
+const SOURCE_COLOR = { r: 0x16, g: 0x85, b: 0x79 };
 const SOURCE_COLOR_TOLERANCE = 50;
 const DEFAULT_RADAR_POINT = { x: 650, y: 140 };
 const SECOND_RADAR_POINT = { x: 650, y: 500 };
@@ -321,6 +335,67 @@ async function thermometerClue(page: Page) {
     await popup.waitFor({ state: "hidden" });
 }
 
+async function toggleLandmark(page: Page, category: number) {
+    await openLayers(page);
+    await page.locator(`[data-testid="layers-category"][data-category="${category}"]`).click();
+}
+
+async function toggleClueBoundaries(page: Page) {
+    await openLayers(page);
+    await page.getByTestId("layers-boundaries").click();
+}
+
+async function clearLandmarks(page: Page) {
+    await openLayers(page);
+    await page.getByTestId("layers-clear").click();
+}
+
+async function askMatchingCategory(page: Page, category: number) {
+    await openViewNamed(page, "matching");
+    await page.locator(`[data-testid="matching-category"][data-category="${category}"]`).click();
+}
+
+/**
+ * Clicks a visible marker of one category while the question panel stays open,
+ * so the journey proves the temporary layer is still answering the question.
+ */
+async function answerLandmark(page: Page, category: number) {
+    const locate = () => page.evaluate((wanted) => {
+        const panel = document
+            .querySelector('[data-testid="clue-panel-body"]')
+            ?.getBoundingClientRect();
+        const markers = Array.from(
+            document.querySelectorAll(`[data-landmark-layer="${wanted}"]`)
+        );
+        for (const marker of markers) {
+            const rect = marker.getBoundingClientRect();
+            const x = rect.left + rect.width / 2;
+            const y = rect.top + rect.height / 2;
+            if (x <= 0 || y <= 0 || x >= innerWidth || y >= innerHeight) continue;
+            if (panel && x >= panel.left && x <= panel.right && y >= panel.top && y <= panel.bottom) {
+                continue;
+            }
+            const hit = document.elementFromPoint(x, y);
+            if (hit === marker || marker.contains(hit)) return { x, y };
+        }
+        return null;
+    }, category);
+
+    let point = await locate();
+    if (!point) {
+        await page.getByTestId("seeker-panel-collapse").click();
+        await page.locator(`${PANEL}[data-collapsed="true"]`).waitFor();
+        point = await locate();
+    }
+    if (!point) throw new Error(`No visible marker for category ${category}.`);
+
+    await page.mouse.click(point.x, point.y);
+    const popup = page.locator(POPUP);
+    await popup.waitFor();
+    await popup.getByRole("button", { name: "Eliminate", exact: true }).click();
+    await popup.waitFor({ state: "hidden" });
+}
+
 async function toggleRemainingOverlay(page: Page) {
     await openLayers(page);
     await page.getByTestId("layers-overlay").click();
@@ -354,12 +429,7 @@ async function reopenPanel(page: Page) {
 async function askMatchingClue(page: Page) {
     await openViewNamed(page, "matching");
     await page.getByTestId("matching-category").filter({ hasText: "Theaters" }).click();
-    await closeCluePanel(page);
-    await page.locator(MARKERS).first().click();
-    const popup = page.locator(POPUP);
-    await popup.waitFor();
-    await popup.getByRole("button", { name: "Eliminate", exact: true }).click();
-    await popup.waitFor({ state: "hidden" });
+    await answerLandmark(page, MapStatus.THEATERS);
 }
 
 async function askThermometerClue(page: Page) {
@@ -683,6 +753,21 @@ export const seeker = host<
             case "clearLocalData":
                 await clearLocalData(page);
                 break;
+            case "toggleLandmark":
+                await toggleLandmark(page, action.category);
+                break;
+            case "toggleClueBoundaries":
+                await toggleClueBoundaries(page);
+                break;
+            case "clearLandmarks":
+                await clearLandmarks(page);
+                break;
+            case "askMatchingCategory":
+                await askMatchingCategory(page, action.category);
+                break;
+            case "answerLandmark":
+                await answerLandmark(page, action.category);
+                break;
             case "toggleRemainingOverlay":
                 await toggleRemainingOverlay(page);
                 break;
@@ -766,6 +851,17 @@ export const seeker = host<
                 .querySelector('[data-testid="radar-center-pin"]')
                 ?.getBoundingClientRect();
             const sheet = panel?.getBoundingClientRect();
+            const layerRoot = document.querySelector("[data-landmark-layers]");
+            const visibleLayers = (layerRoot?.getAttribute("data-landmark-layers") ?? "")
+                .split(/\s+/)
+                .filter(Boolean)
+                .map(Number);
+            const markerColors = Array.from(
+                document.querySelectorAll("[data-landmark-layer]")
+            ).map((marker) => ({
+                layer: Number(marker.getAttribute("data-landmark-layer")),
+                color: getComputedStyle(marker).backgroundColor,
+            }));
             const pinVisible = Boolean(
                 pin &&
                     pin.top >= 0 &&
@@ -809,6 +905,10 @@ export const seeker = host<
                                 ?.textContent?.replace(/\s+/g, " ").trim() ?? null,
                     })
                 ),
+                visibleLayers,
+                markerColors,
+                clueBoundariesDrawn:
+                    layerRoot?.getAttribute("data-clue-boundaries") === "on",
                 controls: {
                     ask: Boolean(document.querySelector('[data-testid="ask-panel"]')),
                     radar: Boolean(document.querySelector('[data-testid="radar-form"]')),
@@ -852,6 +952,9 @@ export const seeker = host<
                 : [],
             ...mapUi,
             mapStatus: state.preferences?.mapStatus ?? state.saved?.mapStatus ?? null,
+            landmarkLayers: state.preferences?.landmarkLayers ??
+                (state.preferences?.mapStatus ? [state.preferences.mapStatus] : []),
+            clueBoundariesVisible: state.preferences?.clueBoundariesVisible ?? true,
         };
     },
     close: ({ browser }) => browser.close(),
