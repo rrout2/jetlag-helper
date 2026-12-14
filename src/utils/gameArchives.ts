@@ -1,0 +1,201 @@
+import type { Clue } from "./clues.ts";
+import { DRAFT_STORAGE_KEY } from "./questionDraft.ts";
+import {
+    CURRENT_SAVE_VERSION,
+    GAME_STORAGE_KEY,
+    clearLocalData as clearSavedGameAndPreferences,
+    loadSavedGameRecord,
+    type ThermometerPair,
+} from "./saveState.ts";
+
+export const ARCHIVES_STORAGE_KEY = "jetlag-helper-archives";
+
+/** The parts of the active game that every question type shares. */
+export type GameSnapshot = {
+    clues: Clue[];
+    thermometerPairs: ThermometerPair[];
+};
+
+/**
+ * A saved copy of a game. `game` is the active-game record verbatim rather
+ * than a copy of today's fields, so work added by later tickets (drafts,
+ * active walks, layers) travels with the archive and comes back on restore.
+ */
+export type GameArchive = {
+    id: string;
+    archivedAt: string;
+    startedAt: string;
+    clueCount: number;
+    /** Fraction of the playable area still possible; 0 for an empty area. */
+    remainingFraction: number | null;
+    game: Record<string, unknown>;
+    /** The unfinished-question slot, kept opaque for the same reason. */
+    draft?: Record<string, unknown> | null;
+};
+
+const CORE_GAME_KEYS = new Set(["version", "clues", "thermometerPairs"]);
+
+function isTimestamp(value: unknown): value is string {
+    return typeof value === "string" && !Number.isNaN(Date.parse(value));
+}
+
+function hasGameplay(game: GameSnapshot & Record<string, unknown>): boolean {
+    if (Array.isArray(game.clues) && game.clues.length > 0) return true;
+    if (Array.isArray(game.thermometerPairs) && game.thermometerPairs.length > 0) return true;
+    return Object.keys(game).some((key) => !CORE_GAME_KEYS.has(key));
+}
+
+function earliestAnswer(clues: Clue[]): string | null {
+    return clues.reduce<string | null>((earliest, clue) =>
+        isTimestamp(clue.answeredAt) && (!earliest || Date.parse(clue.answeredAt) < Date.parse(earliest))
+            ? clue.answeredAt
+            : earliest, null);
+}
+
+function readStoredRecord(key: string): Record<string, unknown> | null {
+    try {
+        const raw = localStorage.getItem(key);
+        if (!raw) return null;
+        const value = JSON.parse(raw);
+        return value && typeof value === "object" && !Array.isArray(value) ? value : null;
+    } catch (error) {
+        console.error(`Failed to read ${key}:`, error);
+        return null;
+    }
+}
+
+/**
+ * Snapshots the given game. Returns null when there is nothing worth keeping,
+ * so starting the very first game does not create an empty archive row.
+ */
+export function archiveGame(
+    game: GameSnapshot & Record<string, unknown>,
+    remainingFraction: number | null,
+    now: Date = new Date()
+): GameArchive | null {
+    if (!hasGameplay(game)) return null;
+
+    const stored = loadSavedGameRecord();
+    const archivedAt = now.toISOString();
+    const clues = Array.isArray(game.clues) ? game.clues : [];
+    return {
+        id: crypto.randomUUID(),
+        archivedAt,
+        startedAt: earliestAnswer(clues) ?? archivedAt,
+        clueCount: clues.length,
+        remainingFraction: remainingFraction === null
+            ? null
+            : Math.min(1, Math.max(0, remainingFraction)),
+        // Stored fields first so the live state wins, while fields that only
+        // exist in the debounced save (for example a pending draft) survive.
+        game: {
+            ...(stored ?? {}),
+            ...game,
+            version: stored?.version ?? CURRENT_SAVE_VERSION,
+        },
+        draft: readStoredRecord(DRAFT_STORAGE_KEY),
+    };
+}
+
+function isArchive(value: unknown): value is GameArchive {
+    const archive = value as Partial<GameArchive> | null;
+    return Boolean(
+        archive &&
+            typeof archive.id === "string" &&
+            isTimestamp(archive.archivedAt) &&
+            isTimestamp(archive.startedAt) &&
+            typeof archive.clueCount === "number" &&
+            Number.isInteger(archive.clueCount) &&
+            (archive.remainingFraction === null ||
+                (typeof archive.remainingFraction === "number" &&
+                    Number.isFinite(archive.remainingFraction))) &&
+            (archive.draft === undefined ||
+                archive.draft === null ||
+                (typeof archive.draft === "object" && !Array.isArray(archive.draft))) &&
+            archive.game !== null &&
+            typeof archive.game === "object" &&
+            Array.isArray((archive.game as { clues?: unknown }).clues)
+    );
+}
+
+function newestFirst(archives: GameArchive[]): GameArchive[] {
+    return [...archives].sort(
+        (a, b) => Date.parse(b.archivedAt) - Date.parse(a.archivedAt)
+    );
+}
+
+export function loadArchives(): GameArchive[] {
+    try {
+        const raw = localStorage.getItem(ARCHIVES_STORAGE_KEY);
+        if (!raw) return [];
+        const data = JSON.parse(raw);
+        return Array.isArray(data) ? newestFirst(data.filter(isArchive)) : [];
+    } catch (error) {
+        console.error("Failed to load past games:", error);
+        return [];
+    }
+}
+
+export function saveArchives(archives: GameArchive[]) {
+    try {
+        localStorage.setItem(ARCHIVES_STORAGE_KEY, JSON.stringify(newestFirst(archives)));
+    } catch (error) {
+        console.error("Failed to save past games:", error);
+    }
+}
+
+export function appendArchive(archives: GameArchive[], archive: GameArchive): GameArchive[] {
+    return newestFirst([...archives.filter(({ id }) => id !== archive.id), archive]);
+}
+
+export function deleteArchive(archives: GameArchive[], id: string): GameArchive[] {
+    return archives.filter((archive) => archive.id !== id);
+}
+
+/** Writes an archived game back as the active game, ready for the next load. */
+export function restoreGameSnapshot(archive: GameArchive): boolean {
+    try {
+        localStorage.setItem(GAME_STORAGE_KEY, JSON.stringify(archive.game));
+        if (archive.draft === null) localStorage.removeItem(DRAFT_STORAGE_KEY);
+        else if (archive.draft !== undefined) {
+            localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(archive.draft));
+        }
+        return true;
+    } catch (error) {
+        console.error("Failed to restore the past game:", error);
+        return false;
+    }
+}
+
+/** Removes active and archived games plus display preferences. */
+export function clearLocalData() {
+    clearSavedGameAndPreferences();
+    try {
+        localStorage.removeItem(ARCHIVES_STORAGE_KEY);
+        localStorage.removeItem(DRAFT_STORAGE_KEY);
+    } catch (error) {
+        console.error("Failed to clear past games:", error);
+    }
+}
+
+function twoDigits(value: number): string {
+    return String(value).padStart(2, "0");
+}
+
+/** Absolute local date and time, matching the clue log's timestamp style. */
+export function formatArchiveDate(iso: string): string {
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return "Unknown date";
+    return `${date.getFullYear()}-${twoDigits(date.getMonth() + 1)}-${twoDigits(date.getDate())} ` +
+        `${twoDigits(date.getHours())}:${twoDigits(date.getMinutes())}`;
+}
+
+export function formatArchiveRemaining(fraction: number | null): string {
+    if (fraction === null) return "remaining area unknown";
+    const percent = fraction * 100;
+    if (percent === 100) return "100% left";
+    if (percent > 99.95) return ">99% left";
+    if (percent >= 10) return `${Math.round(percent)}% left`;
+    if (percent > 0 && percent < 0.1) return "<0.1% left";
+    return `${percent.toFixed(1)}% left`;
+}
