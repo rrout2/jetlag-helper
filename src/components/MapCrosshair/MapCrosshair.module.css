@@ -1,0 +1,34 @@
+.crosshair {
+    position: absolute;
+    inset: 0;
+    z-index: 9;
+    display: grid;
+    place-items: center;
+    pointer-events: none;
+}
+
+.crosshair::before,
+.crosshair::after {
+    content: "";
+    position: absolute;
+    background: var(--seeker-accent, #d8c88a);
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55);
+}
+
+.crosshair::before {
+    width: 34px;
+    height: 1px;
+}
+
+.crosshair::after {
+    width: 1px;
+    height: 34px;
+}
+
+.ring {
+    width: 16px;
+    height: 16px;
+    border: 2px solid var(--seeker-accent, #d8c88a);
+    border-radius: 50%;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55);
+}

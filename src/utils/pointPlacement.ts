@@ -1,0 +1,172 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { MapRef } from "react-map-gl/mapbox";
+import type { CluePoint } from "./clues.ts";
+
+/**
+ * Shared point-placement seam for every question type:
+ * - a GPS fix is captured once when a question opens,
+ * - a manual crosshair or map click always wins over a later fix,
+ * - phones confirm a crosshair while desktop clicks the map.
+ */
+
+export type LocationStatus =
+    | "idle"
+    | "locating"
+    | "available"
+    | "denied"
+    | "unavailable";
+
+export const LOCATION_TIMEOUT_MS = 8_000;
+export const CROSSHAIR_VIEWPORT_QUERY = "(max-width: 719px)";
+
+const PERMISSION_DENIED = 1;
+
+export function pointFromPosition(coords: {
+    longitude: number;
+    latitude: number;
+}): CluePoint {
+    return { longitude: coords.longitude, latitude: coords.latitude };
+}
+
+/** The human-readable center of the viewport, used by the phone crosshair. */
+export function readMapCenter(
+    map: Pick<MapRef, "getCenter"> | null | undefined
+): CluePoint | null {
+    const center = map?.getCenter();
+    if (!center || !Number.isFinite(center.lng) || !Number.isFinite(center.lat)) {
+        return null;
+    }
+    return { longitude: center.lng, latitude: center.lat };
+}
+
+export function prefersCrosshairPlacement(): boolean {
+    return typeof window !== "undefined" &&
+        typeof window.matchMedia === "function" &&
+        window.matchMedia(CROSSHAIR_VIEWPORT_QUERY).matches;
+}
+
+export function useCrosshairPlacement(): boolean {
+    const [crosshair, setCrosshair] = useState(prefersCrosshairPlacement);
+
+    useEffect(() => {
+        if (typeof window.matchMedia !== "function") return;
+        const query = window.matchMedia(CROSSHAIR_VIEWPORT_QUERY);
+        const update = () => setCrosshair(query.matches);
+        update();
+        query.addEventListener("change", update);
+        return () => query.removeEventListener("change", update);
+    }, []);
+
+    return crosshair;
+}
+
+export function requestCurrentPoint(
+    timeoutMs = LOCATION_TIMEOUT_MS
+): Promise<CluePoint> {
+    return new Promise((resolve, reject) => {
+        if (typeof navigator === "undefined" || !navigator.geolocation) {
+            reject({ code: PERMISSION_DENIED, message: "Location is unavailable." });
+            return;
+        }
+        navigator.geolocation.getCurrentPosition(
+            (position) =>
+                resolve(
+                    pointFromPosition({
+                        longitude: position.coords.longitude,
+                        latitude: position.coords.latitude,
+                    })
+                ),
+            (error) => reject(error),
+            { enableHighAccuracy: true, timeout: timeoutMs, maximumAge: 0 }
+        );
+    });
+}
+
+export type OpeningLocation = {
+    status: LocationStatus;
+    /** Call when a fresh question replaces the current one. */
+    reset: () => void;
+};
+
+/**
+ * Capture one available location when a question opens. The request is
+ * cancelled when the seeker places a point manually, so a delayed fix cannot
+ * overwrite their choice. Later fixes are deliberately never subscribed to.
+ */
+export function useOpeningLocation({
+    active,
+    session,
+    hasPoint,
+    knownPoint,
+    onLocated,
+}: {
+    active: boolean;
+    session: number;
+    hasPoint: boolean;
+    knownPoint: CluePoint | null;
+    onLocated: (point: CluePoint) => void;
+}): OpeningLocation {
+    const [status, setStatus] = useState<LocationStatus>("idle");
+    const captured = useRef(false);
+    const latest = useRef({ knownPoint, onLocated });
+
+    useEffect(() => {
+        latest.current = { knownPoint, onLocated };
+    });
+
+    const reset = useCallback(() => {
+        captured.current = false;
+        setStatus("idle");
+    }, []);
+
+    useEffect(() => {
+        if (!active) {
+            captured.current = false;
+            setStatus("idle");
+            return;
+        }
+        if (hasPoint) {
+            captured.current = true;
+            setStatus("available");
+            return;
+        }
+        if (captured.current) return;
+        captured.current = true;
+        let cancelled = false;
+
+        const known = latest.current.knownPoint;
+        if (known) {
+            latest.current.onLocated(known);
+            setStatus("available");
+            return;
+        }
+
+        setStatus("locating");
+        requestCurrentPoint().then(
+            (point) => {
+                if (cancelled) return;
+                latest.current.onLocated(point);
+                setStatus("available");
+            },
+            (error: { code?: number }) => {
+                if (cancelled) return;
+                setStatus(error?.code === PERMISSION_DENIED ? "denied" : "unavailable");
+            }
+        );
+
+        return () => {
+            cancelled = true;
+        };
+    }, [active, session, hasPoint]);
+
+    // The first render after opening the form happens before the effect runs.
+    // Report the pending capture immediately instead of flashing "idle".
+    const effectiveStatus: LocationStatus =
+        active && hasPoint
+            ? "available"
+            : active && status === "idle"
+                ? "locating"
+                : status;
+
+    return { status: effectiveStatus, reset };
+}

@@ -1,4 +1,5 @@
 import type { Clue } from "./clues.ts";
+import { DRAFT_STORAGE_KEY } from "./questionDraft.ts";
 import {
     CURRENT_SAVE_VERSION,
     GAME_STORAGE_KEY,
@@ -28,6 +29,8 @@ export type GameArchive = {
     /** Fraction of the playable area still possible; 0 for an empty area. */
     remainingFraction: number | null;
     game: Record<string, unknown>;
+    /** The unfinished-question slot, kept opaque for the same reason. */
+    draft?: Record<string, unknown> | null;
 };
 
 const CORE_GAME_KEYS = new Set(["version", "clues", "thermometerPairs"]);
@@ -47,6 +50,18 @@ function earliestAnswer(clues: Clue[]): string | null {
         isTimestamp(clue.answeredAt) && (!earliest || Date.parse(clue.answeredAt) < Date.parse(earliest))
             ? clue.answeredAt
             : earliest, null);
+}
+
+function readStoredRecord(key: string): Record<string, unknown> | null {
+    try {
+        const raw = localStorage.getItem(key);
+        if (!raw) return null;
+        const value = JSON.parse(raw);
+        return value && typeof value === "object" && !Array.isArray(value) ? value : null;
+    } catch (error) {
+        console.error(`Failed to read ${key}:`, error);
+        return null;
+    }
 }
 
 /**
@@ -78,6 +93,7 @@ export function archiveGame(
             ...game,
             version: stored?.version ?? CURRENT_SAVE_VERSION,
         },
+        draft: readStoredRecord(DRAFT_STORAGE_KEY),
     };
 }
 
@@ -93,6 +109,9 @@ function isArchive(value: unknown): value is GameArchive {
             (archive.remainingFraction === null ||
                 (typeof archive.remainingFraction === "number" &&
                     Number.isFinite(archive.remainingFraction))) &&
+            (archive.draft === undefined ||
+                archive.draft === null ||
+                (typeof archive.draft === "object" && !Array.isArray(archive.draft))) &&
             archive.game !== null &&
             typeof archive.game === "object" &&
             Array.isArray((archive.game as { clues?: unknown }).clues)
@@ -137,6 +156,10 @@ export function deleteArchive(archives: GameArchive[], id: string): GameArchive[
 export function restoreGameSnapshot(archive: GameArchive): boolean {
     try {
         localStorage.setItem(GAME_STORAGE_KEY, JSON.stringify(archive.game));
+        if (archive.draft === null) localStorage.removeItem(DRAFT_STORAGE_KEY);
+        else if (archive.draft !== undefined) {
+            localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(archive.draft));
+        }
         return true;
     } catch (error) {
         console.error("Failed to restore the past game:", error);
@@ -149,6 +172,7 @@ export function clearLocalData() {
     clearSavedGameAndPreferences();
     try {
         localStorage.removeItem(ARCHIVES_STORAGE_KEY);
+        localStorage.removeItem(DRAFT_STORAGE_KEY);
     } catch (error) {
         console.error("Failed to clear past games:", error);
     }

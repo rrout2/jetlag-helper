@@ -1,5 +1,6 @@
 import { useRef } from "react";
 import { parseRadarRadius, type Clue, type CluePoint } from "../../utils/clues";
+import type { LocationStatus } from "../../utils/pointPlacement";
 import styles from "../SeekerPanel/panel.module.css";
 
 export type CluePanelProps = {
@@ -14,12 +15,29 @@ export type CluePanelProps = {
     onRadarPlacementChange: (placing: boolean) => void;
     onClose: () => void;
     onSaveRadar: (answer: Clue["answer"]) => void;
+    onDiscardDraft: () => void;
     editedRadar: RadarClue | null;
     onEditRadar: (clue: RadarClue) => void;
     onUpdateClue: (clue: Clue) => void;
     onRemoveClue: (id: string) => void;
     isPlacingRadar: boolean;
+    locationStatus: LocationStatus;
+    crosshairMode: boolean;
+    onConfirmCrosshair: () => void;
 };
+
+function locationText(status: LocationStatus, hasCenter: boolean): string {
+    switch (status) {
+        case "locating":
+            return "Finding your location…";
+        case "denied":
+            return "Location access is off. Pick the center on the map.";
+        case "unavailable":
+            return "Location is unavailable. Pick the center on the map.";
+        default:
+            return hasCenter ? "Center set." : "Pick a center on the map or use your location.";
+    }
+}
 
 type RadarClue = Extract<Clue, { kind: "radar" }>;
 
@@ -105,15 +123,28 @@ function RadarForm(props: CluePanelProps) {
                     onClick={useLocation} data-testid="radar-use-location">
                     Use my location
                 </button>
+                {props.isPlacingRadar && props.crosshairMode && (
+                    <button type="button" className={styles.button}
+                        onClick={props.onConfirmCrosshair}
+                        data-testid="radar-confirm-crosshair">Confirm center</button>
+                )}
                 {props.isPlacingRadar && (
                     <button type="button" className={styles.text} onClick={cancelPick}
                         data-testid="radar-cancel-pick">Cancel pick</button>
                 )}
             </div>
             <p className={styles.direction} data-testid="radar-directions">
-                {props.isPlacingRadar ? "Click the map to pin the center."
+                {props.isPlacingRadar
+                    ? props.crosshairMode
+                        ? "Move the map under the crosshair, then confirm."
+                        : "Click the map to pin the center."
                     : props.radarCenter ? "Center pinned. Check the radius before saving."
                         : "Pick a center on the map or use your location."}
+            </p>
+            <p className={styles.hint} aria-live="polite"
+                data-testid="radar-location-status"
+                data-status={props.locationStatus}>
+                {locationText(props.locationStatus, props.radarCenter !== null)}
             </p>
             {!props.isPlacingRadar && (
                 <>
@@ -174,8 +205,13 @@ function RadarForm(props: CluePanelProps) {
                 </>
             )}
             <div className={styles.footer}>
-                <button type="button" className={styles.text} onClick={props.onClose}
-                    data-testid="radar-cancel">Cancel</button>
+                {props.editedRadar ? (
+                    <button type="button" className={styles.text} onClick={props.onClose}
+                        data-testid="radar-cancel">Cancel edit</button>
+                ) : (
+                    <button type="button" className={styles.text} onClick={props.onDiscardDraft}
+                        data-testid="radar-discard-draft">Discard draft</button>
+                )}
             </div>
         </div>
     );

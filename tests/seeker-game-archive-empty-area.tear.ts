@@ -7,10 +7,13 @@ const ACTIONS: SeekerAction[] = [
     // Two "yes, inside" answers far apart leave no possible area.
     { op: "addRadar", answer: "keep", radius: { preset: 1 }, at: { x: 450, y: 120 } },
     { op: "addRadar", answer: "keep", radius: { preset: 1 }, at: { x: 700, y: 480 } },
+    // An unfinished question belongs to the archived game too.
+    { op: "pickRadarAt" },
     { op: "startNewGame" },
     { op: "openSettings" },
     { op: "viewArchive", index: 0 },
     { op: "restoreArchive", index: 0 },
+    { op: "openAsk" },
     { op: "openSettings" },
 ];
 
@@ -38,28 +41,37 @@ export default test<SeekerAction, undefined, { seeker: typeof seeker }>({
                 "conflict-is-visible").toEqual(true);
         }
         if (step === 4) {
+            expect(snapshot.draft?.kind, "draft-open-before-archive").toEqual("radar");
+        }
+        if (step === 5) {
             expect(snapshot.clues, "fresh-game-clears-empty-game").toEqual(0);
+            expect(snapshot.draft, "fresh-game-clears-draft").toEqual(null);
             expect(snapshot.savedArchives.map(({ remainingFraction }) => remainingFraction),
                 "zero-area-archived-as-zero").toEqual([0]);
         }
-        if (step === 5) {
+        if (step === 6) {
             expect(snapshot.archives.length, "zero-area-archive-listed").toEqual(1);
             expect(snapshot.archives[0].clueCount, "zero-area-clue-count").toEqual(2);
             expect(snapshot.archives[0].remaining, "zero-area-shown-as-zero")
                 .toEqual("0.0% left");
         }
-        if (step === 6) {
+        if (step === 7) {
             expect(snapshot.archives[0].details?.includes("Radar"), "zero-area-viewable")
                 .toEqual(true);
             expect(snapshot.clues, "viewing-zero-area-keeps-active-game").toEqual(0);
         }
-        if (step === 7) {
+        if (step === 8) {
             expect(snapshot.clues, "zero-area-game-restored").toEqual(2);
+            expect(snapshot.draft?.kind, "archived-draft-restored").toEqual("radar");
             expect(snapshot.remainingText?.includes("No possible area"),
                 "restored-conflict-visible").toEqual(true);
             expect(snapshot.savedArchives, "empty-fresh-game-not-archived").toEqual([]);
         }
-        if (step === 8) {
+        if (step === 9) {
+            expect(snapshot.draftBanner, "restored-draft-banner-visible").toEqual(true);
+            expect(snapshot.panel, "ask-open-after-restore").toEqual("ask");
+        }
+        if (step === 10) {
             expect(snapshot.settingsGroups.game, "settings-open-after-zero-restore").toEqual(true);
             expect(snapshot.archives, "restored-archive-consumed").toEqual([]);
         }

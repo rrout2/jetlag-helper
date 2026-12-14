@@ -3,6 +3,7 @@ import type { Browser, Page } from "playwright-core";
 
 import type { SavedState } from "../src/utils/saveState";
 import { MapStatus } from "../src/consts/mapLayers";
+import { DRAFT_STORAGE_KEY, type QuestionDraft } from "../src/utils/questionDraft";
 import {
     MARKERS,
     POPUP,
@@ -67,7 +68,27 @@ export type SeekerAction =
     | { op: "viewArchive"; index: number }
     | { op: "restoreArchive"; index: number }
     | { op: "deleteArchive"; index: number }
-    | { op: "clearLocalData" };
+    | { op: "clearLocalData" }
+    | { op: "mockLocation"; mode: LocationMode }
+    | { op: "resolveLocation" }
+    | { op: "moveLocation"; at: { latitude: number; longitude: number } }
+    | { op: "openRadarPrompt" }
+    | { op: "resumeDraft" }
+    | { op: "discardSavedDraft" }
+    | { op: "discardDraftAndStart" }
+    | { op: "discardRadarDraft" }
+    | { op: "closePanel" }
+    | { op: "setRadarRadius"; preset?: number; custom?: string }
+    | {
+          op: "phoneConfirmCrosshair";
+          drag?: { dx: number; dy: number };
+      };
+
+export type LocationMode = "fixed" | "moving" | "denied" | "delayed";
+
+const LOCATION_A = { latitude: 37.7749, longitude: -122.4194 };
+const LOCATION_B = { latitude: 37.7849, longitude: -122.4094 };
+const LOCATION_C = { latitude: 37.7649, longitude: -122.4294 };
 
 type ClueRow = {
     kind: string | null;
@@ -124,6 +145,13 @@ export type SeekerSnapshot = {
     settingsGroups: { appearance: boolean; game: boolean; data: boolean };
     archives: ArchiveRow[];
     savedArchives: { clueCount: number; remainingFraction: number | null }[];
+    /** The single persisted draft slot, read back from storage. */
+    draft: QuestionDraft | null;
+    locationStatus: string | null;
+    draftPrompt: boolean;
+    draftBanner: boolean;
+    crosshair: boolean;
+    confirmCrosshair: boolean;
     /** Saved landmark layer choices. Temporary question layers never appear here. */
     landmarkLayers: number[];
     clueBoundariesVisible: boolean;
@@ -145,13 +173,25 @@ async function panelView(page: Page): Promise<string | null> {
         document.querySelector(selector)?.getAttribute("data-panel-view") ?? null, PANEL);
 }
 
+async function settleDraftPrompt(page: Page) {
+    if (await page.getByTestId("draft-replace").count()) {
+        await page.getByTestId("draft-discard-and-start").click();
+    }
+}
+
+async function chooseAsk(page: Page, view: "radar" | "matching" | "thermometer") {
+    await page.getByTestId(`ask-${view}`).click();
+    await settleDraftPrompt(page);
+    await page.locator(`${PANEL}[data-panel-view="${view}"]`).waitFor();
+}
+
 async function openView(page: Page, view: "radar" | "clues") {
     if ((await panelView(page)) !== view) {
         if (view === "clues") {
             await page.getByTestId("nav-clues").click();
         } else {
             if ((await panelView(page)) !== "ask") await page.getByTestId("nav-ask").click();
-            await page.getByTestId("ask-radar").click();
+            await chooseAsk(page, "radar");
         }
     }
     await page.locator(`${PANEL}[data-panel-view="${view}"]`).waitFor();
@@ -162,14 +202,16 @@ async function openAsk(page: Page) {
     await page.locator(`${PANEL}[data-panel-view="ask"]`).waitFor();
 }
 
-async function openViewNamed(page: Page, view: "ask" | "matching" | "thermometer") {
+async function openViewNamed(
+    page: Page,
+    view: "ask" | "radar" | "matching" | "thermometer"
+) {
     if (view === "ask") {
         await openAsk(page);
         return;
     }
     await openAsk(page);
-    await page.getByTestId(`ask-${view}`).click();
-    await page.locator(`${PANEL}[data-panel-view="${view}"]`).waitFor();
+    await chooseAsk(page, view);
 }
 
 async function openLayers(page: Page) {
@@ -238,6 +280,40 @@ async function rapidChangesThenReload(page: Page, index: number) {
     await openClues(page);
 }
 
+async function confirmCrosshair(
+    page: Page,
+    drag?: { dx: number; dy: number }
+) {
+    await page.getByTestId("radar-pick-map").click();
+    await page.getByTestId("radar-crosshair").waitFor();
+    if (drag) {
+        const start = { x: 195, y: 210 };
+        await page.mouse.move(start.x, start.y);
+        await page.mouse.down();
+        await page.mouse.move(start.x + drag.dx, start.y + drag.dy, { steps: 8 });
+        await page.mouse.up();
+        // Let map inertia settle before the seeker confirms the crosshair.
+        await page.clock.fastForward(1_000);
+    }
+    await page.getByTestId("radar-confirm-crosshair").click();
+    await page.getByTestId("radar-directions").filter({ hasText: "Center pinned" }).waitFor();
+    await page.waitForFunction(([pinSelector, panelSelector]) => {
+        const pin = document.querySelector(pinSelector)?.getBoundingClientRect();
+        const sheet = document.querySelector(panelSelector)?.getBoundingClientRect();
+        return Boolean(
+            pin &&
+                sheet &&
+                pin.top >= 0 &&
+                pin.left >= 0 &&
+                pin.right <= innerWidth &&
+                pin.bottom <= innerHeight &&
+                (pin.bottom <= sheet.top ||
+                    pin.right <= sheet.left ||
+                    pin.left >= sheet.right)
+        );
+    }, ['[data-testid="radar-center-pin"]', PANEL]);
+}
+
 async function pinOnPhone(page: Page) {
     await page.setViewportSize({ width: 320, height: 568 });
     for (const view of ["closed", "clues", "radar"] as const) {
@@ -259,16 +335,8 @@ async function pinOnPhone(page: Page) {
     }
 
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.getByTestId("radar-pick-map").click();
-    // The bottom sheet leaves the upper map tappable while the pin is placed.
-    await page.mouse.click(203, 200);
-    await page.getByTestId("radar-directions").filter({ hasText: "Center pinned" }).waitFor();
-    await page.waitForFunction(([pinSelector, panelSelector]) => {
-        const pin = document.querySelector(pinSelector)?.getBoundingClientRect();
-        const sheet = document.querySelector(panelSelector)?.getBoundingClientRect();
-        return pin && sheet && pin.bottom <= sheet.top && pin.top >= 0 &&
-            pin.left >= 0 && pin.right <= innerWidth;
-    }, ['[data-testid="radar-center-pin"]', PANEL]);
+    // The crosshair replaces tap-to-place so a finger never hides the point.
+    await confirmCrosshair(page);
     await page.getByTestId("radar-save-inside").click();
 }
 
@@ -452,7 +520,7 @@ async function askThermometerClue(page: Page) {
 }
 
 async function pickRadarAt(page: Page, at: { x: number; y: number } = DEFAULT_RADAR_POINT) {
-    await openViewNamed(page, "radar");
+    if ((await panelView(page)) !== "radar") await openView(page, "radar");
     await page.getByTestId("radar-pick-map").click();
     await page.getByTestId("radar-directions").filter({ hasText: "Click the map" }).waitFor();
     await page.mouse.click(at.x, at.y);
@@ -460,7 +528,8 @@ async function pickRadarAt(page: Page, at: { x: number; y: number } = DEFAULT_RA
 }
 
 async function phonePickRadar(page: Page) {
-    await pickRadarAt(page, { x: 203, y: 200 });
+    await openViewNamed(page, "radar");
+    await confirmCrosshair(page);
     await page.waitForFunction(([pinSelector, panelSelector]) => {
         const pin = document.querySelector(pinSelector)?.getBoundingClientRect();
         const sheet = document.querySelector(panelSelector)?.getBoundingClientRect();
@@ -561,6 +630,138 @@ async function clearLocalData(page: Page) {
     await markReload(page);
     await page.getByTestId("clear-data-confirm").click();
     await waitForReload(page);
+}
+
+async function mockLocation(page: Page, mode: LocationMode) {
+    await page.evaluate(({ mode, point }) => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const scope = window as any;
+        const watchers = new Set<(position: unknown) => void>();
+        let current = {
+            coords: { ...point, accuracy: 8 },
+            timestamp: Date.now(),
+        };
+        const geo = {
+            getCurrentPosition(
+                success: (position: unknown) => void,
+                error?: (reason: { code: number; message: string }) => void
+            ) {
+                if (mode === "denied") {
+                    error?.({ code: 1, message: "denied" });
+                    return;
+                }
+                if (mode === "delayed") {
+                    scope.__resolveLocation = () => success(current);
+                    return;
+                }
+                success(current);
+            },
+            watchPosition(success: (position: unknown) => void) {
+                watchers.add(success);
+                success(current);
+                return watchers.size;
+            },
+            clearWatch() {},
+        };
+        scope.__geoMode = mode;
+        scope.__emitLocation = (latitude: number, longitude: number) => {
+            current = { coords: { latitude, longitude, accuracy: 8 }, timestamp: Date.now() };
+            watchers.forEach((success) => success(current));
+        };
+        Object.defineProperty(navigator, "geolocation", {
+            configurable: true,
+            value: geo,
+        });
+    }, { mode, point: LOCATION_A });
+
+    if (mode === "fixed" || mode === "moving") {
+        await page.context().grantPermissions(["geolocation"]);
+        await page.context().setGeolocation(LOCATION_A);
+    }
+}
+
+async function resolveLocation(page: Page) {
+    await page.evaluate(() => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (window as any).__resolveLocation?.();
+    });
+}
+
+async function moveLocation(
+    page: Page,
+    at: { latitude: number; longitude: number }
+) {
+    await page.evaluate(({ latitude, longitude }) => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (window as any).__emitLocation?.(latitude, longitude);
+    }, at);
+    try {
+        await page.context().setGeolocation(at);
+    } catch {
+        // The page-level watchers still receive the fix when permissions are off.
+    }
+}
+
+async function openRadarPrompt(page: Page) {
+    await openAsk(page);
+    await page.getByTestId("ask-radar").click();
+    await page
+        .locator(`${PANEL}[data-panel-view="radar"], [data-testid="draft-replace"]`)
+        .waitFor();
+    if (await page.locator(`${PANEL}[data-panel-view="radar"]`).count()) {
+        const mode = await page.evaluate(() => {
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            return (window as any).__geoMode as string | undefined;
+        });
+        if (mode === "fixed" || mode === "moving") {
+            await page.getByTestId("radar-center-pin").waitFor();
+        }
+    }
+}
+
+async function resumeDraft(page: Page) {
+    await page.getByTestId("draft-resume").click();
+    await page.locator(`${PANEL}[data-panel-view="radar"]`).waitFor();
+}
+
+async function discardSavedDraft(page: Page) {
+    await page.getByTestId("draft-discard").click();
+    await page.getByTestId("draft-banner").waitFor({ state: "detached" });
+}
+
+async function discardDraftAndStart(page: Page) {
+    await page.getByTestId("draft-discard-and-start").click();
+    await page
+        .locator(
+            `${PANEL}:is([data-panel-view="radar"], [data-panel-view="matching"], [data-panel-view="thermometer"])`
+        )
+        .waitFor();
+}
+
+async function discardRadarDraft(page: Page) {
+    await page.getByTestId("radar-discard-draft").click();
+    await page.locator(PANEL).waitFor({ state: "detached" });
+}
+
+async function closeSeekerPanel(page: Page) {
+    await page.getByTestId("clue-panel-close").click();
+    await page.locator(PANEL).waitFor({ state: "detached" });
+}
+
+async function setRadarRadius(
+    page: Page,
+    action: Extract<SeekerAction, { op: "setRadarRadius" }>
+) {
+    await openView(page, "radar");
+    if (action.preset !== undefined) {
+        await page
+            .locator(
+                `[data-testid="radar-radius-preset"][data-preset-miles="${action.preset}"]`
+            )
+            .click();
+    } else if (action.custom !== undefined) {
+        await page.getByTestId("radar-radius").fill(action.custom);
+    }
 }
 
 /**
@@ -774,16 +975,51 @@ export const seeker = host<
             case "fitRemaining":
                 await fitRemaining(page);
                 break;
+            case "mockLocation":
+                await mockLocation(page, action.mode);
+                break;
+            case "resolveLocation":
+                await resolveLocation(page);
+                break;
+            case "moveLocation":
+                await moveLocation(page, action.at);
+                break;
+            case "openRadarPrompt":
+                await openRadarPrompt(page);
+                break;
+            case "resumeDraft":
+                await resumeDraft(page);
+                break;
+            case "discardSavedDraft":
+                await discardSavedDraft(page);
+                break;
+            case "discardDraftAndStart":
+                await discardDraftAndStart(page);
+                break;
+            case "discardRadarDraft":
+                await discardRadarDraft(page);
+                break;
+            case "closePanel":
+                await closeSeekerPanel(page);
+                break;
+            case "setRadarRadius":
+                await setRadarRadius(page, action);
+                break;
+            case "phoneConfirmCrosshair":
+                await confirmCrosshair(page, action.drag);
+                break;
         }
         await page.clock.fastForward(SAVE_DELAY_MS);
     },
     async observe({ page }) {
         await page.locator('[data-testid="remaining-percent"]').waitFor();
-        const state = await page.evaluate(() => {
+        const state = await page.evaluate((draftKey) => {
             const raw = localStorage.getItem("jetlag-helper-state");
             const saved = raw ? (JSON.parse(raw) as SavedState & { version: number }) : null;
             const preferencesRaw = localStorage.getItem("jetlag-helper-preferences");
             const preferences = preferencesRaw ? JSON.parse(preferencesRaw) : null;
+            const draftRaw = localStorage.getItem(draftKey);
+            const draft = draftRaw ? JSON.parse(draftRaw) : null;
             const rows = Array.from(document.querySelectorAll('[data-testid="clue-row"]')).map(
                 (row) => ({
                     kind: row.getAttribute("data-clue-kind"),
@@ -802,12 +1038,17 @@ export const seeker = host<
                 saved,
                 preferences,
                 archivesRaw: localStorage.getItem("jetlag-helper-archives"),
+                draft,
                 rows,
                 panel:
                     document
                         .querySelector('[data-testid="clue-panel-body"]')
                         ?.getAttribute("data-panel-view") ?? null,
                 conflict: Boolean(document.querySelector('[data-testid="clue-conflict"]')),
+                locationStatus:
+                    document
+                        .querySelector('[data-testid="radar-location-status"]')
+                        ?.getAttribute("data-status") ?? null,
                 remainingText:
                     document
                         .querySelector('[data-testid="remaining-percent"]')
@@ -820,7 +1061,7 @@ export const seeker = host<
                     return badge ? !badge.disabled : false;
                 })(),
             };
-        });
+        }, DRAFT_STORAGE_KEY);
 
         const clues = state.saved?.clues ?? [];
         const activeClues = clues.filter((clue) => clue.enabled).length;
@@ -905,6 +1146,12 @@ export const seeker = host<
                                 ?.textContent?.replace(/\s+/g, " ").trim() ?? null,
                     })
                 ),
+                draftPrompt: Boolean(document.querySelector('[data-testid="draft-replace"]')),
+                draftBanner: Boolean(document.querySelector('[data-testid="draft-banner"]')),
+                crosshair: Boolean(document.querySelector('[data-testid="radar-crosshair"]')),
+                confirmCrosshair: Boolean(
+                    document.querySelector('[data-testid="radar-confirm-crosshair"]')
+                ),
                 visibleLayers,
                 markerColors,
                 clueBoundariesDrawn:
@@ -950,6 +1197,8 @@ export const seeker = host<
                     remainingFraction: archive.remainingFraction,
                 }))
                 : [],
+            draft: state.draft as QuestionDraft | null,
+            locationStatus: state.locationStatus,
             ...mapUi,
             mapStatus: state.preferences?.mapStatus ?? state.saved?.mapStatus ?? null,
             landmarkLayers: state.preferences?.landmarkLayers ??

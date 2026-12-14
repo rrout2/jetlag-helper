@@ -17,6 +17,7 @@ import {
     restoreGameSnapshot,
     saveArchives,
 } from "../src/utils/gameArchives.ts";
+import { DRAFT_STORAGE_KEY } from "../src/utils/questionDraft.ts";
 import type { Clue } from "../src/utils/clues.ts";
 
 const RADAR: Clue = {
@@ -147,6 +148,33 @@ test("clearing local data removes games, archives and preferences", (t) => {
         [PREFERENCES_STORAGE_KEY]: { isDarkMode: true },
         [`${GAME_STORAGE_KEY}-recovery`]: { version: 2 },
         [ARCHIVES_STORAGE_KEY]: [],
+    });
+    clearLocalData();
+    assert.deepEqual([...stored.keys()], []);
+});
+
+test("an unfinished question draft travels with the archive and comes back on restore", (t) => {
+    const draft = { kind: "radar", center: { longitude: -122.4, latitude: 37.7 }, radius: "2" };
+    useStorage(t, {
+        [GAME_STORAGE_KEY]: { version: 2, clues: [RADAR], thermometerPairs: [] },
+        [DRAFT_STORAGE_KEY]: draft,
+    });
+    const archive = archiveGame({ clues: [RADAR], thermometerPairs: [] }, 0.3);
+    assert.ok(archive);
+    assert.deepEqual(archive.draft, draft);
+
+    saveArchives([archive]);
+    // The displaced game has no draft, so restoring must clear the active slot.
+    localStorage.removeItem(DRAFT_STORAGE_KEY);
+    const [loaded] = loadArchives();
+    assert.equal(restoreGameSnapshot(loaded), true);
+    assert.deepEqual(JSON.parse(localStorage.getItem(DRAFT_STORAGE_KEY) as string), draft);
+});
+
+test("clearing local data removes an unfinished draft", (t) => {
+    const stored = useStorage(t, {
+        [GAME_STORAGE_KEY]: { version: 2, clues: [RADAR], thermometerPairs: [] },
+        [DRAFT_STORAGE_KEY]: { kind: "radar", center: null, radius: "1" },
     });
     clearLocalData();
     assert.deepEqual([...stored.keys()], []);
