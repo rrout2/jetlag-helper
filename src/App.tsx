@@ -49,7 +49,8 @@ import {
     FARMERS_MARKETS,
     FOREIGN_CONSULATES,
 } from "./consts/coordinates";
-import { loadSavedState, saveState } from "./utils/saveState";
+import { loadDisplayPreferences, loadSavedState, saveDisplayPreferences, saveState } from "./utils/saveState";
+import { useDelayedSave } from "./utils/localPersistence";
 import {
     loadSupervisorDistricts,
     supervisorDistrictsUrl,
@@ -283,6 +284,14 @@ function App({ toggleDarkMode }: AppProps) {
 
     useEffect(() => {
         const saved = loadSavedState();
+        const preferences = loadDisplayPreferences();
+        if (preferences) {
+            setMapStatus(preferences.mapStatus as MapStatusType);
+            setOverlayVisible(preferences.overlayVisible);
+            setZapperMode(preferences.zapperMode);
+            setHighlightMyPolygon(preferences.highlightMyPolygon);
+            setViewState(preferences.viewState);
+        }
         if (!saved) return;
         // Reserve saved endpoint names, including names kept alive only by
         // retained elimination records (plain and `-others`), so a new point
@@ -297,14 +306,6 @@ function App({ toggleDarkMode }: AppProps) {
         setClues(saved.clues);
         if (saved.thermometerPairs)
             setThermometerPairs(saved.thermometerPairs);
-        if (saved.mapStatus !== undefined)
-            setMapStatus(saved.mapStatus as MapStatusType);
-        if (saved.overlayVisible !== undefined) setOverlayVisible(saved.overlayVisible);
-        if (saved.zapperMode !== undefined)
-            setZapperMode(saved.zapperMode);
-        if (saved.highlightMyPolygon !== undefined)
-            setHighlightMyPolygon(saved.highlightMyPolygon);
-        if (saved.viewState) setViewState(saved.viewState);
     }, []);
 
     useEffect(() => {
@@ -319,35 +320,19 @@ function App({ toggleDarkMode }: AppProps) {
         geoControlRef.current?.trigger();
     }, [geoControlRef.current]);
 
-    useEffect(() => {
-        function flushSave() {
-            saveState({
-                clues,
-                thermometerPairs,
-                mapStatus,
-                overlayVisible,
-                zapperMode,
-                highlightMyPolygon,
-                isDarkMode,
-                viewState,
-            });
-        }
-        const timer = setTimeout(flushSave, 1000);
-        window.addEventListener("pagehide", flushSave);
-        return () => {
-            clearTimeout(timer);
-            window.removeEventListener("pagehide", flushSave);
-        };
-    }, [
-        clues,
-        thermometerPairs,
+    const gameState = useMemo(() => ({ clues, thermometerPairs }), [clues, thermometerPairs]);
+    const preferences = useMemo(() => ({
+        isDarkMode,
         mapStatus,
         overlayVisible,
         zapperMode,
         highlightMyPolygon,
-        isDarkMode,
         viewState,
-    ]);
+    }), [isDarkMode, mapStatus, overlayVisible, zapperMode, highlightMyPolygon, viewState]);
+    // Display preferences are saved separately from the game, and both flush
+    // their latest value when the page is hidden or closed.
+    useDelayedSave(gameState, saveState);
+    useDelayedSave(preferences, saveDisplayPreferences);
 
     useEffect(() => {
         setShowPopup(false);
@@ -450,6 +435,7 @@ function App({ toggleDarkMode }: AppProps) {
         const { kind, label, area, sourceKey, location } = focusedTarget;
         const newClue: Clue = {
             id: crypto.randomUUID(), kind, label, area, sourceKey, location, answer, enabled: true,
+            answeredAt: new Date().toISOString(),
         };
         setClues((current) => {
             if (current.some((clue) => clue.enabled && matchesRegionAnswer(clue, focusedTarget, answer))) {
@@ -473,6 +459,7 @@ function App({ toggleDarkMode }: AppProps) {
         } else {
             const clue: Clue = {
                 id: crypto.randomUUID(), kind: "radar", label: "Radar", enabled: true, ...radar,
+                answeredAt: new Date().toISOString(),
             };
             setClues((current) => [...current, clue]);
         }

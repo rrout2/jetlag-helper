@@ -29,6 +29,8 @@ type ClueBase = {
     label: string;
     answer: "keep" | "exclude";
     enabled: boolean;
+    /** When the answer was recorded. Legacy migrated clues may predate timestamps. */
+    answeredAt?: string;
 };
 
 export type Clue = ClueBase &
