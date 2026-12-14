@@ -65,6 +65,7 @@ import {
 import Line from "./components/Line/Line";
 import type { FeatureCollection } from "geojson";
 import CluePanel from "./components/CluePanel/CluePanel";
+import MapCrosshair from "./components/MapCrosshair/MapCrosshair";
 import SeekerNav from "./components/SeekerNav/SeekerNav";
 import SeekerPanel from "./components/SeekerPanel/SeekerPanel";
 import AskPanel, { type QuestionKind } from "./components/SeekerPanel/AskPanel";
@@ -77,6 +78,19 @@ import {
     remainingFraction, searchAreaForClues,
     type Area, type Clue, type CluePoint,
 } from "./utils/clues";
+import {
+    clearQuestionDraft,
+    loadQuestionDraft,
+    sameQuestionDraft,
+    saveQuestionDraft,
+    type QuestionDraft,
+    type RadarDraft,
+} from "./utils/questionDraft";
+import {
+    readMapCenter,
+    useCrosshairPlacement,
+    useOpeningLocation,
+} from "./utils/pointPlacement";
 import {
     loadPlayableArea,
     playableAreaUrl,
@@ -175,10 +189,24 @@ function App({ toggleDarkMode }: AppProps) {
     const [currentLocation, setCurrentLocation] = useState<CluePoint | null>(null);
     const [clues, setClues] = useState<Clue[]>([]);
     const [overlayVisible, setOverlayVisible] = useState(true);
-    const [radarCenter, setRadarCenter] = useState<CluePoint | null>(null);
-    const [radarRadius, setRadarRadius] = useState(DEFAULT_RADAR_RADIUS);
+    // One persisted draft slot. Later question types extend its union without
+    // changing the storage key or the game state.
+    const [initialDraft] = useState<QuestionDraft | null>(loadQuestionDraft);
+    const initialRadarDraft: RadarDraft | null =
+        initialDraft?.kind === "radar" ? initialDraft : null;
+    const [draft, setDraft] = useState<QuestionDraft | null>(initialDraft);
+    const [replacingKind, setReplacingKind] = useState<QuestionKind | null>(null);
+    const [questionSession, setQuestionSession] = useState(0);
+    const [capturedLocation, setCapturedLocation] = useState<CluePoint | null>(null);
+    const [radarCenter, setRadarCenter] = useState<CluePoint | null>(
+        initialRadarDraft?.center ?? null
+    );
+    const [radarRadius, setRadarRadius] = useState(
+        initialRadarDraft?.radius ?? DEFAULT_RADAR_RADIUS
+    );
     const [isPlacingRadar, setIsPlacingRadar] = useState(false);
     const [editingRadarId, setEditingRadarId] = useState<string | null>(null);
+    const crosshairMode = useCrosshairPlacement();
     const [zapperMode, setZapperMode] = useState(false);
     const [highlightMyPolygon, setHighlightMyPolygon] = useState(false);
     // TODO: remove in favor of focusedMarker
@@ -234,6 +262,32 @@ function App({ toggleDarkMode }: AppProps) {
             : null,
         [radarCenter, radarRadiusMiles, playableArea]
     );
+
+    const { status: locationStatus } = useOpeningLocation({
+        active: panelView === "radar" && editingRadarId === null,
+        session: questionSession,
+        hasPoint: radarCenter !== null,
+        knownPoint: currentLocation,
+        onLocated: (point) => {
+            setCapturedLocation(point);
+            // A manual pick wins: only fill an empty center with a GPS fix.
+            setRadarCenter((current) => current ?? point);
+        },
+    });
+
+    useEffect(() => {
+        // Only the new-question form writes the draft. Editing an existing clue
+        // borrows the same fields but must never replace saved work.
+        if (panelView !== "radar" || editingRadarId !== null) return;
+        const next: QuestionDraft | null =
+            radarCenter === null && radarRadius === DEFAULT_RADAR_RADIUS
+                ? null
+                : { kind: "radar", center: radarCenter, radius: radarRadius };
+        if (sameQuestionDraft(draft, next)) return;
+        if (next) saveQuestionDraft(next);
+        else clearQuestionDraft();
+        setDraft(next);
+    }, [panelView, editingRadarId, radarCenter, radarRadius, draft]);
 
     useEffect(() => {
         if (!radarCenter) return;
@@ -476,6 +530,8 @@ function App({ toggleDarkMode }: AppProps) {
                 answeredAt: new Date().toISOString(),
             };
             setClues((current) => [...current, clue]);
+            clearQuestionDraft();
+            setDraft(null);
         }
         cancelRadar();
         setPanelView("clues");
@@ -483,8 +539,20 @@ function App({ toggleDarkMode }: AppProps) {
 
     function cancelRadar() {
         setRadarCenter(null);
+        setRadarRadius(DEFAULT_RADAR_RADIUS);
         setIsPlacingRadar(false);
         setEditingRadarId(null);
+    }
+
+    function discardDraft(closePanelAfter: boolean) {
+        clearQuestionDraft();
+        setDraft(null);
+        setReplacingKind(null);
+        setCapturedLocation(null);
+        setRadarCenter(null);
+        setRadarRadius(DEFAULT_RADAR_RADIUS);
+        setIsPlacingRadar(false);
+        if (closePanelAfter) setPanelView(null);
     }
 
     function setRadarPlacement(placing: boolean) {
@@ -630,6 +698,8 @@ function App({ toggleDarkMode }: AppProps) {
     function handleMapClick(e: MapMouseEvent) {
         const point = { longitude: e.lngLat.lng, latitude: e.lngLat.lat };
         if (isPlacingRadar) {
+            // Phones position a fixed crosshair instead of tapping the point.
+            if (crosshairMode) return;
             setRadarCenter(point);
             setIsPlacingRadar(false);
             return;
@@ -689,7 +759,11 @@ function App({ toggleDarkMode }: AppProps) {
     }
 
     function closePanel() {
-        if (panelView === "radar") cancelRadar();
+        // Closing a new question keeps its draft. Only leaving an edit resets
+        // the borrowed form fields.
+        if (panelView === "radar" && editingRadarId !== null) cancelRadar();
+        if (panelView === "radar") setIsPlacingRadar(false);
+        setReplacingKind(null);
         setPanelView(null);
     }
 
@@ -700,11 +774,53 @@ function App({ toggleDarkMode }: AppProps) {
         }
         // Navigation never discards the question being configured.
         if (panelView === "radar") setIsPlacingRadar(false);
+        setReplacingKind(null);
         setPanelView(view);
     }
 
-    function pickQuestion(kind: QuestionKind) {
+    function openQuestion(kind: QuestionKind, resumeSavedDraft: boolean) {
+        setReplacingKind(null);
+        setEditingRadarId(null);
+        if (kind === "radar") {
+            const saved =
+                resumeSavedDraft && draft?.kind === "radar" ? draft : null;
+            setRadarCenter(saved?.center ?? null);
+            setRadarRadius(saved?.radius ?? DEFAULT_RADAR_RADIUS);
+            setIsPlacingRadar(false);
+            setCapturedLocation(null);
+            setQuestionSession((session) => session + 1);
+        }
         setPanelView(kind);
+    }
+
+    function pickQuestion(kind: QuestionKind) {
+        // A saved draft is never replaced without an explicit choice.
+        if (draft) {
+            setReplacingKind(kind);
+            return;
+        }
+        openQuestion(kind, false);
+    }
+
+    function resumeDraft() {
+        if (!draft) return;
+        openQuestion(draft.kind, true);
+    }
+
+    function discardAndStart() {
+        const kind = replacingKind ?? "radar";
+        discardDraft(false);
+        openQuestion(kind, false);
+    }
+
+    function confirmCrosshair() {
+        // Stop drag inertia before reading the center so the reveal pan that
+        // keeps the pin above the sheet is not overwritten by a late move.
+        mapRef.current?.stop();
+        const point = readMapCenter(mapRef.current);
+        if (!point) return;
+        setRadarCenter(point);
+        setIsPlacingRadar(false);
     }
 
     function toggleThermometerPlacement() {
@@ -713,6 +829,15 @@ function App({ toggleDarkMode }: AppProps) {
     }
 
     const matchingLines = matchingCells.filter((cell) => cell !== null);
+    const draftSummary = draft?.kind === "radar"
+        ? {
+            kind: "radar" as const,
+            label: "Radar",
+            detail: draft.center
+                ? `Center pinned · ${draft.radius} mi`
+                : `Radius ${draft.radius} mi`,
+        }
+        : null;
     const panelMeta = panelView === null
         ? null
         : panelView === "clues"
@@ -1036,6 +1161,7 @@ function App({ toggleDarkMode }: AppProps) {
                         </IconButton>
                     </div>
                 </Map>
+                {isPlacingRadar && crosshairMode && <MapCrosshair />}
                 <SeekerNav
                     clueCount={clues.length}
                     askActive={panelView === "ask" ||
@@ -1064,7 +1190,14 @@ function App({ toggleDarkMode }: AppProps) {
                         onClose={closePanel}
                     >
                         {panelView === "ask" && (
-                            <AskPanel onPick={pickQuestion} />
+                            <AskPanel
+                                onPick={pickQuestion}
+                                draft={draftSummary}
+                                replacingKind={replacingKind}
+                                onResumeDraft={resumeDraft}
+                                onDiscardDraft={() => discardDraft(false)}
+                                onDiscardAndStart={discardAndStart}
+                            />
                         )}
                         {(panelView === "radar" || panelView === "clues") && (
                             <CluePanel
@@ -1074,14 +1207,15 @@ function App({ toggleDarkMode }: AppProps) {
                                 radarCenter={radarCenter}
                                 radarRadius={radarRadius}
                                 onRadarRadiusChange={setRadarRadius}
-                                canUseLocation={currentLocation !== null}
+                                canUseLocation={capturedLocation !== null}
                                 onUseLocation={() => {
-                                    if (currentLocation) setRadarCenter({ ...currentLocation });
+                                    if (capturedLocation) setRadarCenter({ ...capturedLocation });
                                     setRadarPlacement(false);
                                 }}
                                 onRadarPlacementChange={setRadarPlacement}
                                 onClose={closePanel}
                                 onSaveRadar={saveRadar}
+                                onDiscardDraft={() => discardDraft(true)}
                                 editedRadar={editedRadar?.kind === "radar" ? editedRadar : null}
                                 onEditRadar={editRadar}
                                 onUpdateClue={(updated) => setClues((current) =>
@@ -1091,6 +1225,9 @@ function App({ toggleDarkMode }: AppProps) {
                                     current.filter((clue) => clue.id !== id)
                                 )}
                                 isPlacingRadar={isPlacingRadar}
+                                locationStatus={locationStatus}
+                                crosshairMode={crosshairMode}
+                                onConfirmCrosshair={confirmCrosshair}
                             />
                         )}
                         {panelView === "matching" && (

@@ -334,6 +334,65 @@
     font-size: 9.5px;
 }
 
+/* Drafts keep an unfinished question visible before it can be replaced. */
+.draft,
+.draftReplace {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: 8px;
+    padding: 8px 9px;
+    border: 1px solid var(--seeker-strong);
+    border-radius: 4px;
+    background: rgba(216, 200, 138, 0.08);
+}
+
+.draft strong {
+    display: block;
+    font-size: 12px;
+}
+
+.draftDetail {
+    display: block;
+    color: var(--seeker-muted);
+    font-size: 10px;
+}
+
+.draftReplace p {
+    margin: 0;
+    color: var(--seeker-ink);
+    font-size: 10.5px;
+    line-height: 1.4;
+}
+
+.draftActions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+}
+
+.draftActions button {
+    min-height: 30px;
+    padding: 5px 8px;
+    border: 1px solid var(--seeker-strong);
+    border-radius: 3px;
+    background: rgba(255, 255, 255, 0.04);
+    font-size: 10.5px;
+    cursor: pointer;
+}
+
+.draftActions button:hover {
+    border-color: var(--seeker-accent);
+    background: rgba(216, 200, 138, 0.08);
+}
+
+.draftActions .text {
+    border-color: transparent;
+    background: none;
+    color: var(--seeker-muted);
+}
+
 /* Ask picker */
 .choices {
     display: grid;
