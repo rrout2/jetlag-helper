@@ -4,7 +4,7 @@ import { formatMiles, type MatchingCandidate } from "../../utils/landmarkMatchin
 import type { LocationStatus } from "../../utils/pointPlacement";
 import type { QuestionAnswer, QuestionPreview } from "../../utils/questionOutcome";
 import { formatRemainingPercent } from "../RemainingAreaBadge/RemainingAreaBadge";
-import LandmarkCategoryPicker from "./LandmarkCategoryPicker";
+import MatchingCategorySearch from "./MatchingCategorySearch";
 import styles from "./panel.module.css";
 
 export type MatchingPanelProps = {
@@ -121,10 +121,9 @@ export default function MatchingPanel({
                         ? "Search a category. The district containing your point is the question."
                         : "Search a category. The nearest landmark’s region is the question."}
             </p>
-            <LandmarkCategoryPicker
+            <MatchingCategorySearch
                 values={category === null ? [] : [category]}
                 onToggle={onCategoryChange}
-                testId="matching-category"
             />
             <p
                 className={styles.hint}

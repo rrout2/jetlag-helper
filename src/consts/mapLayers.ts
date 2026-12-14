@@ -23,6 +23,6 @@ export const LANDMARK_LAYERS: ReadonlyArray<{ value: MapStatusType; label: strin
     { value: MapStatus.HOSPITALS, label: "Hospitals" },
     { value: MapStatus.DOG_PARKS, label: "Dog Parks" },
     { value: MapStatus.LIBRARIES, label: "Libraries" },
-    { value: MapStatus.FARMERS_MARKETS, label: "Farmers Mkt" },
+    { value: MapStatus.FARMERS_MARKETS, label: "Farmers Markets" },
     { value: MapStatus.FOREIGN_CONSULATES, label: "Consulates" },
 ];

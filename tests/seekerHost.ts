@@ -58,6 +58,8 @@ export type SeekerAction =
     | { op: "toggleClueBoundaries" }
     | { op: "clearLandmarks" }
     | { op: "askMatchingCategory"; category: number }
+    | { op: "matchingSearch"; query: string }
+    | { op: "matchingClearSearch" }
     | { op: "answerLandmark"; category: number }
     | { op: "matchingPickAt"; at: { x: number; y: number } }
     | { op: "matchingSelectPreview"; answer: "keep" | "exclude" }
@@ -244,6 +246,22 @@ export type SeekerSnapshot = {
             selected: string | null;
         } | null;
         locationStatus: string | null;
+        search: {
+            present: boolean;
+            query: string | null;
+            accessibleName: string | null;
+            inputType: string | null;
+            statusRole: string | null;
+            statusLive: string | null;
+            statusText: string | null;
+            clearPresent: boolean;
+            visibleCategories: number[];
+            visibleLabels: string[];
+            noMatches: boolean;
+            inputHeight: number | null;
+            inputReachable: boolean;
+            clearHeight: number | null;
+        };
     } | null;
     /** Matching metadata carried by each recorded clue, aligned with `ids`. */
     matchingMetadata: ({
@@ -664,6 +682,19 @@ async function clearLandmarks(page: Page) {
 async function askMatchingCategory(page: Page, category: number) {
     if ((await panelView(page)) !== "matching") await openViewNamed(page, "matching");
     await page.locator(`[data-testid="matching-category"][data-category="${category}"]`).click();
+}
+
+async function matchingSearch(page: Page, query: string) {
+    if ((await panelView(page)) !== "matching") await openViewNamed(page, "matching");
+    await page.getByTestId("matching-category-search").fill(query);
+}
+
+async function matchingClearSearch(page: Page) {
+    if ((await panelView(page)) !== "matching") await openViewNamed(page, "matching");
+    await page.getByTestId("matching-category-search-clear").click();
+    await page
+        .getByTestId("matching-category-search-clear")
+        .waitFor({ state: "detached" });
 }
 
 /**
@@ -1569,6 +1600,12 @@ export const seeker = host<
             case "askMatchingCategory":
                 await askMatchingCategory(page, action.category);
                 break;
+            case "matchingSearch":
+                await matchingSearch(page, action.query);
+                break;
+            case "matchingClearSearch":
+                await matchingClearSearch(page);
+                break;
             case "answerLandmark":
                 await answerLandmark(page, action.category);
                 break;
@@ -1718,6 +1755,41 @@ export const seeker = host<
                 ?.getAttribute("data-testid")
                 ?.replace("matching-preview-", "") ?? null;
             const matchingCategory = matchingRoot?.getAttribute("data-category") ?? "";
+            const matchingSearch = matchingRoot?.querySelector<HTMLInputElement>(
+                '[data-testid="matching-category-search"]'
+            );
+            const matchingSearchStatus = matchingRoot?.querySelector<HTMLElement>(
+                '[data-testid="matching-category-search-status"]'
+            );
+            const matchingSearchClear = matchingRoot?.querySelector<HTMLButtonElement>(
+                '[data-testid="matching-category-search-clear"]'
+            );
+            const matchingCategoryButtons = Array.from(
+                matchingRoot?.querySelectorAll<HTMLButtonElement>(
+                    '[data-testid="matching-category"]'
+                ) ?? []
+            );
+            const matchingSearchStatusText =
+                matchingSearchStatus?.textContent?.replace(/\s+/g, " ").trim() || null;
+            const matchingSearchRect = matchingSearch?.getBoundingClientRect();
+            const matchingSearchClearRect = matchingSearchClear?.getBoundingClientRect();
+            const matchingSearchAccessibleName = matchingSearch
+                ? matchingSearch.getAttribute("aria-label") ||
+                  matchingSearch.labels?.[0]?.textContent?.replace(/\s+/g, " ").trim() ||
+                  matchingSearch.getAttribute("placeholder") ||
+                  null
+                : null;
+            const matchingSearchReachable = Boolean(
+                matchingSearch &&
+                    matchingSearchRect &&
+                    (() => {
+                        const hit = document.elementFromPoint(
+                            matchingSearchRect.left + matchingSearchRect.width / 2,
+                            matchingSearchRect.top + matchingSearchRect.height / 2
+                        );
+                        return hit === matchingSearch || Boolean(hit && matchingSearch.contains(hit));
+                    })()
+            );
             const rows = Array.from(document.querySelectorAll('[data-testid="clue-row"]')).map(
                 (row) => {
                     const time = row.querySelector<HTMLTimeElement>(
@@ -1857,6 +1929,31 @@ export const seeker = host<
                               matchingRoot
                                   .querySelector('[data-testid="matching-location-status"]')
                                   ?.getAttribute("data-status") ?? null,
+                          search: {
+                              present: Boolean(matchingSearch),
+                              query: matchingSearch?.value ?? null,
+                              accessibleName: matchingSearchAccessibleName,
+                              inputType: matchingSearch?.getAttribute("type") ?? null,
+                              statusRole:
+                                  matchingSearchStatus?.getAttribute("role") ?? null,
+                              statusLive:
+                                  matchingSearchStatus?.getAttribute("aria-live") ?? null,
+                              statusText: matchingSearchStatusText,
+                              clearPresent: Boolean(matchingSearchClear),
+                              visibleCategories: matchingCategoryButtons.map((button) =>
+                                  Number(button.getAttribute("data-category"))
+                              ),
+                              visibleLabels: matchingCategoryButtons.map(
+                                  (button) =>
+                                      button.textContent?.replace(/\s+/g, " ").trim() ?? ""
+                              ),
+                              noMatches: /\bno categories match\b/i.test(
+                                  matchingSearchStatusText ?? ""
+                              ),
+                              inputHeight: matchingSearchRect?.height ?? null,
+                              inputReachable: matchingSearchReachable,
+                              clearHeight: matchingSearchClearRect?.height ?? null,
+                          },
                       }
                     : null,
                 panel:
