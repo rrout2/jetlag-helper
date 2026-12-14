@@ -339,7 +339,7 @@ function App({ toggleDarkMode }: AppProps) {
         () => thermometerPairs.map(({ pointA, pointB }) => voronoiCells([pointA, pointB])),
         [thermometerPairs]
     );
-    const { area: searchArea, conflictClueId } = useMemo(
+    const { area: searchArea } = useMemo(
         () => playableArea
             ? searchAreaForClues(clues, playableArea)
             : { area: null, conflictClueId: null },
@@ -350,6 +350,10 @@ function App({ toggleDarkMode }: AppProps) {
         () => playableArea ? buildClueHistory(clues, playableArea) : null,
         [clues, playableArea]
     );
+    // The first chronological answer that emptied the area owns the conflict;
+    // a later answer is never blamed just because it is most recent.
+    const conflictCauseId = clueHistory?.conflictClueId ?? null;
+    const conflictingClueIds = clueHistory?.conflictingClueIds ?? [];
     const inspectedClue = inspectedClueId === null
         ? null
         : clues.find((clue) => clue.id === inspectedClueId) ?? null;
@@ -1256,7 +1260,7 @@ function App({ toggleDarkMode }: AppProps) {
     function currentRemainingFraction(): number | null {
         if (remaining !== null) return remaining;
         // A conflicting game still has a final area worth recording: none.
-        return conflictClueId !== null ? 0 : null;
+        return conflictCauseId !== null ? 0 : null;
     }
 
     function applySavedGame(saved: SavedState) {
@@ -1404,6 +1408,18 @@ function App({ toggleDarkMode }: AppProps) {
         setViewingPendingId(null);
         if (view === "ask") setQuestionCategory(null);
         setPanelView(view);
+    }
+
+    /**
+     * Open the clue log on the answer that emptied the area. The recorded
+     * answers stay in place so the seeker can inspect, correct or undo one
+     * without losing the rest of the game.
+     */
+    function reviewConflict() {
+        if (panelView === "radar") setIsPlacingRadar(false);
+        setReplacingKind(null);
+        setPanelView("clues");
+        setInspectedClueId(conflictCauseId);
     }
 
     function openQuestion(kind: QuestionKind, resumeSavedDraft: boolean) {
@@ -2021,12 +2037,17 @@ function App({ toggleDarkMode }: AppProps) {
                 />
                 <RemainingAreaBadge
                     fraction={remaining}
-                    conflict={conflictClueId !== null}
+                    conflict={conflictCauseId !== null}
                     canFit={searchArea !== null && remaining !== null}
                     onFit={fitRemainingArea}
+                    onReview={reviewConflict}
                 />
                 {answerSummary && (
-                    <AnswerSummary record={answerSummary} onUndo={undoAnswer} />
+                    <AnswerSummary
+                        record={answerSummary}
+                        onUndo={undoAnswer}
+                        onReview={answerSummary.conflict ? reviewConflict : undefined}
+                    />
                 )}
                 {panelView && panelMeta && (
                     <SeekerPanel
@@ -2060,7 +2081,9 @@ function App({ toggleDarkMode }: AppProps) {
                                 pending={pendingQuestions}
                                 onOpenPending={openPending}
                                 onDiscardPending={discardPending}
-                                conflictClueId={conflictClueId}
+                                conflictClueId={conflictCauseId}
+                                conflictingClueIds={conflictingClueIds}
+                                onUndoLastAnswer={answerSummary ? undoAnswer : undefined}
                                 radarCenter={radarCenter}
                                 radarRadius={radarRadius}
                                 onRadarRadiusChange={setRadarRadius}
