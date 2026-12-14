@@ -1,0 +1,52 @@
+import styles from "./RemainingAreaBadge.module.css";
+
+export type RemainingAreaBadgeProps = {
+    /** Fraction of the original playable area still possible, or null when unknown. */
+    fraction: number | null;
+    /** True when the enabled clues leave no possible area at all. */
+    conflict: boolean;
+    canFit: boolean;
+    onFit: () => void;
+};
+
+export function formatRemainingPercent(fraction: number): string {
+    const percent = fraction * 100;
+    if (percent >= 100) return "100%";
+    if (percent > 99.95) return ">99%";
+    if (percent >= 10) return `${Math.round(percent)}%`;
+    if (percent > 0 && percent < 0.1) return "<0.1%";
+    return `${percent.toFixed(1)}%`;
+}
+
+/**
+ * Always-visible share of the original playable area. Tapping it fits every
+ * remaining region; a conflict is reported instead of fitting empty geometry.
+ */
+export default function RemainingAreaBadge({
+    fraction,
+    conflict,
+    canFit,
+    onFit,
+}: RemainingAreaBadgeProps) {
+    if (!conflict && fraction === null) return null;
+
+    const percent = conflict ? null : formatRemainingPercent(fraction as number);
+    const label = conflict
+        ? "No possible area remains"
+        : `${percent} of the playable area remains. Fit all remaining regions.`;
+
+    return (
+        <button
+            type="button"
+            className={conflict ? `${styles.badge} ${styles.conflict}` : styles.badge}
+            aria-label={label}
+            disabled={!canFit}
+            onClick={onFit}
+            data-testid="remaining-percent"
+            data-conflict={conflict || undefined}
+        >
+            <strong>{conflict ? "No possible area" : percent}</strong>
+            <span>{conflict ? "conflict" : "remaining · fit"}</span>
+        </button>
+    );
+}

@@ -30,6 +30,8 @@ export type SeekerAction =
           pan?: boolean;
       }
     | { op: "reload" }
+    | { op: "toggleRemainingOverlay" }
+    | { op: "fitRemaining" }
     | { op: "setOverlayVisible"; visible: boolean }
     | { op: "rapidChangesThenReload"; index: number }
     | { op: "matchingClue" }
@@ -59,6 +61,9 @@ export type SeekerSnapshot = {
     panel: string | null;
     rows: ClueRow[];
     remainingOverlay: boolean;
+    remainingText: string | null;
+    remainingFitEnabled: boolean;
+    view: { longitude: number; latitude: number; zoom?: number } | null;
     overlayVisible: boolean;
     isDarkMode: boolean;
     savedVersion: number | null;
@@ -232,6 +237,14 @@ async function thermometerClue(page: Page) {
     await popup.waitFor({ state: "hidden" });
 }
 
+async function toggleRemainingOverlay(page: Page) {
+    await page.getByTestId("clue-toolbar-overlays").click();
+}
+
+async function fitRemaining(page: Page) {
+    await page.getByTestId("remaining-percent").click();
+}
+
 /**
  * The remaining-area source is only painted on the map canvas, so verify it
  * black-box: screenshot the canvas and look for its teal stroke color.
@@ -346,10 +359,17 @@ export const seeker = host<
             case "thermometerClue":
                 await thermometerClue(page);
                 break;
+            case "toggleRemainingOverlay":
+                await toggleRemainingOverlay(page);
+                break;
+            case "fitRemaining":
+                await fitRemaining(page);
+                break;
         }
         await page.clock.fastForward(SAVE_DELAY_MS);
     },
     async observe({ page }) {
+        await page.locator('[data-testid="remaining-percent"]').waitFor();
         const state = await page.evaluate(() => {
             const raw = localStorage.getItem("jetlag-helper-state");
             const saved = raw ? (JSON.parse(raw) as SavedState & { version: number }) : null;
@@ -378,6 +398,17 @@ export const seeker = host<
                         .querySelector('[data-testid="clue-panel-body"]')
                         ?.getAttribute("data-panel-view") ?? null,
                 conflict: Boolean(document.querySelector('[data-testid="clue-conflict"]')),
+                remainingText:
+                    document
+                        .querySelector('[data-testid="remaining-percent"]')
+                        ?.textContent?.replace(/\s+/g, " ")
+                        .trim() ?? null,
+                remainingFitEnabled: (() => {
+                    const badge = document.querySelector<HTMLButtonElement>(
+                        '[data-testid="remaining-percent"]'
+                    );
+                    return badge ? !badge.disabled : false;
+                })(),
             };
         });
 
@@ -405,6 +436,9 @@ export const seeker = host<
             panel: state.panel,
             rows: state.rows,
             remainingOverlay: await waitForRemainingOverlay(page, expectedOverlay),
+            remainingText: state.remainingText,
+            remainingFitEnabled: state.remainingFitEnabled,
+            view: state.preferences?.viewState ?? state.saved?.viewState ?? null,
             overlayVisible,
             isDarkMode: state.preferences?.isDarkMode ?? false,
             savedVersion: state.saved?.version ?? null,

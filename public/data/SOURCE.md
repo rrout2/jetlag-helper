@@ -35,3 +35,43 @@ curl -sSL \
 Re-run the tests after refreshing. `tests/supervisor-districts.test.ts` checks
 that all 11 districts are present, unique, geometrically valid, and that known
 San Francisco landmarks fall in the expected districts.
+
+# San Francisco playable area
+
+`sf-playable-area.geojson` is the single authoritative boundary for masking,
+deductions and remaining-area percentages. It is the union of all 11 trimmed
+supervisor districts in `sf-supervisor-districts.geojson` (same DataSF
+`hcgx-vtsb` source, retrieved 2026-12-13, CC0). Keeping it as a derived city
+dataset means question rules never own city geography.
+
+## Coverage
+
+- San Francisco's populated land, including Treasure Island and Yerba Buena
+  Island.
+- Excludes water, the Farallon Islands and neighboring cities (Daly City,
+  Oakland, Sausalito, and so on).
+- Area: 47.181 square miles (union of the trimmed districts; matches the
+  independently known ~46.9 square mile land area).
+
+The union is stored as a `MultiPolygon` because Treasure Island is separate
+from the mainland. Regenerate it after refreshing the district file:
+
+```sh
+node --input-type=module -e '
+import fs from "node:fs";
+import * as turf from "@turf/turf";
+const data = JSON.parse(fs.readFileSync("public/data/sf-supervisor-districts.geojson", "utf8"));
+let u = turf.feature(data.features[0].geometry);
+for (let i = 1; i < data.features.length; i++)
+  u = turf.union(turf.featureCollection([u, turf.feature(data.features[i].geometry)]));
+fs.writeFileSync("public/data/sf-playable-area.geojson", JSON.stringify({
+  type: "Feature",
+  properties: { name: "San Francisco playable area", source: "Union of DataSF Current Supervisor Districts (hcgx-vtsb)" },
+  geometry: u.geometry,
+}));
+'
+```
+
+`tests/playable-area.test.ts` re-checks the geometry, area, coverage of known
+landmarks, and that deductions clip to this boundary rather than the viewport.
+

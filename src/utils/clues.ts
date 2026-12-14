@@ -1,5 +1,6 @@
 import {
-    bboxPolygon,
+    area as turfArea,
+    bbox,
     booleanPointInPolygon,
     circle,
     difference,
@@ -10,8 +11,6 @@ import {
     truncate,
 } from "@turf/turf";
 import type { Feature, MultiPolygon, Polygon } from "geojson";
-
-import { BOTTOM_RIGHT, TOP_LEFT } from "../consts/coordinates.ts";
 
 export type Area = Polygon | MultiPolygon;
 
@@ -53,12 +52,6 @@ export type Clue = ClueBase &
 const COORDINATE_PRECISION = 7;
 const WGS84_COORDINATE_COUNT = 2;
 const RADAR_CIRCLE_STEPS = 256;
-const SF_BOUNDS: [number, number, number, number] = [
-    TOP_LEFT.longitude,
-    BOTTOM_RIGHT.latitude,
-    BOTTOM_RIGHT.longitude,
-    TOP_LEFT.latitude,
-];
 const MILES = { units: "miles" } as const;
 const ANTIPODAL_DISTANCE_MILES = distance([0, 0], [180, 0], MILES);
 
@@ -76,10 +69,6 @@ function alignArea(area: Area): Area {
 
 function asFeature(area: Area): AreaFeature {
     return { type: "Feature", properties: {}, geometry: area };
-}
-
-function sfBoundsArea(): Polygon {
-    return alignArea(bboxPolygon(SF_BOUNDS).geometry) as Polygon;
 }
 
 function twiceSignedRingArea(ring: readonly number[][]): number {
@@ -109,11 +98,12 @@ function isDegenerateRing(ring: readonly number[][]): boolean {
 
 export function radarArea(
     center: CluePoint,
-    radiusMiles: number
-): Polygon {
+    radiusMiles: number,
+    playableArea: Area
+): Area {
     if (radiusMiles >= ANTIPODAL_DISTANCE_MILES) {
         // Every possible hider location is covered once the radius reaches the antipode.
-        return sfBoundsArea();
+        return alignArea(playableArea);
     }
     return circle([center.longitude, center.latitude], radiusMiles, {
         ...MILES,
@@ -121,22 +111,30 @@ export function radarArea(
     }).geometry;
 }
 
-export function clueArea(clue: Clue): Area {
+export function clueArea(clue: Clue, playableArea: Area): Area {
     return clue.kind === "radar"
-        ? radarArea(clue.center, clue.radiusMiles)
+        ? radarArea(clue.center, clue.radiusMiles, playableArea)
         : clue.area;
 }
 
-export function searchAreaForClues(clues: readonly Clue[]): {
+/**
+ * Deduce the remaining search area inside a city boundary. The same playable
+ * polygon is the initial area, the clipping mask and the percentage
+ * denominator, so the answer never depends on the viewport.
+ */
+export function searchAreaForClues(
+    clues: readonly Clue[],
+    playableArea: Area
+): {
     area: Area | null;
     conflictClueId: string | null;
 } {
-    let result = asFeature(sfBoundsArea());
+    let result = asFeature(alignArea(playableArea));
 
     for (const clue of clues) {
         if (!clue.enabled) continue;
 
-        const clueFeature = asFeature(alignArea(clueArea(clue)));
+        const clueFeature = asFeature(alignArea(clueArea(clue, playableArea)));
         const next =
             clue.answer === "keep"
                 ? intersect(featureCollection([result, clueFeature]))
@@ -148,6 +146,37 @@ export function searchAreaForClues(clues: readonly Clue[]): {
     }
 
     return { area: rewind(result.geometry) as Area, conflictClueId: null };
+}
+
+/**
+ * Fraction of the original playable area that is still possible. Returns null
+ * when nothing remains (a conflict) or when the denominator is unusable.
+ */
+export function remainingFraction(
+    playableArea: Area,
+    remainingArea: Area | null
+): number | null {
+    if (!remainingArea) return null;
+    // Measure both areas on the same coordinate grid used for deductions, so
+    // an untouched city is exactly 100% rather than a rounding artifact.
+    const total = turfArea(alignArea(playableArea));
+    const remaining = turfArea(alignArea(remainingArea));
+    if (!Number.isFinite(total) || total <= 0 || !Number.isFinite(remaining)) {
+        return null;
+    }
+    return Math.min(1, Math.max(0, remaining / total));
+}
+
+/** South-west and north-east corners that fit every part of an area. */
+export function areaBounds(
+    area: Area
+): [[number, number], [number, number]] | null {
+    const [west, south, east, north] = bbox(area);
+    if (![west, south, east, north].every(Number.isFinite) ||
+        west === east || south === north) {
+        return null;
+    }
+    return [[west, south], [east, north]];
 }
 
 export function polygonArea(

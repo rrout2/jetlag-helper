@@ -11,6 +11,7 @@ import {
     saveState,
 } from "../src/utils/saveState.ts";
 import { areaContains, searchAreaForClues } from "../src/utils/clues.ts";
+import { TEST_PLAYABLE_AREA as PLAYABLE } from "./playableFixture.ts";
 
 function useStorageEntries(t: TestContext, entries: Record<string, object>) {
     const stored = new Map(
@@ -70,7 +71,7 @@ test("version 1 eliminations migrate to editable clues and round-trip", (t) => {
         ["legacy", "exclude", true],
         ["legacy", "exclude", true],
     ]);
-    const remaining = searchAreaForClues(saved.clues).area;
+    const remaining = searchAreaForClues(saved.clues, PLAYABLE).area;
     assert.ok(remaining);
     assert.equal(areaContains(remaining, { longitude: -122.5, latitude: 37.76 }), false);
     assert.equal(areaContains(remaining, { longitude: -122.47, latitude: 37.76 }), false);
@@ -93,7 +94,7 @@ test("unusable v2 clues are preserved for recovery without blocking valid clues"
     const saved = loadSavedState();
     assert.ok(saved);
     assert.deepEqual(saved.clues, [radar]);
-    assert.ok(searchAreaForClues(saved.clues).area);
+    assert.ok(searchAreaForClues(saved.clues, PLAYABLE).area);
     assert.equal(stored.get(`${GAME_STORAGE_KEY}-recovery`), JSON.stringify(initial));
 });
 
@@ -169,7 +170,7 @@ test("display preferences save independently of the active game", (t) => {
     assert.ok(game);
     // The enabled answer still constrains the search exactly as it did before
     // the display preference change.
-    assert.ok(searchAreaForClues(game.clues).area);
+    assert.ok(searchAreaForClues(game.clues, PLAYABLE).area);
     assert.deepEqual(game.clues, [radar]);
 
     const gameRaw = JSON.parse(stored.get(GAME_STORAGE_KEY) ?? "{}");
