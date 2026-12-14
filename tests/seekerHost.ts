@@ -80,6 +80,7 @@ export type SeekerAction =
     | { op: "viewArchive"; index: number }
     | { op: "restoreArchive"; index: number }
     | { op: "deleteArchive"; index: number }
+    | { op: "cancelClearLocalData" }
     | { op: "clearLocalData" }
     | { op: "mockLocation"; mode: LocationMode }
     | { op: "resolveLocation" }
@@ -1048,6 +1049,14 @@ async function deleteArchive(page: Page, index: number) {
     await (await archiveRow(page, index)).getByTestId("archive-delete").click();
 }
 
+async function cancelClearLocalData(page: Page) {
+    await openSettingsPanel(page);
+    await page.getByTestId("settings-clear-data").click();
+    await page.getByTestId("clear-data-cancel").click();
+    await page.getByTestId("clear-data-confirm").waitFor({ state: "detached" });
+    await closeSettings(page);
+}
+
 async function clearLocalData(page: Page) {
     await openSettingsPanel(page);
     await page.getByTestId("settings-clear-data").click();
@@ -1541,6 +1550,9 @@ export const seeker = host<
                 break;
             case "deleteArchive":
                 await deleteArchive(page, action.index);
+                break;
+            case "cancelClearLocalData":
+                await cancelClearLocalData(page);
                 break;
             case "clearLocalData":
                 await clearLocalData(page);
