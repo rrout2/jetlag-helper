@@ -298,6 +298,61 @@
     gap: 5px;
 }
 
+.rowSummary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 4px;
+    color: var(--seeker-muted);
+    font-size: 9.5px;
+}
+
+.rowSummary time {
+    font-variant-numeric: tabular-nums;
+}
+
+.impact {
+    flex: 1;
+    min-width: 70px;
+    color: var(--seeker-ink);
+    font-size: 10px;
+}
+
+.expand {
+    padding: 2px 5px;
+    border: 1px solid var(--seeker-line);
+    border-radius: 2px;
+    background: none;
+    color: var(--seeker-muted);
+    font-size: 9px;
+    cursor: pointer;
+}
+
+.expand:hover,
+.expand[aria-expanded="true"] {
+    color: var(--seeker-accent);
+    border-color: var(--seeker-accent);
+}
+
+.clueDetails {
+    margin-top: 6px;
+    padding: 6px 7px;
+    border: 1px dashed var(--seeker-strong);
+    border-radius: 3px;
+    background: rgba(0, 0, 0, 0.16);
+    font-size: 10px;
+    line-height: 1.45;
+}
+
+.clueDetails p {
+    margin: 0 0 3px;
+}
+
+.clueDetails p:last-child {
+    margin-bottom: 0;
+}
+
 .kind {
     padding: 1px 4px;
     border: 1px solid var(--seeker-line);

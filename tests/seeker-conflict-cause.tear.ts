@@ -51,7 +51,11 @@ export default test<SeekerAction, undefined, { seeker: typeof seeker }>({
             expect(
                 snapshot.rows.map(({ conflictCause }) => conflictCause),
                 "later-clue-is-first-cause"
-            ).toEqual([false, true]);
+            ).toEqual([true, false]);
+            expect(snapshot.rows[0].impact, "cause-row-reports-zero-remaining")
+                .toEqual("No area left");
+            expect(snapshot.remainingText?.startsWith("No possible area"), "badge-reports-zero")
+                .toEqual(true);
         }
         if (step === 4) {
             expect(snapshot.conflict, "third-keep-keeps-conflict").toEqual(true);
@@ -61,13 +65,17 @@ export default test<SeekerAction, undefined, { seeker: typeof seeker }>({
                 snapshot.rows.map(({ conflictCause }) => conflictCause),
                 "later-clues-do-not-steal-cause"
             ).toEqual([false, true, false]);
+            expect(snapshot.rows[1].impact, "cause-row-still-reports-zero")
+                .toEqual("No area left");
         }
         if (step === 6) {
             expect(snapshot.conflict, "remaining-keeps-still-conflict").toEqual(true);
             expect(
                 snapshot.rows.map(({ conflictCause }) => conflictCause),
                 "cause-moves-to-next-disjoint-keep"
-            ).toEqual([false, false, true]);
+            ).toEqual([true, false, false]);
+            expect(snapshot.rows[0].impact, "moved-cause-reports-zero")
+                .toEqual("No area left");
         }
     },
 });
