@@ -7,6 +7,8 @@ export type RemainingAreaBadgeProps = {
     conflict: boolean;
     canFit: boolean;
     onFit: () => void;
+    /** Opens the clue log on the answer that emptied the area. */
+    onReview?: () => void;
 };
 
 export function formatRemainingPercent(fraction: number): string {
@@ -20,13 +22,15 @@ export function formatRemainingPercent(fraction: number): string {
 
 /**
  * Always-visible share of the original playable area. Tapping it fits every
- * remaining region; a conflict is reported instead of fitting empty geometry.
+ * remaining region; a conflict is reported instead of fitting empty geometry,
+ * with Review clues as the way back to the recorded answers.
  */
 export default function RemainingAreaBadge({
     fraction,
     conflict,
     canFit,
     onFit,
+    onReview,
 }: RemainingAreaBadgeProps) {
     if (!conflict && fraction === null) return null;
 
@@ -36,17 +40,29 @@ export default function RemainingAreaBadge({
         : `${percent} of the playable area remains. Fit all remaining regions.`;
 
     return (
-        <button
-            type="button"
-            className={conflict ? `${styles.badge} ${styles.conflict}` : styles.badge}
-            aria-label={label}
-            disabled={!canFit}
-            onClick={onFit}
-            data-testid="remaining-percent"
-            data-conflict={conflict || undefined}
-        >
-            <strong>{conflict ? "No possible area" : percent}</strong>
-            <span>{conflict ? "conflict" : "remaining · fit"}</span>
-        </button>
+        <div className={styles.stack}>
+            <button
+                type="button"
+                className={conflict ? `${styles.badge} ${styles.conflict}` : styles.badge}
+                aria-label={label}
+                disabled={conflict || !canFit}
+                onClick={onFit}
+                data-testid="remaining-percent"
+                data-conflict={conflict || undefined}
+            >
+                <strong>{conflict ? "No possible area" : percent}</strong>
+                <span>{conflict ? "conflict" : "remaining · fit"}</span>
+            </button>
+            {conflict && onReview && (
+                <button
+                    type="button"
+                    className={styles.review}
+                    onClick={onReview}
+                    data-testid="conflict-review"
+                >
+                    Review clues
+                </button>
+            )}
+        </div>
     );
 }
