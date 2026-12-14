@@ -4,6 +4,7 @@ import type { Browser, Page } from "playwright-core";
 import type { SavedState } from "../src/utils/saveState";
 import { MapStatus } from "../src/consts/mapLayers";
 import { DRAFT_STORAGE_KEY, type QuestionDraft } from "../src/utils/questionDraft";
+import type { PendingQuestion } from "../src/utils/pendingQuestions";
 import {
     MARKERS,
     POPUP,
@@ -81,6 +82,13 @@ export type SeekerAction =
     | { op: "setRadarRadius"; preset?: number; custom?: string }
     | { op: "selectRadarPreview"; answer: "keep" | "exclude" }
     | { op: "answerRadar"; answer: "keep" | "exclude" }
+    | {
+          op: "savePendingRadar";
+          radius: { preset: number } | { custom: string };
+      }
+    | { op: "openPendingFromMap" }
+    | { op: "openPending"; index: number }
+    | { op: "answerPending"; index: number; answer: "keep" | "exclude" }
     | { op: "undoAnswer" }
     | {
           op: "phoneConfirmCrosshair";
@@ -179,6 +187,29 @@ export type SeekerSnapshot = {
     } | null;
     radarSaveDisabled: boolean;
     radarRadiusError: string | null;
+    /** Questions waiting for the hider, read from the saved game. */
+    pending: {
+        count: number;
+        ids: string[];
+        kinds: string[];
+        labels: (string | undefined)[];
+        askedAt: string[];
+        centers: ({ longitude: number; latitude: number } | null)[];
+        radii: number[];
+    };
+    pendingRows: {
+        id: string | null;
+        kind: string | null;
+        label: string | null;
+        detail: string | null;
+    }[];
+    /** The map-level shortcut to the awaiting-answer queue. */
+    pendingIndicator: { count: number; text: string } | null;
+    pendingPanel: {
+        kind: string | null;
+        detail: string | null;
+        answers: string[];
+    } | null;
 };
 
 const PANEL = '[data-testid="clue-panel-body"]';
@@ -813,6 +844,55 @@ async function answerRadar(
     await page.locator(PANEL).waitFor({ state: "detached" });
 }
 
+async function savePendingRadar(
+    page: Page,
+    action: Extract<SeekerAction, { op: "savePendingRadar" }>
+) {
+    await openViewNamed(page, "radar");
+    const mode = await page.evaluate(() => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        return (window as any).__geoMode as string | undefined;
+    });
+    if (mode === "fixed" || mode === "moving") {
+        await page.getByTestId("radar-center-pin").waitFor();
+    } else {
+        await pickRadarAt(page);
+    }
+    if ("preset" in action.radius) {
+        await page
+            .locator(
+                `[data-testid="radar-radius-preset"][data-preset-miles="${action.radius.preset}"]`
+            )
+            .click();
+    } else {
+        await page.getByTestId("radar-radius").fill(action.radius.custom);
+    }
+    await page.getByTestId("radar-save-pending").click();
+    await page.locator(PANEL).waitFor({ state: "detached" });
+    await page.getByTestId("pending-indicator").waitFor();
+}
+
+async function openPendingFromMap(page: Page) {
+    await page.getByTestId("pending-indicator").click();
+    await page.locator(`${PANEL}[data-panel-view="clues"]`).waitFor();
+}
+
+async function openPending(page: Page, index: number) {
+    await openClues(page);
+    await page.getByTestId("pending-row").nth(index).getByTestId("pending-open").click();
+    await page.locator(`${PANEL}[data-panel-view="pending"]`).waitFor();
+}
+
+async function answerPending(
+    page: Page,
+    action: Extract<SeekerAction, { op: "answerPending" }>
+) {
+    await openPending(page, action.index);
+    await page.getByTestId(`pending-answer-${action.answer}`).click();
+    await page.getByTestId("answer-summary").waitFor();
+    await page.locator(PANEL).waitFor({ state: "detached" });
+}
+
 async function undoAnswer(page: Page) {
     await page.getByTestId("answer-summary-undo").click();
     await page.getByTestId("answer-summary").waitFor({ state: "detached" });
@@ -1065,6 +1145,18 @@ export const seeker = host<
             case "answerRadar":
                 await answerRadar(page, action.answer);
                 break;
+            case "savePendingRadar":
+                await savePendingRadar(page, action);
+                break;
+            case "openPendingFromMap":
+                await openPendingFromMap(page);
+                break;
+            case "openPending":
+                await openPending(page, action.index);
+                break;
+            case "answerPending":
+                await answerPending(page, action);
+                break;
             case "undoAnswer":
                 await undoAnswer(page);
                 break;
@@ -1107,12 +1199,51 @@ export const seeker = host<
                     ),
                 })
             );
+            const pendingRows = Array.from(
+                document.querySelectorAll('[data-testid="pending-row"]')
+            ).map((row) => ({
+                id: row.getAttribute("data-pending-id"),
+                kind: row.getAttribute("data-pending-kind"),
+                label:
+                    row.querySelector('[data-testid="pending-label"]')
+                        ?.textContent?.replace(/\s+/g, " ").trim() ?? null,
+                detail:
+                    row.querySelector('[data-testid="pending-detail"]')
+                        ?.textContent?.replace(/\s+/g, " ").trim() ?? null,
+            }));
+            const pendingIndicator = document.querySelector(
+                '[data-testid="pending-indicator"]'
+            );
+            const pendingPanel = document.querySelector('[data-testid="pending-panel"]');
             return {
                 saved,
                 preferences,
                 archivesRaw: localStorage.getItem("jetlag-helper-archives"),
                 draft,
                 rows,
+                pendingRows,
+                pendingIndicator: pendingIndicator
+                    ? {
+                          count: Number(pendingIndicator.getAttribute("data-pending-count")),
+                          text:
+                              pendingIndicator.textContent
+                                  ?.replace(/\s+/g, " ").trim() ?? "",
+                      }
+                    : null,
+                pendingPanel: pendingPanel
+                    ? {
+                          kind: pendingPanel.getAttribute("data-pending-kind"),
+                          detail:
+                              pendingPanel
+                                  .querySelector('[data-testid="pending-panel-detail"]')
+                                  ?.textContent?.replace(/\s+/g, " ").trim() ?? null,
+                          answers: ["keep", "exclude"].map((answer) =>
+                              pendingPanel
+                                  .querySelector(`[data-testid="pending-answer-${answer}"] strong`)
+                                  ?.textContent?.replace(/\s+/g, " ").trim() ?? ""
+                          ),
+                      }
+                    : null,
                 summary: summaryEl
                     ? {
                           answer: summaryEl.getAttribute("data-answer"),
@@ -1160,6 +1291,7 @@ export const seeker = host<
         }, DRAFT_STORAGE_KEY);
 
         const clues = state.saved?.clues ?? [];
+        const pending = (state.saved?.pendingQuestions ?? []) as PendingQuestion[];
         const activeClues = clues.filter((clue) => clue.enabled).length;
         const overlayVisible = state.preferences?.overlayVisible ?? true;
         const expectedOverlay = overlayVisible && activeClues > 0 && !state.conflict;
@@ -1301,6 +1433,24 @@ export const seeker = host<
                 }))
                 : [],
             draft: state.draft as QuestionDraft | null,
+            pending: {
+                count: pending.length,
+                ids: pending.map(({ id }) => id),
+                kinds: pending.map(({ question }) => question.kind),
+                labels: pending.map(({ question }) => question.label),
+                askedAt: pending.map(({ askedAt }) => askedAt),
+                centers: pending.map(({ question }) =>
+                    question.kind === "radar"
+                        ? question.center
+                        : question.location?.point ?? null
+                ),
+                radii: pending.flatMap(({ question }) =>
+                    question.kind === "radar" ? [question.radiusMiles] : []
+                ),
+            },
+            pendingRows: state.pendingRows,
+            pendingIndicator: state.pendingIndicator,
+            pendingPanel: state.pendingPanel,
             locationStatus: state.locationStatus,
             ...mapUi,
             mapStatus: state.preferences?.mapStatus ?? state.saved?.mapStatus ?? null,

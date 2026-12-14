@@ -133,6 +133,40 @@ test("the active game keeps answer order, timestamps and enabled states across r
     assert.ok(stored.has(GAME_STORAGE_KEY));
 });
 
+test("pending questions survive a reload without becoming clues", (t) => {
+    useStorageEntries(t, {});
+    const pending = [
+        {
+            id: "p1",
+            askedAt: "2026-01-01T10:00:00.000Z",
+            question: {
+                kind: "radar" as const,
+                center: { longitude: -122.43, latitude: 37.76 },
+                radiusMiles: 1,
+                label: "Walked here",
+            },
+        },
+        {
+            id: "p2",
+            askedAt: "2026-01-01T10:05:00.000Z",
+            question: {
+                kind: "radar" as const,
+                center: { longitude: -122.41, latitude: 37.78 },
+                radiusMiles: 0.5,
+                label: "Moved on",
+            },
+        },
+    ];
+
+    saveState({ clues: [], thermometerPairs: [], pendingQuestions: pending });
+
+    const saved = loadSavedState();
+    assert.ok(saved);
+    assert.deepEqual(saved.pendingQuestions, pending);
+    assert.deepEqual(saved.clues, []);
+    assert.equal(searchAreaForClues(saved.clues, PLAYABLE).area !== null, true);
+});
+
 test("display preferences save independently of the active game", (t) => {
     const stored = useStorageEntries(t, {});
     const radar = {

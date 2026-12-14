@@ -214,6 +214,22 @@
     color: var(--seeker-accent);
 }
 
+.setAside {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 9px;
+    padding-top: 8px;
+    border-top: 1px dashed var(--seeker-line);
+}
+
+.setAside .hint {
+    flex: 1;
+    min-width: 130px;
+    margin: 0;
+}
+
 .answers {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -380,6 +396,28 @@
     border-top: 1px dashed var(--seeker-line);
     color: var(--seeker-muted);
     font-size: 9.5px;
+}
+
+/* Pending questions sit above answered clues and stay visibly separate. */
+.pendingSection {
+    margin-bottom: 9px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--seeker-line);
+}
+
+.pendingRow {
+    border-color: var(--seeker-accent);
+    background: rgba(216, 200, 138, 0.07);
+}
+
+.pendingActive {
+    background: rgba(216, 200, 138, 0.14);
+}
+
+.pendingWhen {
+    color: var(--seeker-muted);
+    font: 9px ui-monospace, Menlo, monospace;
+    white-space: nowrap;
 }
 
 /* Drafts keep an unfinished question visible before it can be replaced. */
