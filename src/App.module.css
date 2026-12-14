@@ -119,27 +119,3 @@
 .switchLabel {
     margin: 0;
 }
-
-.thermoRow {
-    display: flex;
-    flex-direction: row;
-    gap: 6px;
-    align-items: center;
-}
-
-.thermoChips {
-    display: flex;
-    flex-direction: row;
-    gap: 4px;
-    flex-wrap: wrap;
-}
-
-.popup {
-    padding: 4px;
-
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-
-    padding: 10px 10px 15px;
-}

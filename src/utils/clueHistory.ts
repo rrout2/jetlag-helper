@@ -36,7 +36,7 @@ export type ClueHistory = {
 
 function answeredTime(clue: Clue): number {
     const time = clue.answeredAt ? Date.parse(clue.answeredAt) : Number.NaN;
-    // Legacy clues predate timestamps and sit before every timed answer.
+    // A clue without a timestamp sits before every timed answer.
     return Number.isNaN(time) ? Number.NEGATIVE_INFINITY : time;
 }
 

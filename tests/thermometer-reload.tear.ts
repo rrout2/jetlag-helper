@@ -1,22 +1,43 @@
 import { choice, expect, test } from "@anomaly/tear/mbt";
-import { thermometer, type ThermometerAction } from "./thermometerHost";
 
-export default test<ThermometerAction, undefined, { thermometer: typeof thermometer }>({
+import { seeker, type SeekerAction, type SeekerSnapshot } from "./seekerHost";
+
+const ACTIONS: SeekerAction[] = [
+    { op: "mockLocation", mode: "fixed" },
+    { op: "askThermometerClue" },
+    { op: "reload" },
+    { op: "openClues" },
+];
+
+export default test<SeekerAction, undefined, { seeker: typeof seeker }>({
     id: "thermometer-reload",
-    maxSteps: 10,
-    hosts: { thermometer },
-    choices({ snapshots: { thermometer: snapshot } }) {
-        if (snapshot.markers === 0) return [choice({ op: "place" })];
-        if (snapshot.eliminated === 0) return [choice({ op: "eliminate" })];
-        if (snapshot.markers === 2) return [choice({ op: "reload" }), choice({ op: "place" })];
-        return [choice({ op: "reload" })];
+    maxSteps: ACTIONS.length,
+    hosts: { seeker },
+    choices({ step }) {
+        const action = ACTIONS[step - 1];
+        return action ? [choice(action)] : [];
     },
     act({ hosts }, action) {
-        hosts.thermometer.send(action);
+        hosts.seeker.send(action);
     },
-    reply(_world, sent, reply) {
-        if (sent.action.op === "place") {
-            expect(reply, "fresh-endpoint-can-be-eliminated").toEqual("Eliminate");
+    check({ step, snapshots: { seeker: snapshot } }: {
+        step: number;
+        snapshots: { seeker: SeekerSnapshot };
+    }) {
+        if (step === 2) {
+            expect(snapshot.kinds, "answered-thermometer-saved").toEqual(["thermometer"]);
+            expect(snapshot.answers, "colder-answer-saved").toEqual(["exclude"]);
+            expect(snapshot.remainingOverlay, "thermometer-narrows-area").toEqual(true);
+        }
+        if (step === 3) {
+            expect(snapshot.clues, "thermometer-survives-reload").toEqual(1);
+            expect(snapshot.kinds, "thermometer-kind-survives-reload").toEqual(["thermometer"]);
+            expect(snapshot.remainingOverlay, "deduction-survives-reload").toEqual(true);
+        }
+        if (step === 4) {
+            expect(snapshot.rows.map(({ kind }) => kind), "thermometer-in-shared-log").toEqual([
+                "thermometer",
+            ]);
         }
     },
 });

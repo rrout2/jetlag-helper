@@ -7,14 +7,8 @@ import { MapStatus } from "../src/consts/mapLayers";
 import { DRAFT_STORAGE_KEY, type QuestionDraft } from "../src/utils/questionDraft";
 import type { PendingQuestion } from "../src/utils/pendingQuestions";
 import type { ThermometerMetadata } from "../src/utils/thermometerMetadata";
-import {
-    MARKERS,
-    POPUP,
-    SAVE_DELAY_MS,
-    launchPage,
-    placeThermometerPair,
-    setMapStatus,
-} from "./thermometerHost";
+import { ACTIVE_WALK_STORAGE_KEY, type ActiveWalk } from "../src/utils/liveWalk";
+import { SAVE_DELAY_MS, launchPage } from "./thermometerHost";
 
 export type SeekerAction =
     | {
@@ -37,6 +31,7 @@ export type SeekerAction =
           pan?: boolean;
       }
     | { op: "clickClueBoundary"; index: number }
+    | { op: "clickHiddenBoundary"; index: number }
     | { op: "editClue"; index: number }
     | { op: "saveClueEdits" }
     | { op: "cancelClueEdit" }
@@ -46,9 +41,6 @@ export type SeekerAction =
     | { op: "fitRemaining" }
     | { op: "setOverlayVisible"; visible: boolean }
     | { op: "rapidChangesThenReload"; index: number }
-    | { op: "matchingClue" }
-    | { op: "districtClue" }
-    | { op: "thermometerClue" }
     | { op: "noop" }
     | { op: "dismissAskHint" }
     | { op: "openAsk" }
@@ -83,7 +75,6 @@ export type SeekerAction =
     | { op: "dragPanel"; dy: number }
     | { op: "openSettings" }
     | { op: "setDarkMode"; dark: boolean }
-    | { op: "setMapStyle"; status: string }
     | { op: "startNewGame" }
     | { op: "viewArchive"; index: number }
     | { op: "restoreArchive"; index: number }
@@ -106,6 +97,11 @@ export type SeekerAction =
           op: "savePendingRadar";
           radius: { preset: number } | { custom: string };
       }
+    | { op: "savePendingMatching"; category: number }
+    | { op: "setThermometerTarget"; preset: number }
+    | { op: "startThermometerWalk" }
+    | { op: "confirmThermometerFinish" }
+    | { op: "setAsideThermometer" }
     | { op: "openPendingFromMap" }
     | { op: "openPending"; index: number }
     | { op: "answerPending"; index: number; answer: "keep" | "exclude" }
@@ -151,7 +147,6 @@ type ArchiveRow = {
 type GameArchiveSnapshot = { clueCount: number; remainingFraction: number | null };
 
 export type SeekerSnapshot = {
-    thermometers: number;
     clues: number;
     activeClues: number;
     ids: string[];
@@ -189,7 +184,6 @@ export type SeekerSnapshot = {
     /** The pending radar center pin is on screen and clear of the open panel. */
     pinVisible: boolean;
     controls: { ask: boolean; radar: boolean; matching: boolean; thermometer: boolean; layers: boolean };
-    mapStatus: number | null;
     /** Settings and local game management. */
     settingsOpen: boolean;
     settingsGroups: { appearance: boolean; game: boolean; data: boolean };
@@ -277,6 +271,10 @@ export type SeekerSnapshot = {
         detail: string | null;
         answers: string[];
     } | null;
+    /** The frozen pending question drawn on the map while its detail is open. */
+    pendingGeometry: string | null;
+    /** A live walk kept outside the single draft slot. */
+    activeWalk: ActiveWalk | null;
     /** The retired Zapper control is gone from every visible surface. */
     zapperOffered: boolean;
 };
@@ -583,11 +581,21 @@ function sampleRing(
 
 /**
  * Tap a real painted clue outline. Candidates come from the same geometry the
- * map draws; the first one that projects inside the viewport and outside the
- * clue panel is clicked, so the journey cannot fall back to a region centre.
+ * map draws; the first one that projects inside the viewport, outside the clue
+ * panel and onto the map canvas is clicked, so the journey cannot fall back to
+ * a region centre or a marker.
  */
 async function clickClueBoundary(page: Page, index: number) {
     await closeCluePanel(page);
+    await clickBoundaryPoint(page, index, true);
+}
+
+async function clickHiddenBoundary(page: Page, index: number) {
+    await closeCluePanel(page);
+    await clickBoundaryPoint(page, index, false);
+}
+
+async function clickBoundaryPoint(page: Page, index: number, expectDetails: boolean) {
     const clue = await page.evaluate((wanted) => {
         const raw = localStorage.getItem("jetlag-helper-state");
         const saved = raw ? (JSON.parse(raw) as SavedState) : null;
@@ -611,40 +619,23 @@ async function clickClueBoundary(page: Page, index: number) {
     for (const point of candidates) {
         try {
             const { x, y } = await mapScreenFor(page, point);
+            const onCanvas = await page.evaluate(({ x, y }) => {
+                const hit = document.elementFromPoint(x, y);
+                return Boolean(hit?.classList.contains("mapboxgl-canvas"));
+            }, { x, y });
+            if (!onCanvas) continue;
             await page.mouse.click(x, y);
-            await page.locator(`${PANEL}[data-panel-view="clues"]`).waitFor();
+            if (expectDetails) {
+                await page.locator(`${PANEL}[data-panel-view="clues"]`).waitFor();
+            } else {
+                await page.locator(PANEL).waitFor({ state: "detached", timeout: 1_000 });
+            }
             return;
         } catch {
             // Try the next point on the outline.
         }
     }
     throw new Error(`No visible boundary point for clue ${index}.`);
-}
-
-async function matchingClue(page: Page, map: "Theaters" | "Districts") {
-    await closeCluePanel(page);
-    await setMapStatus(page, map);
-    if (map === "Districts") {
-        await page.locator(".mapboxgl-canvas").click();
-    } else {
-        await page.locator(MARKERS).first().click();
-    }
-    const popup = page.locator(POPUP);
-    await popup.waitFor();
-    await popup.getByRole("button", { name: "Eliminate", exact: true }).click();
-    await popup.waitFor({ state: "hidden" });
-}
-
-async function thermometerClue(page: Page) {
-    await closeCluePanel(page);
-    // Matching markers would swallow the thermometer's map clicks.
-    await setMapStatus(page, "None");
-    const before = await placeThermometerPair(page);
-    await page.locator(MARKERS).nth(before).click();
-    const popup = page.locator(POPUP);
-    await popup.waitFor();
-    await popup.getByRole("button", { name: "Eliminate", exact: true }).click();
-    await popup.waitFor({ state: "hidden" });
 }
 
 async function toggleLandmark(page: Page, category: number) {
@@ -914,8 +905,6 @@ async function askMatchingClue(page: Page) {
 }
 
 async function askThermometerClue(page: Page) {
-    // Matching markers would swallow the thermometer's map clicks.
-    await setMapStatus(page, "None");
     await openViewNamed(page, "thermometer");
     await page.getByTestId("thermometer-place-start").click();
     await page
@@ -1239,6 +1228,55 @@ async function savePendingRadar(
     await page.getByTestId("pending-indicator").waitFor();
 }
 
+async function savePendingMatching(page: Page, category: number) {
+    if ((await panelView(page)) !== "matching") {
+        await openViewNamed(page, "matching");
+        await askMatchingCategory(page, category);
+    } else {
+        const current = await page
+            .getByTestId("matching-panel")
+            .getAttribute("data-category");
+        if (current !== String(category)) await askMatchingCategory(page, category);
+    }
+    await page
+        .locator('[data-testid="matching-selection-name"], [data-testid="matching-no-selection"]')
+        .first()
+        .waitFor();
+    await page.getByTestId("matching-save-pending").click();
+    await page.locator(PANEL).waitFor({ state: "detached" });
+    await page.getByTestId("pending-indicator").waitFor();
+}
+
+async function setThermometerTarget(page: Page, preset: number) {
+    await page
+        .locator(`[data-testid="thermometer-target"][data-target-miles="${preset}"]`)
+        .click();
+}
+
+async function startThermometerWalk(page: Page) {
+    await page.waitForFunction(() =>
+        document.querySelector<HTMLButtonElement>(
+            '[data-testid="thermometer-start-walk"]'
+        )?.disabled === false);
+    await page.getByTestId("thermometer-start-walk").click();
+    await page.getByTestId("thermometer-progress").waitFor();
+}
+
+async function confirmThermometerFinish(page: Page) {
+    await page.waitForFunction(() =>
+        document.querySelector<HTMLButtonElement>(
+            '[data-testid="thermometer-confirm-finish"]'
+        )?.disabled === false);
+    await page.getByTestId("thermometer-confirm-finish").click();
+    await page.getByTestId("thermometer-adjust-finish").waitFor();
+}
+
+async function setAsideThermometer(page: Page) {
+    await page.getByTestId("thermometer-set-aside").click();
+    await page.locator(PANEL).waitFor({ state: "detached" });
+    await page.getByTestId("pending-indicator").waitFor();
+}
+
 async function openPendingFromMap(page: Page) {
     await page.getByTestId("pending-indicator").click();
     await page.locator(`${PANEL}[data-panel-view="clues"]`).waitFor();
@@ -1377,6 +1415,9 @@ export const seeker = host<
             case "clickClueBoundary":
                 await clickClueBoundary(page, action.index);
                 break;
+            case "clickHiddenBoundary":
+                await clickHiddenBoundary(page, action.index);
+                break;
             case "editClue":
                 await openClueEditor(page, action.index);
                 break;
@@ -1407,15 +1448,6 @@ export const seeker = host<
                 break;
             case "rapidChangesThenReload":
                 await rapidChangesThenReload(page, action.index);
-                break;
-            case "matchingClue":
-                await matchingClue(page, "Theaters");
-                break;
-            case "districtClue":
-                await matchingClue(page, "Districts");
-                break;
-            case "thermometerClue":
-                await thermometerClue(page);
                 break;
             case "noop":
                 break;
@@ -1474,9 +1506,6 @@ export const seeker = host<
                 break;
             case "setDarkMode":
                 await setDarkMode(page, action.dark);
-                break;
-            case "setMapStyle":
-                await setMapStatus(page, action.status);
                 break;
             case "startNewGame":
                 await startNewGame(page);
@@ -1586,6 +1615,21 @@ export const seeker = host<
             case "savePendingRadar":
                 await savePendingRadar(page, action);
                 break;
+            case "savePendingMatching":
+                await savePendingMatching(page, action.category);
+                break;
+            case "setThermometerTarget":
+                await setThermometerTarget(page, action.preset);
+                break;
+            case "startThermometerWalk":
+                await startThermometerWalk(page);
+                break;
+            case "confirmThermometerFinish":
+                await confirmThermometerFinish(page);
+                break;
+            case "setAsideThermometer":
+                await setAsideThermometer(page);
+                break;
             case "openPendingFromMap":
                 await openPendingFromMap(page);
                 break;
@@ -1609,13 +1653,15 @@ export const seeker = host<
     },
     async observe({ page }) {
         await page.locator('[data-testid="remaining-percent"]').waitFor();
-        const state = await page.evaluate((draftKey) => {
+        const state = await page.evaluate(({ draftKey, walkKey }) => {
             const raw = localStorage.getItem("jetlag-helper-state");
             const saved = raw ? (JSON.parse(raw) as SavedState & { version: number }) : null;
             const preferencesRaw = localStorage.getItem("jetlag-helper-preferences");
             const preferences = preferencesRaw ? JSON.parse(preferencesRaw) : null;
             const draftRaw = localStorage.getItem(draftKey);
             const draft = draftRaw ? JSON.parse(draftRaw) : null;
+            const walkRaw = localStorage.getItem(walkKey);
+            const walk = walkRaw ? JSON.parse(walkRaw) : null;
             const summaryEl = document.querySelector('[data-testid="answer-summary"]');
             const previewRoot = document.querySelector('[data-testid="radar-outcomes"]');
             const previewShare = (answer: string) =>
@@ -1718,6 +1764,11 @@ export const seeker = host<
                           ),
                       }
                     : null,
+                pendingGeometry:
+                    document
+                        .querySelector("[data-pending-question]")
+                        ?.getAttribute("data-pending-question") ?? null,
+                walk,
                 summary: summaryEl
                     ? {
                           answer: summaryEl.getAttribute("data-answer"),
@@ -1805,7 +1856,7 @@ export const seeker = host<
                     Boolean(document.querySelector('[data-testid="answer-summary-review"]')) ||
                     Boolean(document.querySelector('[data-testid="conflict-review"]')),
             };
-        }, DRAFT_STORAGE_KEY);
+        }, { draftKey: DRAFT_STORAGE_KEY, walkKey: ACTIVE_WALK_STORAGE_KEY });
 
         const clues = state.saved?.clues ?? [];
         const pending = (state.saved?.pendingQuestions ?? []) as PendingQuestion[];
@@ -1926,7 +1977,6 @@ export const seeker = host<
             };
         }, PANEL);
         return {
-            thermometers: state.saved?.thermometerPairs.length ?? 0,
             clues: clues.length,
             activeClues,
             ids: clues.map((clue) => clue.id),
@@ -1985,11 +2035,11 @@ export const seeker = host<
             pendingRows: state.pendingRows,
             pendingIndicator: state.pendingIndicator,
             pendingPanel: state.pendingPanel,
+            pendingGeometry: state.pendingGeometry,
+            activeWalk: state.walk as ActiveWalk | null,
             locationStatus: state.locationStatus,
             ...mapUi,
-            mapStatus: state.preferences?.mapStatus ?? state.saved?.mapStatus ?? null,
-            landmarkLayers: state.preferences?.landmarkLayers ??
-                (state.preferences?.mapStatus ? [state.preferences.mapStatus] : []),
+            landmarkLayers: state.preferences?.landmarkLayers ?? [],
             clueBoundariesVisible: state.preferences?.clueBoundariesVisible ?? true,
             preview: state.preview
                 ? {

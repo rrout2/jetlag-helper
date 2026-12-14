@@ -89,7 +89,7 @@ function areaClue(
     id: string,
     answer: "keep" | "exclude",
     polygon: Area,
-    kind: "matching" | "thermometer" | "legacy" = "legacy"
+    kind: "matching" | "thermometer" = "matching"
 ): Clue {
     return {
         id,
@@ -154,7 +154,7 @@ test("clueArea dispatches radar clues and passes area clues through", () => {
     assert.deepEqual(clueArea(radar, PLAYABLE), radarArea(center, 0.75, PLAYABLE));
 
     const polygon = rect(-122.48, 37.74, -122.4, 37.8);
-    for (const kind of ["matching", "thermometer", "legacy"] as const) {
+    for (const kind of ["matching", "thermometer"] as const) {
         const clue = areaClue("area", "keep", polygon, kind);
         assert.equal(clueArea(clue, PLAYABLE), polygon);
     }

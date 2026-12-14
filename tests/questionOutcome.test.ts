@@ -44,7 +44,7 @@ function areaQuestion(area: Area): ConfiguredQuestion {
 function keepClue(area: Area): Clue {
     return {
         id: "existing",
-        kind: "legacy",
+        kind: "matching",
         label: "Existing keep",
         answer: "keep",
         enabled: true,

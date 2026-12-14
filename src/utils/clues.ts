@@ -39,13 +39,19 @@ export type Clue = ClueBase &
     (
         | { kind: "radar"; center: CluePoint; radiusMiles: number }
         | {
-              kind: "matching" | "thermometer" | "legacy";
+              kind: "matching";
               area: Area;
               sourceKey?: string;
               location?: { point: CluePoint; label: string };
-              /** Matching only: the category and occurrence this clue came from. */
+              /** The category and occurrence this clue came from. */
               matching?: MatchingMetadata;
-              /** Thermometer only: the endpoints and target that formed the split. */
+          }
+        | {
+              kind: "thermometer";
+              area: Area;
+              sourceKey?: string;
+              location?: { point: CluePoint; label: string };
+              /** The endpoints and target that formed the split. */
               thermometer?: ThermometerMetadata;
           }
     );
