@@ -100,6 +100,7 @@ import {
     remainingFraction, searchAreaForClues,
     type Area, type Clue, type CluePoint,
 } from "./utils/clues";
+import { buildClueHistory } from "./utils/clueHistory";
 import {
     clearQuestionDraft,
     loadQuestionDraft,
@@ -147,6 +148,7 @@ const REMOVED_AREA_OPACITY = 0.5;
 const RADAR_COLOR = "#d88a27";
 const OUTCOME_COLOR = "#2f8f5b";
 const MATCHING_COLOR = "#4f8fd8";
+const INSPECTED_CLUE_COLOR = "#d8c88a";
 const ANSWER_SUMMARY_MS = 12_000;
 
 const radiansPerDegree = Math.PI / 180;
@@ -228,6 +230,7 @@ function App({ toggleDarkMode }: AppProps) {
     const [focusedLayer, setFocusedLayer] = useState<MapStatusType | null>(null);
     const [currentLocation, setCurrentLocation] = useState<CluePoint | null>(null);
     const [clues, setClues] = useState<Clue[]>([]);
+    const [inspectedClueId, setInspectedClueId] = useState<string | null>(null);
     const [overlayVisible, setOverlayVisible] = useState(true);
     const [clueBoundariesVisible, setClueBoundariesVisible] = useState(true);
     // One persisted draft slot. Later question types extend its union without
@@ -303,6 +306,17 @@ function App({ toggleDarkMode }: AppProps) {
             : { area: null, conflictClueId: null },
         [clues, playableArea]
     );
+    // Impacts follow answer order, independent of the newest-first log order.
+    const clueHistory = useMemo(
+        () => playableArea ? buildClueHistory(clues, playableArea) : null,
+        [clues, playableArea]
+    );
+    const inspectedClue = inspectedClueId === null
+        ? null
+        : clues.find((clue) => clue.id === inspectedClueId) ?? null;
+    const inspectedClueArea = inspectedClue && playableArea
+        ? clueArea(inspectedClue, playableArea)
+        : null;
     const hasActiveClues = clues.some(({ enabled }) => enabled);
     const remaining = useMemo(
         () => playableArea ? remainingFraction(playableArea, searchArea) : null,
@@ -573,6 +587,13 @@ function App({ toggleDarkMode }: AppProps) {
         const timer = window.setTimeout(() => setAnswerSummary(null), ANSWER_SUMMARY_MS);
         return () => window.clearTimeout(timer);
     }, [answerSummary]);
+
+    useEffect(() => {
+        // Deleting or replacing the inspected clue must clear its map highlight.
+        if (inspectedClueId !== null && !clues.some((clue) => clue.id === inspectedClueId)) {
+            setInspectedClueId(null);
+        }
+    }, [clues, inspectedClueId]);
 
     useEffect(() => {
         setShowPopup(false);
@@ -1107,6 +1128,7 @@ function App({ toggleDarkMode }: AppProps) {
             setMatchingChosenKey(null);
         }
         setReplacingKind(null);
+        setInspectedClueId(null);
         // Closing exits the question, so a temporary question layer is dismissed.
         setQuestionCategory(null);
         setPanelView(null);
@@ -1122,6 +1144,7 @@ function App({ toggleDarkMode }: AppProps) {
         if (panelView === "radar") setIsPlacingRadar(false);
         if (panelView === "matching") setIsPlacingMatching(false);
         setReplacingKind(null);
+        if (view !== "clues") setInspectedClueId(null);
         if (view === "ask") setQuestionCategory(null);
         setPanelView(view);
     }
@@ -1278,6 +1301,7 @@ function App({ toggleDarkMode }: AppProps) {
                 className={isPlacingRadar || isPlacingMatching ? `${styles.mapWrapper} ${styles.placingRadar}` : styles.mapWrapper}
                 data-landmark-layers={visibleLayers.join(" ")}
                 data-clue-boundaries={clueBoundariesVisible && hasClueBoundaries ? "on" : "off"}
+                data-inspected-clue={inspectedClueId ?? undefined}
             >
                 <Map
                     {...viewState}
@@ -1362,6 +1386,16 @@ function App({ toggleDarkMode }: AppProps) {
                         >
                             <Layer type="fill" paint={{ "fill-color": OUTCOME_COLOR, "fill-opacity": 0.28 }} />
                             <Layer type="line" paint={{ "line-color": OUTCOME_COLOR, "line-width": 2 }} />
+                        </Source>
+                    )}
+                    {inspectedClueArea && (
+                        <Source
+                            id="inspected-clue-area"
+                            type="geojson"
+                            data={{ type: "Feature", geometry: inspectedClueArea, properties: {} }}
+                        >
+                            <Layer type="fill" paint={{ "fill-color": INSPECTED_CLUE_COLOR, "fill-opacity": 0.14 }} />
+                            <Layer type="line" paint={{ "line-color": INSPECTED_CLUE_COLOR, "line-width": 3 }} />
                         </Source>
                     )}
                     {radarCenter && (
@@ -1666,6 +1700,9 @@ function App({ toggleDarkMode }: AppProps) {
                             <CluePanel
                                 view={panelView}
                                 clues={clues}
+                                history={clueHistory?.newestFirst ?? []}
+                                inspectedClueId={inspectedClueId}
+                                onInspectClue={setInspectedClueId}
                                 conflictClueId={conflictClueId}
                                 radarCenter={radarCenter}
                                 radarRadius={radarRadius}

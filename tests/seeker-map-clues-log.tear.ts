@@ -39,8 +39,8 @@ export default test<SeekerAction, undefined, { seeker: typeof seeker }>({
         if (step === 3) {
             expect(snapshot.panel, "shared-log-open").toEqual("clues");
             expect(snapshot.rows.map(({ kind }) => kind), "shared-log-kinds").toEqual([
-                "matching",
                 "thermometer",
+                "matching",
             ]);
             expect(snapshot.rows.map(({ answer }) => answer), "shared-log-answers").toEqual([
                 "Exclude",

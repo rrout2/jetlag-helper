@@ -23,6 +23,8 @@ export type SeekerAction =
     | { op: "openClues" }
     | { op: "pinOnPhone" }
     | { op: "toggleClue"; index: number }
+    | { op: "reverseClue"; index: number }
+    | { op: "expandClue"; index: number }
     | { op: "removeClue"; index: number }
     | { op: "editRadarRadius"; index: number; miles: string }
     | {
@@ -102,10 +104,18 @@ const LOCATION_B = { latitude: 37.7849, longitude: -122.4094 };
 const LOCATION_C = { latitude: 37.7649, longitude: -122.4294 };
 
 type ClueRow = {
+    id: string | null;
     kind: string | null;
     answer: string | null;
     enabled: boolean;
     conflictCause: boolean;
+    /** Absolute answer time as rendered and as an ISO attribute. */
+    timestamp: string | null;
+    timestampIso: string | null;
+    impact: string | null;
+    remaining: string | null;
+    details: string | null;
+    expanded: boolean;
 };
 
 type ArchiveRow = {
@@ -132,6 +142,8 @@ export type SeekerSnapshot = {
     conflict: boolean;
     panel: string | null;
     rows: ClueRow[];
+    /** Clue whose details are open and whose area is highlighted on the map. */
+    inspectedClue: string | null;
     remainingOverlay: boolean;
     remainingText: string | null;
     remainingFitEnabled: boolean;
@@ -316,6 +328,16 @@ async function addRadar(
 async function toggleClue(page: Page, index: number) {
     await openClues(page);
     await page.getByTestId("clue-row").nth(index).getByTestId("clue-enabled").click();
+}
+
+async function reverseClue(page: Page, index: number) {
+    await openClues(page);
+    await page.getByTestId("clue-row").nth(index).getByTestId("clue-answer-toggle").click();
+}
+
+async function expandClue(page: Page, index: number) {
+    await openClues(page);
+    await page.getByTestId("clue-row").nth(index).getByTestId("clue-expand").click();
 }
 
 async function setOverlayVisible(page: Page, visible: boolean) {
@@ -1021,6 +1043,12 @@ export const seeker = host<
             case "toggleClue":
                 await toggleClue(page, action.index);
                 break;
+            case "reverseClue":
+                await reverseClue(page, action.index);
+                break;
+            case "expandClue":
+                await expandClue(page, action.index);
+                break;
             case "removeClue":
                 await removeClue(page, action.index);
                 break;
@@ -1255,18 +1283,39 @@ export const seeker = host<
                 ?.replace("matching-preview-", "") ?? null;
             const matchingCategory = matchingRoot?.getAttribute("data-category") ?? "";
             const rows = Array.from(document.querySelectorAll('[data-testid="clue-row"]')).map(
-                (row) => ({
-                    kind: row.getAttribute("data-clue-kind"),
-                    answer:
-                        row
-                            .querySelector('[data-testid="clue-answer-toggle"]')
-                            ?.textContent?.replace("↺", "")
-                            .trim() ?? null,
-                    enabled: row.getAttribute("data-enabled") === "true",
-                    conflictCause: Boolean(
-                        row.querySelector('[data-testid="clue-conflict-cause"]')
-                    ),
-                })
+                (row) => {
+                    const time = row.querySelector<HTMLTimeElement>(
+                        '[data-testid="clue-time"]'
+                    );
+                    return {
+                        id: row.getAttribute("data-clue-id"),
+                        kind: row.getAttribute("data-clue-kind"),
+                        answer:
+                            row
+                                .querySelector('[data-testid="clue-answer-toggle"]')
+                                ?.textContent?.replace("↺", "")
+                                .trim() ?? null,
+                        enabled: row.getAttribute("data-enabled") === "true",
+                        conflictCause: Boolean(
+                            row.querySelector('[data-testid="clue-conflict-cause"]')
+                        ),
+                        timestamp: time?.textContent?.replace(/\s+/g, " ").trim() ?? null,
+                        timestampIso: time?.getAttribute("datetime") ?? null,
+                        impact:
+                            row.querySelector('[data-testid="clue-impact"]')
+                                ?.textContent?.replace(/\s+/g, " ").trim() ?? null,
+                        remaining:
+                            row.querySelector('[data-testid="clue-remaining-after"]')
+                                ?.textContent?.replace(/\s+/g, " ").trim() ?? null,
+                        details:
+                            row.querySelector('[data-testid="clue-details"]')
+                                ?.textContent?.replace(/\s+/g, " ").trim() ?? null,
+                        expanded:
+                            row
+                                .querySelector('[data-testid="clue-expand"]')
+                                ?.getAttribute("aria-expanded") === "true",
+                    };
+                }
             );
             return {
                 saved,
@@ -1453,6 +1502,10 @@ export const seeker = host<
                 markerColors,
                 clueBoundariesDrawn:
                     layerRoot?.getAttribute("data-clue-boundaries") === "on",
+                inspectedClue:
+                    document
+                        .querySelector("[data-inspected-clue]")
+                        ?.getAttribute("data-inspected-clue") || null,
                 controls: {
                     ask: Boolean(document.querySelector('[data-testid="ask-panel"]')),
                     radar: Boolean(document.querySelector('[data-testid="radar-form"]')),
@@ -1481,6 +1534,7 @@ export const seeker = host<
             conflict: state.conflict,
             panel: state.panel,
             rows: state.rows,
+            inspectedClue: mapUi.inspectedClue,
             remainingOverlay: await waitForRemainingOverlay(page, expectedOverlay),
             remainingText: state.remainingText,
             remainingFitEnabled: state.remainingFitEnabled,
