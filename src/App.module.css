@@ -3,6 +3,45 @@
     flex-direction: column;
     justify-content: flex-start;
     height: 100vh;
+    height: 100dvh;
+}
+
+.mapWrapper :global(.mapboxgl-ctrl-group) button {
+    width: var(--seeker-touch);
+    height: var(--seeker-touch);
+}
+
+.mapWrapper :global(.mapboxgl-ctrl-group) {
+    background: var(--seeker-solid);
+    border-radius: var(--seeker-radius);
+    box-shadow: var(--seeker-shadow);
+}
+
+.mapWrapper :global(.mapboxgl-ctrl-group .mapboxgl-ctrl-icon) {
+    filter: invert(1);
+}
+
+.mapWrapper :global(.mapboxgl-ctrl-top-right .mapboxgl-ctrl-group:has(.mapboxgl-ctrl-zoom-in)) {
+    margin-top: 64px;
+}
+
+.mapWrapper .settings {
+    position: absolute;
+    top: 64px;
+    right: 10px;
+    z-index: 10;
+    width: var(--seeker-touch);
+    height: var(--seeker-touch);
+    background: var(--seeker-bg);
+    color: var(--seeker-ink);
+    border: 1px solid var(--seeker-strong);
+    border-radius: var(--seeker-radius);
+    box-shadow: var(--seeker-shadow);
+}
+
+.mapWrapper .settings:is(:hover, :focus-visible) {
+    background: var(--seeker-solid);
+    color: var(--seeker-accent);
 }
 
 .mapWrapper {

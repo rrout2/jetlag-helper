@@ -6,33 +6,34 @@
     color: var(--seeker-ink);
     background: var(--seeker-bg);
     border: 1px solid var(--seeker-strong);
-    border-radius: 8px;
-    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.34);
-    font: 12px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    border-radius: var(--seeker-panel-radius);
+    box-shadow: var(--seeker-shadow);
+    font: var(--type-sm)/1.4 var(--seeker-font);
     text-align: left;
     overflow: hidden;
 }
 
-.sheet button,
-.sheet input {
+.sheet :where(button, input) {
     font: inherit;
     color: inherit;
 }
 
 .sheet :is(button, input):focus-visible {
-    outline: 2px solid var(--seeker-accent);
+    outline: 2px solid var(--seeker-focus);
     outline-offset: 1px;
 }
 
 .handle {
     display: flex;
-    align-items: center;
     justify-content: center;
-    height: 16px;
-    flex: none;
+    position: absolute;
+    inset: 0 104px auto;
+    height: var(--seeker-touch);
     touch-action: none;
     cursor: grab;
-    background: var(--seeker-solid);
+    align-items: flex-start;
+    padding-top: var(--space-2);
+    box-sizing: border-box;
 }
 
 .handle::after {
@@ -46,17 +47,18 @@
 .head {
     display: flex;
     justify-content: space-between;
-    align-items: flex-start;
-    gap: 8px;
-    padding: 8px 10px;
+    align-items: center;
+    flex: none;
+    gap: var(--space-2);
+    padding: var(--space-2);
     background: var(--seeker-solid);
     border-bottom: 1px solid var(--seeker-line);
 }
 
 .titles {
     display: flex;
-    align-items: flex-start;
-    gap: 6px;
+    align-items: center;
+    gap: var(--space-1);
     min-width: 0;
 }
 
@@ -68,19 +70,20 @@
 }
 
 .kicker {
-    color: var(--seeker-muted);
-    font-size: 8.5px;
-    font-weight: 600;
-    letter-spacing: 0.12em;
+    color: var(--seeker-accent);
+    font: 600 var(--type-xs)/1.2 var(--seeker-mono);
+    letter-spacing: 0.06em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
     text-transform: uppercase;
 }
 
 .head strong {
-    overflow: hidden;
-    font-size: 14px;
+    font-size: var(--type-lg);
+    line-height: 1.2;
     font-weight: 600;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
 }
 
 .headActions {
@@ -89,44 +92,28 @@
     gap: 4px;
 }
 
-.back,
-.iconButton,
-.close {
+.head button {
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 26px;
-    height: 26px;
+    width: var(--seeker-touch);
+    height: var(--seeker-touch);
+    flex: none;
     padding: 0;
-    border: 1px solid var(--seeker-line);
-    border-radius: 3px;
+    border: 0;
+    border-radius: 50%;
     background: none;
-    color: var(--seeker-muted);
-    line-height: 1;
+    color: var(--seeker-ink);
     cursor: pointer;
 }
 
-.back {
-    font-size: 18px;
-}
-
-.iconButton {
-    font-size: 12px;
-}
-
-.close {
-    font-size: 17px;
-}
-
-.back:hover,
-.iconButton:hover,
-.close:hover {
-    color: var(--seeker-ink);
-    border-color: var(--seeker-strong);
+.head button:is(:hover, :focus-visible) {
+    background: var(--seeker-hover);
+    color: var(--seeker-accent);
 }
 
 .body {
-    padding: 10px;
+    padding: var(--space-3);
     overflow-y: auto;
     overscroll-behavior: contain;
 }
@@ -137,37 +124,40 @@
     -webkit-appearance: none;
 }
 
-.collapsed {
-    max-height: none;
+.sheet[data-placing] .handle {
+    display: none;
+}
+
+.sheet[data-collapsed="true"] .head {
+    border-bottom: none;
 }
 
 .placementDirection {
     margin: 0 0 8px;
     color: var(--seeker-muted);
-    font-size: 10.5px;
+    font-size: var(--type-xs);
     line-height: 1.4;
 }
 
 .placementActions {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
+    gap: var(--space-2);
 }
 
 .placementConfirm,
 .placementCancel {
-    min-height: 40px;
-    padding: 6px 11px;
-    border-radius: 3px;
-    font-size: 12px;
+    min-height: var(--seeker-touch);
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--seeker-radius);
+    font: 600 var(--type-sm)/1.2 var(--seeker-font);
     cursor: pointer;
 }
 
-.placementConfirm {
+.sheet .placementConfirm {
+    flex: 1;
     border: 1px solid var(--seeker-accent);
-    background: rgba(216, 200, 138, 0.12);
-    color: var(--seeker-accent);
+    background: var(--seeker-accent);
+    color: var(--seeker-solid);
 }
 
 .placementCancel {
@@ -175,41 +165,54 @@
     background: rgba(255, 255, 255, 0.04);
 }
 
-.placementConfirm:hover,
+.sheet .placementConfirm:hover {
+    background: #f0e0a4;
+}
+
 .placementCancel:hover {
-    background: rgba(255, 255, 255, 0.09);
+    background: var(--seeker-hover);
+}
+
+[data-has-pending="true"] .sheet {
+    --pending-height: calc(var(--seeker-touch) + var(--space-2));
 }
 
 @media (max-width: 719px) {
     .sheet {
-        right: 8px;
-        bottom: calc(138px + env(safe-area-inset-bottom));
-        left: 8px;
-        max-height: 56dvh;
+        --dock: calc(138px + var(--pending-height, 0px) + env(safe-area-inset-bottom));
+        right: var(--space-2);
+        bottom: var(--dock);
+        left: var(--space-2);
+        box-sizing: border-box;
+        max-height: min(56dvh, 74dvh - var(--dock));
     }
 
-    /* 138px clears the nav bar; 168px also clears the pending chip above it. */
-    [data-has-pending="true"] .sheet {
-        bottom: calc(168px + env(safe-area-inset-bottom));
+    .sheet:not([data-placing]) .head {
+        padding-top: var(--space-4);
     }
 
-    .collapsed {
-        right: 8px;
+    .sheet[data-placing] .body {
+        padding: var(--space-2);
     }
 }
 
-@media (max-width: 719px) and (max-height: 640px) {
+@media (max-width: 719px) and (max-height: 480px) {
     .sheet {
-        max-height: 48dvh;
+        max-height: calc(100dvh - var(--dock) - var(--space-2));
+        overflow-y: auto;
+    }
+
+    .body {
+        flex: none;
     }
 }
 
 @media (min-width: 720px) {
     .sheet {
-        top: 12px;
-        left: 12px;
+        top: var(--space-3);
+        left: var(--space-3);
         width: min(360px, 40vw);
-        max-height: calc(100dvh - 98px);
+        max-height: calc(100dvh - 98px - var(--pending-height, 0px) - env(safe-area-inset-bottom));
     }
 
     .handle {

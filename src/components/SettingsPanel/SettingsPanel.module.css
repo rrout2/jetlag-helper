@@ -1,100 +1,152 @@
-.settingsContent {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
+.panel.panel {
+    color-scheme: dark;
+    background: var(--seeker-solid);
+    color: var(--seeker-ink);
+    border: 1px solid var(--seeker-strong);
+    border-radius: var(--seeker-panel-radius);
+    box-shadow: var(--seeker-shadow);
+    font: var(--type-sm)/1.4 var(--seeker-font);
 }
 
-.settingsGroup {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
+.panel.popover {
+    padding: var(--space-4);
+    width: 320px;
+    max-height: 80dvh;
+    overflow-y: auto;
 }
 
-.styleRow {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    font-size: 13px;
+.panel h2 {
+    font: 600 var(--type-lg)/1.3 var(--seeker-font);
 }
 
-.styleSelect {
-    padding: 6px 8px;
-    border-radius: 4px;
-    border: 1px solid rgba(128, 128, 128, 0.5);
-    background: transparent;
-    color: inherit;
-    font: inherit;
+.panel p,
+.archiveEmpty,
+.archiveMeta,
+.archiveDetails {
+    color: var(--seeker-muted);
+    font: var(--type-sm)/1.4 var(--seeker-font);
 }
 
-.archiveHeading {
-    font-size: 12px;
-    font-weight: 600;
-    opacity: 0.8;
+.panel hr {
+    border-color: var(--seeker-line);
 }
 
-.archiveEmpty {
-    font-size: 12px;
-    opacity: 0.6;
-}
-
-.archiveRow {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    padding: 6px 0;
-    border-top: 1px solid rgba(128, 128, 128, 0.25);
-}
-
-.archiveSummary {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: inherit;
-    font: inherit;
-    text-align: left;
-    cursor: pointer;
-}
-
-.archiveSummary:hover .archiveDate,
-.archiveSummary:focus-visible .archiveDate {
-    text-decoration: underline;
-}
-
-.archiveDate {
-    font-size: 13px;
-    font-weight: 600;
-}
-
-.archiveMeta {
-    font-size: 12px;
-    opacity: 0.75;
-}
-
+.settingsContent,
+.settingsGroup,
+.styleRow,
+.archiveRow,
+.archiveSummary,
 .archiveDetails {
     display: flex;
     flex-direction: column;
-    gap: 2px;
-    font-size: 12px;
-    opacity: 0.85;
+    gap: var(--space-1);
+}
+
+.settingsContent {
+    gap: var(--space-4);
+}
+
+.settingsGroup {
+    gap: var(--space-2);
+}
+
+.sectionLabel {
+    color: var(--seeker-accent);
+    font-size: var(--type-xs);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+}
+
+.panel .switchLabel {
+    margin: 0;
+    min-height: var(--seeker-touch);
+    gap: var(--space-2);
+}
+
+.switchLabel > span:last-child {
+    font: inherit;
+}
+
+.switchLabel :global(.Mui-checked) {
+    color: var(--seeker-accent);
+}
+
+.switchLabel :global(.Mui-checked) + span {
+    background: var(--seeker-accent);
+}
+
+.styleSelect,
+.panel button {
+    min-height: var(--seeker-touch);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--seeker-strong);
+    border-radius: var(--seeker-radius);
+    background: transparent;
+    color: var(--seeker-ink);
+    font: 600 var(--type-sm)/1.3 var(--seeker-font);
+    text-transform: none;
+    box-shadow: none;
+    cursor: pointer;
+}
+
+.styleSelect {
+    font-size: var(--type-md);
+    background: var(--seeker-solid);
+}
+
+.panel button:hover,
+.styleSelect:hover {
+    background: var(--seeker-hover);
+}
+
+.panel button.primary {
+    background: var(--seeker-accent);
+    color: var(--seeker-solid);
+}
+
+.panel button.primary:hover {
+    background: var(--seeker-ink);
+}
+
+.panel button.danger {
+    color: var(--seeker-error);
+    border-color: currentColor;
+}
+
+.panel button:focus-visible,
+.styleSelect:focus-visible,
+.switchLabel:has(input:focus-visible) {
+    outline: 2px solid var(--seeker-focus);
+    outline-offset: 2px;
+}
+
+.archiveHeading {
+    font-weight: 600;
+}
+
+.archiveRow {
+    padding-top: var(--space-2);
+    border-top: 1px solid var(--seeker-line);
+}
+
+.panel .archiveSummary {
+    justify-content: center;
+    padding: 0;
+    border: 0;
+    text-align: left;
+}
+
+.archiveMeta,
+.archiveDetails {
+    font-size: var(--type-xs);
 }
 
 .archiveActions {
     display: flex;
-    flex-direction: row;
-    gap: 4px;
+    gap: var(--space-2);
 }
 
-.sectionLabel {
-    font-size: 11px;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-    opacity: 0.6;
-}
-
-.switchLabel {
-    margin: 0;
+.archiveActions button {
+    flex: 1;
 }

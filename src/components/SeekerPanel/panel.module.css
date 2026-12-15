@@ -1,32 +1,62 @@
 /* Form and list styles shared by every seeker panel. The panel shell owns the
    dark surface tokens in src/index.css. */
 
+button:is(.button, .text, .expand, .answerToggle, .switch, .conflictAction, .outcomeButton, .categorySearchClear),
+:is(.presets, .answers, .choices, .categories, .chip, .draftActions) button {
+    min-width: var(--seeker-touch);
+    min-height: var(--seeker-touch);
+    border: 1px solid var(--seeker-strong);
+    border-radius: var(--seeker-radius);
+    background: rgb(242 239 228 / 14%);
+    box-shadow: inset 0 1px rgb(255 255 255 / 12%), 0 2px 2px rgb(0 0 0 / 35%);
+    color: var(--seeker-ink);
+    font: 600 var(--type-sm)/1.3 var(--seeker-font);
+    overflow-wrap: anywhere;
+    cursor: pointer;
+
+    &:hover:enabled {
+        filter: brightness(1.12);
+    }
+
+    &:active:enabled,
+    &:disabled {
+        box-shadow: none;
+    }
+
+    &:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
+    }
+
+    &:is(.selected, [aria-pressed="true"], [aria-expanded="true"], [aria-checked="true"]) {
+        background: var(--seeker-ink);
+        border-color: var(--seeker-ink);
+        color: var(--seeker-solid);
+        box-shadow: inset 0 -3px rgb(0 0 0 / 35%);
+        font-weight: 700;
+    }
+}
+
 .conflict {
-    padding: 7px 9px;
-    margin-bottom: 6px;
+    padding: var(--space-2);
+    margin-bottom: var(--space-2);
     color: #ffe6b8;
     background: #2e2412;
     border: 1px solid var(--seeker-warning);
-    border-radius: 4px;
-    font-size: 11px;
+    border-radius: var(--seeker-radius);
+    font-size: var(--type-sm);
 }
 
 .conflictActions {
     display: flex;
     justify-content: flex-end;
-    margin-top: 6px;
+    margin-top: var(--space-2);
 }
 
-.conflictAction {
-    min-height: 28px;
-    padding: 4px 8px;
+button.conflictAction {
+    padding: var(--space-1) var(--space-2);
     border: 1px solid #c99a4a;
-    border-radius: 3px;
-    background: none;
-    color: inherit;
-    font: inherit;
-    font-weight: 600;
-    cursor: pointer;
+    border-radius: var(--seeker-radius);
 }
 
 .conflictAction:hover {
@@ -36,32 +66,28 @@
 .center {
     display: flex;
     flex-direction: column;
-    gap: 2px;
-    padding: 7px 8px;
-    border: 1px solid var(--seeker-line);
-    border-radius: 3px;
+    gap: var(--space-1);
 }
 
 .center > span:first-child,
 .label {
     color: var(--seeker-muted);
-    font-size: 8.5px;
+    font-size: var(--type-xs);
     font-weight: 600;
-    letter-spacing: 0.12em;
+    letter-spacing: 0.06em;
     text-transform: uppercase;
 }
 
 .coords {
-    font: 11px ui-monospace, Menlo, monospace;
+    font: var(--type-sm) var(--seeker-mono);
     font-variant-numeric: tabular-nums;
 }
 
 .coords em {
-    font: 8.5px -apple-system, sans-serif;
+    font: var(--type-xs) var(--seeker-font);
     font-style: normal;
     letter-spacing: 0.06em;
     text-transform: uppercase;
-    opacity: 0.6;
 }
 
 .center em,
@@ -73,115 +99,87 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 5px;
-    margin-top: 7px;
+    gap: var(--space-1);
+    margin-top: var(--space-2);
 }
 
-.button {
-    min-height: 32px;
-    padding: 6px 9px;
-    border: 1px solid var(--seeker-strong);
-    border-radius: 3px;
-    background: rgba(255, 255, 255, 0.04);
-    font-size: 11px;
-    cursor: pointer;
+button.button {
+    padding: var(--space-2);
 }
 
-.button:hover:not(:disabled) {
-    background: rgba(255, 255, 255, 0.09);
-}
-
-.button[aria-pressed="true"] {
-    color: var(--seeker-accent);
-    border-color: var(--seeker-accent);
-    background: rgba(216, 200, 138, 0.09);
-}
-
-.button:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
-}
-
-.text {
-    padding: 4px 2px;
-    border: 0;
-    background: none;
-    color: var(--seeker-muted);
-    font-size: 10px;
-    cursor: pointer;
-}
-
-.text:hover {
-    color: var(--seeker-ink);
+button.text {
+    padding: var(--space-1);
+    font-size: var(--type-xs);
 }
 
 .direction {
-    margin: 0 0 8px;
-    color: var(--seeker-muted);
-    font-size: 10.5px;
+    margin: 0 0 var(--space-2);
+    color: var(--seeker-ink);
+    font-weight: 600;
+    font-size: var(--type-sm);
     line-height: 1.4;
+}
+
+.actions + .direction {
+    margin-top: var(--space-2);
 }
 
 .label {
     display: block;
-    margin-top: 6px;
+    margin-top: var(--space-2);
 }
 
 .presets {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px;
-    margin-top: 4px;
+    gap: var(--space-1);
+    margin-top: var(--space-1);
 }
 
 .presets button {
-    min-width: 28px;
-    min-height: 27px;
-    padding: 3px 5px;
-    border: 1px solid var(--seeker-line);
-    border-radius: 3px;
-    background: none;
-    font: 11px ui-monospace, Menlo, monospace;
-    cursor: pointer;
-}
-
-.presets button:hover {
-    border-color: var(--seeker-strong);
-}
-
-.presets .selected {
-    background: var(--seeker-accent);
-    border-color: var(--seeker-accent);
-    color: var(--seeker-solid);
+    padding: var(--space-1);
+    font-family: var(--seeker-mono);
 }
 
 .custom {
     display: flex;
     align-items: center;
-    gap: 5px;
-    margin-top: 7px;
+    gap: var(--space-1);
+    margin-top: var(--space-2);
     color: var(--seeker-muted);
-    font-size: 9px;
+    font-size: var(--type-xs);
     letter-spacing: 0.06em;
     text-transform: uppercase;
 }
 
-.custom input {
-    width: 5.5em;
-    padding: 5px 6px;
+.custom input,
+input.radiusInput,
+input.categorySearchInput {
+    box-sizing: border-box;
+    min-height: var(--seeker-touch);
+    padding: var(--space-1) var(--space-2);
     border: 1px solid var(--seeker-strong);
-    border-radius: 3px;
+    border-radius: var(--seeker-radius);
     background: rgba(0, 0, 0, 0.24);
     color: var(--seeker-ink);
-    font: 12px ui-monospace, Menlo, monospace;
+    font: var(--type-md) var(--seeker-mono);
+}
+
+.custom input {
+    width: 5.5em;
 }
 
 .hint,
 .error {
-    margin: 5px 0 0;
+    margin: var(--space-1) 0 0;
     color: var(--seeker-muted);
-    font-size: 10px;
+    font-size: var(--type-xs);
     line-height: 1.4;
+}
+
+.hint:not(:empty) {
+    padding-inline-start: var(--space-2);
+    border-inline-start: 2px solid var(--seeker-strong);
 }
 
 .error {
@@ -190,59 +188,45 @@
 
 /* Reversible previews sit above the answer controls and never record a clue. */
 .outcomes {
-    margin-top: 9px;
-    padding: 7px 8px;
-    border: 1px dashed var(--seeker-strong);
-    border-radius: 4px;
+    margin-top: var(--space-2);
+    padding: var(--space-2);
 }
 
 .outcomeButtons {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 5px;
-    margin-top: 4px;
+    gap: var(--space-1);
+    margin-top: var(--space-1);
 }
 
-.outcomeButton {
+button.outcomeButton {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-    gap: 2px;
-    min-height: 38px;
-    padding: 5px 7px;
-    border: 1px solid var(--seeker-line);
-    border-radius: 3px;
-    background: none;
-    color: var(--seeker-muted);
+    gap: var(--space-1);
+    padding: var(--space-1) var(--space-2);
     text-align: left;
-    cursor: pointer;
 }
 
 .outcomeButton span {
-    font-size: 8px;
+    font-size: var(--type-xs);
     letter-spacing: 0.1em;
     text-transform: uppercase;
 }
 
 .outcomeButton strong {
-    color: var(--seeker-ink);
-    font-size: 11px;
+    color: inherit;
+    font-size: var(--type-sm);
     font-variant-numeric: tabular-nums;
-}
-
-.outcomeButton[aria-pressed="true"] {
-    border-color: var(--seeker-accent);
-    background: rgba(216, 200, 138, 0.12);
-    color: var(--seeker-accent);
 }
 
 .setAside {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
-    margin-top: 9px;
-    padding-top: 8px;
+    gap: var(--space-2);
+    margin-top: var(--space-2);
+    padding-top: var(--space-2);
     border-top: 1px dashed var(--seeker-line);
 }
 
@@ -255,72 +239,71 @@
 .answers {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 6px;
-    margin-top: 10px;
+    gap: var(--space-2);
+    margin-top: var(--space-3);
 }
 
 .answers button {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-    min-height: 42px;
-    padding: 6px 8px;
-    border: 1px solid var(--seeker-strong);
-    border-radius: 3px;
-    background: rgba(255, 255, 255, 0.04);
+    padding: var(--space-2);
     text-align: left;
-    cursor: pointer;
 }
 
-.answers button:hover:not(:disabled) {
+.answers button:enabled {
+    color: var(--seeker-solid);
     border-color: var(--seeker-accent);
-    background: rgba(216, 200, 138, 0.08);
+    background: var(--seeker-accent);
 }
 
-.answers button:disabled {
-    opacity: 0.42;
-    cursor: not-allowed;
+.answers button:only-child {
+    grid-column: 1 / -1;
+}
+
+.answers button:enabled span {
+    color: inherit;
 }
 
 .answers span {
     color: var(--seeker-muted);
-    font-size: 8px;
-    letter-spacing: 0.12em;
+    font-size: var(--type-xs);
+    letter-spacing: 0.06em;
     text-transform: uppercase;
 }
 
 .answers strong {
-    font-size: 13px;
-    font-weight: 600;
+    font-size: var(--type-md);
+    font-weight: 700;
 }
 
 .footer {
     display: flex;
     justify-content: flex-end;
-    margin-top: 8px;
-    padding-top: 6px;
+    margin-top: var(--space-2);
+    padding-top: var(--space-2);
     border-top: 1px solid var(--seeker-line);
 }
 
 .empty {
-    margin: 6px 0;
-    font-size: 11px;
+    margin: var(--space-2) 0;
+    font-size: var(--type-sm);
     line-height: 1.5;
 }
 
 .list {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: var(--space-2);
     margin: 0;
     padding: 0;
     list-style: none;
 }
 
 .row {
-    padding: 7px 8px;
+    padding: var(--space-2);
     border: 1px solid var(--seeker-line);
-    border-radius: 3px;
+    border-radius: var(--seeker-radius);
     background: rgba(255, 255, 255, 0.025);
 }
 
@@ -333,17 +316,17 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 5px;
+    gap: var(--space-1);
 }
 
 .rowSummary {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
-    margin-top: 4px;
+    gap: var(--space-2);
+    margin-top: var(--space-1);
     color: var(--seeker-muted);
-    font-size: 9.5px;
+    font-size: var(--type-xs);
 }
 
 .rowSummary time {
@@ -354,37 +337,26 @@
     flex: 1;
     min-width: 70px;
     color: var(--seeker-ink);
-    font-size: 10px;
+    font-size: var(--type-xs);
 }
 
-.expand {
-    padding: 2px 5px;
-    border: 1px solid var(--seeker-line);
-    border-radius: 2px;
-    background: none;
-    color: var(--seeker-muted);
-    font-size: 9px;
-    cursor: pointer;
-}
-
-.expand:hover,
-.expand[aria-expanded="true"] {
-    color: var(--seeker-accent);
-    border-color: var(--seeker-accent);
+button.expand {
+    padding: var(--space-1);
+    font-size: var(--type-xs);
 }
 
 .clueDetails {
-    margin-top: 6px;
-    padding: 6px 7px;
+    margin-top: var(--space-2);
+    padding: var(--space-2);
     border: 1px dashed var(--seeker-strong);
-    border-radius: 3px;
+    border-radius: var(--seeker-radius);
     background: rgba(0, 0, 0, 0.16);
-    font-size: 10px;
+    font-size: var(--type-xs);
     line-height: 1.45;
 }
 
 .clueDetails p {
-    margin: 0 0 3px;
+    margin: 0 0 var(--space-1);
 }
 
 .clueDetails p:last-child {
@@ -392,11 +364,8 @@
 }
 
 .kind {
-    padding: 1px 4px;
-    border: 1px solid var(--seeker-line);
-    border-radius: 2px;
     color: var(--seeker-muted);
-    font-size: 8px;
+    font-size: var(--type-xs);
     letter-spacing: 0.1em;
     text-transform: uppercase;
 }
@@ -404,81 +373,64 @@
 .name {
     flex: 1;
     min-width: 80px;
-    overflow: hidden;
-    font-size: 12px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    font-size: var(--type-sm);
+    overflow-wrap: anywhere;
 }
 
-.answerToggle {
-    padding: 2px 5px;
-    border: 1px solid var(--seeker-strong);
-    border-radius: 2px;
-    background: none;
-    font-size: 9px;
+button.answerToggle {
+    padding: var(--space-1);
+    font-size: var(--type-xs);
     letter-spacing: 0.06em;
     text-transform: uppercase;
-    cursor: pointer;
 }
 
 .tools {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
-    margin-top: 6px;
+    gap: var(--space-2);
+    margin-top: var(--space-2);
 }
 
 .radiusEdit {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: var(--space-1);
     color: var(--seeker-muted);
-    font-size: 8.5px;
+    font-size: var(--type-xs);
     letter-spacing: 0.08em;
     text-transform: uppercase;
 }
 
-.radiusInput {
-    width: 4.5em;
-    padding: 3px 4px;
-    border: 1px solid var(--seeker-line);
-    border-radius: 2px;
-    background: rgba(0, 0, 0, 0.24);
-    color: var(--seeker-ink);
-    font: 11px ui-monospace, Menlo, monospace;
+input.radiusInput {
+    width: 5em;
 }
 
-.switch {
-    min-height: 24px;
-    padding: 2px 6px;
-    border: 1px solid var(--seeker-line);
-    border-radius: 2px;
-    background: none;
-    font-size: 9px;
-    cursor: pointer;
+button.switch {
+    padding: var(--space-1) var(--space-2);
+    font-size: var(--type-xs);
 }
 
-.switch[aria-checked="true"] {
-    color: var(--seeker-accent);
-    border-color: var(--seeker-accent);
+.rowMeta,
+.custom {
+    flex-wrap: wrap;
 }
 
 .rowMeta {
     display: flex;
     justify-content: space-between;
-    gap: 6px;
-    margin-top: 5px;
-    padding-top: 5px;
+    gap: var(--space-2);
+    margin-top: var(--space-1);
+    padding-top: var(--space-1);
     border-top: 1px dashed var(--seeker-line);
     color: var(--seeker-muted);
-    font-size: 9.5px;
+    font-size: var(--type-xs);
 }
 
 /* Pending questions sit above answered clues and stay visibly separate. */
 .pendingSection {
-    margin-bottom: 9px;
-    padding-bottom: 8px;
+    margin-bottom: var(--space-2);
+    padding-bottom: var(--space-2);
     border-bottom: 1px solid var(--seeker-line);
 }
 
@@ -493,7 +445,7 @@
 
 .pendingWhen {
     color: var(--seeker-muted);
-    font: 9px ui-monospace, Menlo, monospace;
+    font: var(--type-xs) var(--seeker-mono);
     white-space: nowrap;
 }
 
@@ -502,29 +454,29 @@
 .draftReplace {
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    margin-bottom: 8px;
-    padding: 8px 9px;
+    gap: var(--space-2);
+    margin-bottom: var(--space-2);
+    padding: var(--space-2);
     border: 1px solid var(--seeker-strong);
-    border-radius: 4px;
+    border-radius: var(--seeker-radius);
     background: rgba(216, 200, 138, 0.08);
 }
 
 .draft strong {
     display: block;
-    font-size: 12px;
+    font-size: var(--type-sm);
 }
 
 .draftDetail {
     display: block;
     color: var(--seeker-muted);
-    font-size: 10px;
+    font-size: var(--type-xs);
 }
 
 .draftReplace p {
     margin: 0;
     color: var(--seeker-ink);
-    font-size: 10.5px;
+    font-size: var(--type-sm);
     line-height: 1.4;
 }
 
@@ -532,95 +484,78 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 5px;
+    gap: var(--space-1);
 }
 
 .draftActions button {
-    min-height: 30px;
-    padding: 5px 8px;
-    border: 1px solid var(--seeker-strong);
-    border-radius: 3px;
-    background: rgba(255, 255, 255, 0.04);
-    font-size: 10.5px;
-    cursor: pointer;
-}
-
-.draftActions button:hover {
-    border-color: var(--seeker-accent);
-    background: rgba(216, 200, 138, 0.08);
-}
-
-.draftActions .text {
-    border-color: transparent;
-    background: none;
-    color: var(--seeker-muted);
+    padding: var(--space-1) var(--space-2);
 }
 
 /* Ask picker */
 .choices {
     display: grid;
-    gap: 6px;
+    gap: var(--space-2);
 }
 
 .choices button {
+    position: relative;
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-    gap: 2px;
-    padding: 9px 10px;
-    border: 1px solid var(--seeker-strong);
-    border-radius: 4px;
-    background: rgba(255, 255, 255, 0.04);
+    gap: var(--space-1);
+    padding: var(--space-2) var(--space-3);
+    padding-inline-end: var(--space-8);
     text-align: left;
-    cursor: pointer;
 }
 
-.choices button:hover {
-    border-color: var(--seeker-accent);
-    background: rgba(216, 200, 138, 0.08);
+.choices button::after {
+    content: "";
+    position: absolute;
+    right: var(--space-4);
+    top: 50%;
+    width: var(--space-2);
+    height: var(--space-2);
+    border-top: 2px solid;
+    border-right: 2px solid;
+    transform: translateY(-50%) rotate(45deg);
 }
 
 .choices strong {
-    font-size: 13px;
-    font-weight: 600;
+    font-size: var(--type-md);
+    font-weight: 700;
 }
 
 .choices span {
     color: var(--seeker-muted);
-    font-size: 10px;
+    font-size: var(--type-xs);
+    font-weight: 400;
 }
 
 /* Live category search above the Matching category grid. */
 .categorySearch {
-    margin-bottom: 7px;
+    margin-bottom: var(--space-2);
 }
 
 .categorySearchLabel {
     display: block;
-    margin-bottom: 3px;
+    margin-bottom: var(--space-1);
     color: var(--seeker-muted);
-    font-size: 8.5px;
+    font-size: var(--type-xs);
     font-weight: 600;
-    letter-spacing: 0.12em;
+    letter-spacing: 0.06em;
     text-transform: uppercase;
 }
 
 .categorySearchField {
     display: flex;
     align-items: stretch;
-    gap: 5px;
+    gap: var(--space-1);
 }
 
-.categorySearchInput {
+input.categorySearchInput {
     flex: 1;
     min-width: 0;
-    min-height: 32px;
-    padding: 5px 8px;
-    border: 1px solid var(--seeker-strong);
-    border-radius: 3px;
-    background: rgba(0, 0, 0, 0.24);
-    color: var(--seeker-ink);
-    font: inherit;
+    font-family: var(--seeker-font);
 }
 
 .categorySearchInput::placeholder {
@@ -632,26 +567,15 @@
     display: none;
 }
 
-.categorySearchClear {
+button.categorySearchClear {
     flex: none;
-    min-height: 32px;
-    padding: 5px 9px;
-    border: 1px solid var(--seeker-strong);
-    border-radius: 3px;
-    background: rgba(255, 255, 255, 0.04);
-    font-size: 10.5px;
-    cursor: pointer;
-}
-
-.categorySearchClear:hover {
-    border-color: var(--seeker-accent);
-    background: rgba(216, 200, 138, 0.08);
+    padding: var(--space-1) var(--space-2);
 }
 
 .categorySearchStatus {
     margin: 0;
     color: var(--seeker-muted);
-    font-size: 10px;
+    font-size: var(--type-xs);
     line-height: 1.4;
 }
 
@@ -659,90 +583,40 @@
 .categories {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 4px;
+    gap: var(--space-1);
 }
 
 .categories button {
-    min-height: 32px;
-    padding: 5px 7px;
-    border: 1px solid var(--seeker-line);
-    border-radius: 3px;
-    background: none;
-    font-size: 10px;
+    padding: var(--space-1) var(--space-2);
+    font-size: var(--type-xs);
     text-align: left;
-    cursor: pointer;
-}
-
-.categories button:hover {
-    border-color: var(--seeker-strong);
-}
-
-.categories .selected,
-.categories button[aria-pressed="true"] {
-    border-color: var(--seeker-accent);
-    background: rgba(216, 200, 138, 0.12);
-    color: var(--seeker-accent);
 }
 
 /* Thermometer walks */
 .chips {
     display: flex;
     flex-wrap: wrap;
-    gap: 5px;
-    margin-top: 8px;
+    gap: var(--space-1);
+    margin-top: var(--space-2);
 }
 
 .chip {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
-    padding: 3px 4px 3px 8px;
+    gap: var(--space-1);
+    padding: var(--space-1) var(--space-1) var(--space-1) var(--space-2);
     border: 1px solid var(--seeker-line);
     border-radius: 12px;
     color: var(--seeker-muted);
-    font-size: 10px;
+    font-size: var(--type-xs);
 }
 
 .chip button {
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 20px;
-    height: 20px;
+    width: var(--seeker-touch);
+    height: var(--seeker-touch);
     padding: 0;
-    border: 1px solid var(--seeker-line);
     border-radius: 50%;
-    background: none;
-    color: var(--seeker-muted);
-    cursor: pointer;
-}
-
-.chip button:hover {
-    color: var(--seeker-ink);
-    border-color: var(--seeker-strong);
-}
-
-@media (max-width: 480px) {
-    .custom input,
-    .radiusInput,
-    .categorySearchInput {
-        font-size: 16px;
-    }
-
-    .button,
-    .answers button,
-    .categorySearchInput,
-    .categorySearchClear {
-        min-height: 40px;
-    }
-
-    .presets button {
-        min-width: 32px;
-        min-height: 32px;
-    }
-
-    .categories button,
-    .choices button {
-        min-height: 40px;
-    }
 }

@@ -73,7 +73,7 @@ function ArchiveRow({
                 aria-expanded={expanded}
                 onClick={onToggle}
             >
-                <span className={styles.archiveDate}>
+                <span>
                     {formatArchiveDate(archive.startedAt)}
                 </span>
                 <span className={styles.archiveMeta}>
@@ -100,6 +100,7 @@ function ArchiveRow({
                 <Button
                     size="small"
                     color="error"
+                    className={styles.danger}
                     data-testid="archive-delete"
                     onClick={onDelete}
                 >
@@ -144,7 +145,7 @@ export default function SettingsPanel({
                 transformOrigin={{ vertical: "top", horizontal: "right" }}
                 slotProps={{
                     paper: {
-                        sx: { p: 2, minWidth: 280, maxHeight: "80vh", overflowY: "auto" },
+                        className: `${styles.panel} ${styles.popover}`,
                     },
                 }}
             >
@@ -189,7 +190,7 @@ export default function SettingsPanel({
                         <span className={styles.sectionLabel}>Game</span>
                         <Button
                             size="small"
-                            variant="outlined"
+                            className={styles.primary}
                             data-testid="settings-new-game"
                             onClick={onStartNewGame}
                         >
@@ -220,6 +221,7 @@ export default function SettingsPanel({
                         <Button
                             size="small"
                             color="error"
+                            className={styles.danger}
                             variant="outlined"
                             data-testid="settings-clear-data"
                             onClick={onRequestClearData}
@@ -229,7 +231,11 @@ export default function SettingsPanel({
                     </div>
                 </div>
             </Popover>
-            <Dialog open={clearDataOpen} onClose={onCancelClearData}>
+            <Dialog
+                open={clearDataOpen}
+                onClose={onCancelClearData}
+                slotProps={{ paper: { className: styles.panel } }}
+            >
                 <DialogTitle>Clear local data?</DialogTitle>
                 <DialogContent>
                     <DialogContentText>
@@ -244,6 +250,7 @@ export default function SettingsPanel({
                     <Button
                         data-testid="clear-data-confirm"
                         color="error"
+                        className={styles.danger}
                         variant="contained"
                         onClick={onConfirmClearData}
                     >

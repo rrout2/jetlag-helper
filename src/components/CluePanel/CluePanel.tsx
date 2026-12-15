@@ -174,6 +174,14 @@ function RadarForm(props: CluePanelProps) {
 
     return (
         <div data-testid="radar-form">
+            <p className={styles.direction} data-testid="radar-directions">
+                {props.isPlacingRadar
+                    ? props.crosshairMode
+                        ? "Move the map under the crosshair, then confirm."
+                        : "Click the map to pin the center."
+                    : props.radarCenter ? "Center pinned. Check the radius before saving."
+                        : "Pick a center on the map or use your location."}
+            </p>
             <div className={styles.center} data-testid="radar-center-status">
                 <span>Center</span>
                 {props.radarCenter ? (
@@ -203,14 +211,6 @@ function RadarForm(props: CluePanelProps) {
                         data-testid="radar-cancel-pick">Cancel pick</button>
                 )}
             </div>
-            <p className={styles.direction} data-testid="radar-directions">
-                {props.isPlacingRadar
-                    ? props.crosshairMode
-                        ? "Move the map under the crosshair, then confirm."
-                        : "Click the map to pin the center."
-                    : props.radarCenter ? "Center pinned. Check the radius before saving."
-                        : "Pick a center on the map or use your location."}
-            </p>
             <p className={styles.hint} aria-live="polite"
                 data-testid="radar-location-status"
                 data-status={props.locationStatus}>

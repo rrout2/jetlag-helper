@@ -1408,7 +1408,7 @@ function App({ toggleDarkMode }: AppProps) {
                         }}
                         ref={geoControlRef}
                     />
-                    <NavigationControl position="bottom-right" />
+                    <NavigationControl position="top-right" />
                     {visibleLayers.includes(MapStatus.SUPERVISOR_DISTRICTS) &&
                         supDistrictData && (
                             <Source
@@ -1428,33 +1428,17 @@ function App({ toggleDarkMode }: AppProps) {
                                 />
                             </Source>
                         )}
-                    <div
-                        style={{
-                            position: "absolute",
-                            top: 50,
-                            right: 7,
-                            zIndex: 10,
-                        }}
+                    <IconButton
+                        className={styles.settings}
+                        aria-label="Map settings"
+                        onClick={(event) =>
+                            setSettingsAnchorEl(
+                                settingsOpen ? null : event.currentTarget
+                            )
+                        }
                     >
-                        <IconButton
-                            aria-label="Map settings"
-                            onClick={(event) =>
-                                setSettingsAnchorEl(
-                                    settingsOpen ? null : event.currentTarget
-                                )
-                            }
-                            size="small"
-                            sx={{
-                                bgcolor: "rgba(0,0,0,0.6)",
-                                color: "#fff",
-                                "&:hover": {
-                                    bgcolor: "rgba(0,0,0,0.8)",
-                                },
-                            }}
-                        >
-                            <Settings />
-                        </IconButton>
-                    </div>
+                        <Settings />
+                    </IconButton>
                 </Map>
                 {isPlacingRadar && crosshairMode && (
                     <MapCrosshair center={reticleCenter} />

@@ -1,9 +1,23 @@
 :root {
-    --bg-primary: #ffffff;
-    --bg-secondary: #f8f9fa;
-    --text-primary: #212529;
-    --text-secondary: #6c757d;
-    --border-color: #dee2e6;
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --space-6: 24px;
+    --space-8: 32px;
+    --type-xs: 12px;
+    --type-sm: 14px;
+    --type-md: 16px;
+    --type-lg: 20px;
+    --type-xl: 24px;
+    --seeker-font: system-ui, sans-serif;
+    --seeker-mono: ui-monospace, Menlo, monospace;
+    --seeker-touch: 44px;
+    --seeker-radius: 6px;
+    --seeker-panel-radius: 12px;
+    --seeker-shadow: 0 3px 14px rgb(0 0 0 / 32%);
+    --seeker-hover: rgb(242 239 228 / 10%);
+    --seeker-focus: var(--seeker-accent);
 
     /* Shared language for the map-first seeker panels. */
     --seeker-bg: rgba(20, 25, 21, 0.94);
@@ -17,20 +31,17 @@
     --seeker-warning: #c99a4a;
 }
 
-/* i dont think this does anything atm */
-[data-theme="dark"] {
-    --bg-primary: #1a1a1a;
-    --bg-secondary: #2d2d2d;
-    --text-primary: #ffffff;
-    --text-secondary: #b0b0b0;
-    --border-color: #404040;
+html body {
+    margin: 0;
+    background-color: var(--seeker-solid);
+    color: var(--seeker-ink);
+    font-family: var(--seeker-font);
+    color-scheme: dark;
 }
 
-body {
-    margin: 0;
-    background-color: var(--bg-primary);
-    color: var(--text-primary);
-    transition: background-color 0.3s ease, color 0.3s ease;
+:focus-visible {
+    outline: 2px solid var(--seeker-focus);
+    outline-offset: 2px;
 }
 
 .mapboxgl-popup-content {

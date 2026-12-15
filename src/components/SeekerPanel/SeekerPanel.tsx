@@ -1,5 +1,6 @@
 import { useRef, useState, type PointerEvent, type ReactNode, type Ref } from "react";
 import styles from "./SeekerPanel.module.css";
+import PanelIcon from "../PanelIcon";
 
 export type PanelPlacement = {
     direction: string;
@@ -65,7 +66,8 @@ export default function SeekerPanel({
     return (
         <section
             ref={panelRef}
-            className={`${styles.sheet}${collapsed && !placement ? ` ${styles.collapsed}` : ""}`}
+            className={styles.sheet}
+            aria-label={title}
             data-testid="clue-panel-body"
             data-panel-view={view}
             data-collapsed={collapsed && !placement ? "true" : "false"}
@@ -86,12 +88,11 @@ export default function SeekerPanel({
                     {onBack && (
                         <button
                             type="button"
-                            className={styles.back}
                             aria-label="Back to Ask"
                             onClick={onBack}
                             data-testid="seeker-panel-back"
                         >
-                            ‹
+                            <PanelIcon name="back" />
                         </button>
                     )}
                     <div className={styles.heading}>
@@ -103,23 +104,21 @@ export default function SeekerPanel({
                     {!placement && (
                         <button
                             type="button"
-                            className={styles.iconButton}
                             aria-label={collapsed ? "Reopen panel" : "Collapse panel"}
                             aria-expanded={!collapsed}
                             onClick={() => setCollapsed((current) => !current)}
                             data-testid={collapsed ? "seeker-panel-reopen" : "seeker-panel-collapse"}
                         >
-                            {collapsed ? "▴" : "▾"}
+                            <PanelIcon name={collapsed ? "expand" : "collapse"} />
                         </button>
                     )}
                     <button
                         type="button"
-                        className={styles.close}
                         aria-label="Close clue panel"
                         onClick={onClose}
                         data-testid="clue-panel-close"
                     >
-                        ×
+                        <PanelIcon name="close" />
                     </button>
                 </div>
             </header>

@@ -6,7 +6,8 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 6px;
+    gap: var(--space-2);
+    font: 600 var(--type-sm)/1.25 var(--seeker-font);
     max-width: calc(100vw - 16px);
     transform: translateX(-50%);
     pointer-events: none;
@@ -15,33 +16,43 @@
 .bar {
     display: flex;
     align-items: stretch;
-    gap: 3px;
-    padding: 4px;
+    gap: var(--space-1);
+    padding: var(--space-1);
     pointer-events: auto;
     background: var(--seeker-bg);
     border: 1px solid var(--seeker-strong);
-    border-radius: 9px;
-    box-shadow: 0 3px 14px rgba(0, 0, 0, 0.36);
+    border-radius: var(--seeker-panel-radius);
+    box-shadow: var(--seeker-shadow);
 }
 
-.bar button {
-    min-height: 42px;
-    padding: 0 15px;
-    border: 1px solid transparent;
-    border-radius: 5px;
-    background: none;
-    color: var(--seeker-ink);
-    font: 600 11px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+.nav button {
+    min-height: var(--seeker-touch);
+    min-width: var(--seeker-touch);
+    border-radius: var(--seeker-radius);
+    font: inherit;
     cursor: pointer;
 }
 
-.bar button:hover {
-    background: rgba(255, 255, 255, 0.09);
+.nav button:focus-visible {
+    outline: 2px solid var(--seeker-focus);
+    outline-offset: 1px;
 }
 
-.bar button[aria-pressed="true"] {
+.bar button {
+    padding: 0 var(--space-4);
+    border: 1px solid transparent;
+    background: none;
+    color: var(--seeker-ink);
+    white-space: nowrap;
+}
+
+.bar button:hover {
+    background: var(--seeker-hover);
+}
+
+.bar button[aria-pressed="true"]:not(.ask) {
+    text-decoration: underline;
+    text-underline-offset: var(--space-1);
     color: var(--seeker-solid);
     background: var(--seeker-ink);
 }
@@ -58,29 +69,31 @@
     background: #f0e0a4;
 }
 
+.ask[aria-pressed="true"] {
+    box-shadow: inset 0 0 0 2px var(--seeker-solid);
+}
+
 .count {
     display: inline-block;
     min-width: 16px;
     padding: 1px 4px;
     border: 1px solid currentColor;
     border-radius: 9px;
-    font: 9px ui-monospace, Menlo, monospace;
+    font: var(--type-xs) var(--seeker-mono);
     letter-spacing: 0;
     text-align: center;
     opacity: 0.8;
 }
 
-.pending {
+.nav .pending {
     max-width: calc(100vw - 24px);
-    padding: 6px 11px;
+    padding: var(--space-1) var(--space-3);
     pointer-events: auto;
     border: 1px solid var(--seeker-accent);
-    border-radius: 7px;
-    background: rgba(216, 200, 138, 0.12);
+    background: var(--seeker-solid);
     color: var(--seeker-ink);
-    font: 600 10.5px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-    letter-spacing: 0.02em;
-    cursor: pointer;
+    font-size: var(--type-xs);
+    white-space: nowrap;
 }
 
 .pending strong {
@@ -88,8 +101,8 @@
     font-variant-numeric: tabular-nums;
 }
 
-.pending:hover {
-    background: rgba(216, 200, 138, 0.22);
+.nav .pending:hover {
+    border-color: var(--seeker-ink);
 }
 
 .hint {
@@ -98,14 +111,14 @@
     align-items: center;
     gap: 8px;
     max-width: calc(100vw - 24px);
-    padding: 8px 8px 8px 11px;
+    padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
     pointer-events: auto;
     background: var(--seeker-solid);
     border: 1px solid var(--seeker-accent);
-    border-radius: 7px;
-    box-shadow: 0 3px 14px rgba(0, 0, 0, 0.4);
+    border-radius: var(--seeker-radius);
+    box-shadow: var(--seeker-shadow);
     color: var(--seeker-ink);
-    font: 11px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-weight: 400;
 }
 
 .hint::after {
@@ -130,14 +143,11 @@
     flex: none;
     align-items: center;
     justify-content: center;
-    width: 24px;
-    height: 24px;
     padding: 0;
-    border: 1px solid var(--seeker-line);
-    border-radius: 3px;
+    border: 0;
     background: none;
     color: var(--seeker-muted);
-    font-size: 15px;
+    font-size: var(--type-lg);
     line-height: 1;
     cursor: pointer;
 }
@@ -149,19 +159,12 @@
 
 @media (max-width: 380px) {
     .bar button {
-        padding: 0 11px;
+        padding: 0 var(--space-2);
     }
 }
 
 @media (min-width: 720px) {
     .nav {
-        bottom: 12px;
-        left: 50%;
-        align-items: center;
-        transform: translateX(-50%);
-    }
-
-    .hint::after {
-        left: 50%;
+        bottom: calc(var(--space-3) + env(safe-area-inset-bottom));
     }
 }

@@ -1,3 +1,7 @@
+## Interface
+
+Follow [Field Kit](DESIGN.md) for all interface changes.
+
 ## Agent skills
 
 ### Issue tracker

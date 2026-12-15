@@ -1,4 +1,5 @@
 import styles from "./SeekerNav.module.css";
+import PanelIcon from "../PanelIcon";
 
 export type SeekerNavView = "clues" | "ask" | "layers";
 
@@ -36,7 +37,7 @@ export default function SeekerNav({
                         onClick={onDismissHint}
                         data-testid="ask-hint-dismiss"
                     >
-                        ×
+                        <PanelIcon name="close" />
                     </button>
                 </div>
             )}
