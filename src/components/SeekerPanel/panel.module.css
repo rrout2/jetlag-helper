@@ -533,7 +533,7 @@ button.switch {
 
 /* Live category search above the Matching category grid. */
 .categorySearch {
-    margin-bottom: var(--space-2);
+    margin-bottom: var(--space-3);
 }
 
 .categorySearchLabel {
@@ -573,7 +573,7 @@ button.categorySearchClear {
 }
 
 .categorySearchStatus {
-    margin: 0;
+    margin: var(--space-2) 0;
     color: var(--seeker-muted);
     font-size: var(--type-xs);
     line-height: 1.4;
@@ -582,14 +582,47 @@ button.categorySearchClear {
 /* Category grid shared by Matching and Layers */
 .categories {
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: var(--space-1);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
 }
 
 .categories button {
-    padding: var(--space-1) var(--space-2);
-    font-size: var(--type-xs);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-1);
+    padding: var(--space-2);
+    background: var(--seeker-hover);
+    border-color: var(--seeker-line);
+    box-shadow: none;
     text-align: left;
+}
+
+.categories button[aria-pressed="true"]::after {
+    content: "";
+    flex: none;
+    width: 5px;
+    height: 10px;
+    border: solid currentColor;
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+    margin-inline: var(--space-1);
+}
+
+button.cancelDraft {
+    min-height: var(--seeker-touch);
+    padding: var(--space-2) var(--space-3);
+    border: 0;
+    border-radius: var(--seeker-radius);
+    background: transparent;
+    color: var(--seeker-muted);
+    font: 600 var(--type-sm) var(--seeker-font);
+    cursor: pointer;
+}
+
+button.cancelDraft:hover {
+    background: var(--seeker-hover);
+    color: var(--seeker-ink);
 }
 
 /* Thermometer walks */

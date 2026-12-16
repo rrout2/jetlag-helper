@@ -66,7 +66,7 @@ function locationText(
                     : "Pick a point on the map, or tap a landmark.";
             }
             if (!hasCategory) {
-                return "Choose a category to propose a region.";
+                return "Map point set.";
             }
             return isDistrict
                 ? "No district contains this point. Move the point to correct it."
@@ -118,8 +118,8 @@ export default function MatchingPanel({
                 {editing
                     ? "Correct the recorded question. Save keeps its place in history; cancel leaves it unchanged."
                     : isDistrict
-                        ? "Search a category. The district containing your point is the question."
-                        : "Search a category. The nearest landmark’s region is the question."}
+                        ? "Use the district that contains your point."
+                        : "Choose the category on your card to find the nearest landmark’s region."}
             </p>
             <MatchingCategorySearch
                 values={category === null ? [] : [category]}
@@ -139,9 +139,7 @@ export default function MatchingPanel({
                     isDistrict
                 )}
             </p>
-            {category === null ? (
-                <p className={styles.hint}>Search for the category on your card.</p>
-            ) : (
+            {category !== null && (
                 <>
                     <div className={styles.center} data-testid="matching-selection">
                         <span>{isDistrict ? "Containing district" : "Nearest landmark"}</span>
@@ -326,7 +324,7 @@ export default function MatchingPanel({
             <div className={styles.footer}>
                 <button
                     type="button"
-                    className={styles.text}
+                    className={styles.cancelDraft}
                     onClick={editing ? onCancelEdit : onDiscardDraft}
                     data-testid={editing ? "matching-cancel-edit" : "matching-discard-draft"}
                 >

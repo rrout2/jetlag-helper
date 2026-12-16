@@ -43,7 +43,7 @@
 }
 
 .settingsContent {
-    gap: var(--space-4);
+    gap: var(--space-3);
 }
 
 .settingsGroup {
@@ -61,19 +61,47 @@
 .panel .switchLabel {
     margin: 0;
     min-height: var(--seeker-touch);
+    padding: 0 var(--space-1);
     gap: var(--space-2);
+    align-items: center;
+    border-radius: var(--seeker-radius);
 }
 
 .switchLabel > span:last-child {
+    color: var(--seeker-ink);
     font: inherit;
 }
 
-.switchLabel :global(.Mui-checked) {
-    color: var(--seeker-accent);
+.switchLabel :global(.MuiSwitch-switchBase) {
+    color: var(--seeker-muted);
 }
 
-.switchLabel :global(.Mui-checked) + span {
+.switchLabel :global(.MuiSwitch-thumb) {
+    box-shadow: 0 1px 2px rgb(0 0 0 / 45%);
+}
+
+.switchLabel :global(.MuiSwitch-track) {
+    background: rgba(242, 239, 228, 0.16);
+    border: 1px solid var(--seeker-strong);
+    opacity: 1;
+}
+
+.switchLabel:hover :global(.MuiSwitch-track) {
+    border-color: var(--seeker-ink);
+}
+
+.switchLabel :global(.MuiSwitch-switchBase.Mui-checked) {
+    color: var(--seeker-solid);
+}
+
+.switchLabel :global(.Mui-checked) + :global(.MuiSwitch-track) {
     background: var(--seeker-accent);
+    border-color: var(--seeker-accent);
+    opacity: 1;
+}
+
+.styleRow {
+    gap: var(--space-2);
 }
 
 .styleSelect,
@@ -91,13 +119,21 @@
 }
 
 .styleSelect {
+    box-sizing: border-box;
+    width: 100%;
+    padding-inline-end: var(--space-8);
+    background-color: var(--seeker-solid);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5' fill='none' stroke='%23bbb8a9' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right var(--space-3) center;
+    background-size: 12px 8px;
+    appearance: none;
     font-size: var(--type-md);
-    background: var(--seeker-solid);
 }
 
 .panel button:hover,
 .styleSelect:hover {
-    background: var(--seeker-hover);
+    background-color: var(--seeker-hover);
 }
 
 .panel button.primary {

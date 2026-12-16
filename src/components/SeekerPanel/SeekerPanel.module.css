@@ -4,7 +4,7 @@
     display: flex;
     flex-direction: column;
     color: var(--seeker-ink);
-    background: var(--seeker-bg);
+    background: var(--seeker-solid);
     border: 1px solid var(--seeker-strong);
     border-radius: var(--seeker-panel-radius);
     box-shadow: var(--seeker-shadow);
