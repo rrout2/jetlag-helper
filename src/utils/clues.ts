@@ -69,7 +69,7 @@ const ANTIPODAL_DISTANCE_MILES = distance([0, 0], [180, 0], MILES);
 
 type AreaFeature = Feature<Polygon | MultiPolygon>;
 
-function alignArea(area: Area): Area {
+export function alignArea(area: Area): Area {
     return rewind(
         truncate(area, {
             precision: COORDINATE_PRECISION,

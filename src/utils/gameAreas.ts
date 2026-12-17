@@ -1,6 +1,7 @@
 import { difference, feature, featureCollection } from "@turf/turf";
 import { buildClueHistory, type ClueHistory } from "./clueHistory.ts";
 import {
+    alignArea,
     areaBounds,
     remainingFraction,
     searchAreaForClues,
@@ -38,7 +39,7 @@ export function deriveGameAreas(
     // The boundary itself measures the whole city, so it is not clipped.
     const eliminated = searchArea
         ? difference(featureCollection([
-            feature(playableArea),
+            feature(alignArea(playableArea)),
             feature(searchArea),
         ]))?.geometry ?? null
         : null;
