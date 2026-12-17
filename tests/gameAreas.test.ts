@@ -2,11 +2,26 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import { coordEach, distance } from "@turf/turf";
-import type { Clue } from "../src/utils/clues.ts";
+import { areaContains, type Clue } from "../src/utils/clues.ts";
+import { AQUARIUMS } from "../src/consts/coordinates.ts";
+import { voronoiCells } from "../src/utils/voronoi.ts";
 import { deriveGameAreas } from "../src/utils/gameAreas.ts";
 import { TEST_PLAYABLE_AREA } from "./playableFixture.ts";
 
 const PLAYABLE = TEST_PLAYABLE_AREA;
+const city = JSON.parse(readFileSync(new URL("../public/data/sf-playable-area.geojson", import.meta.url), "utf8")).geometry;
+
+test("excluding Aquarium of the Bay shades southwest Treasure Island inside the radar", () => {
+    const inside = { ...radar("inside", [-122.3932525966239, 37.779958546119424], "keep"), radiusMiles: 3 };
+    const ring = voronoiCells(AQUARIUMS)[1]!.map(p => [p.longitude, p.latitude]);
+    const matching: Clue = {
+        id: "bay", label: "Aquarium of the Bay", enabled: true, kind: "matching", answer: "exclude",
+        area: { type: "Polygon", coordinates: [ring] },
+    };
+    const point = { longitude: -122.371, latitude: 37.8185 };
+    const { eliminated } = deriveGameAreas([inside, matching], city);
+    assert.ok(eliminated && areaContains(eliminated, point));
+});
 
 function radar(id: string, center: [number, number], answer: "keep" | "exclude"): Clue {
     return {
@@ -22,8 +37,6 @@ function radar(id: string, center: [number, number], answer: "keep" | "exclude")
 }
 
 test("radar shading leaves no coastline slivers inside the circle on Treasure Island", () => {
-    const file = new URL("../public/data/sf-playable-area.geojson", import.meta.url);
-    const city = JSON.parse(readFileSync(file, "utf8")).geometry;
     // Both centers display identically in the clue log but cross the shore differently.
     const centers: [number, number][] = [[-122.39335, 37.77989], [-122.3933466, 37.7798935]];
     for (const center of centers) {

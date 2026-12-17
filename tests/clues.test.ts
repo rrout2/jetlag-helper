@@ -602,8 +602,8 @@ test("remainingArea can leave disconnected regions with a combined fit", () => {
         true
     );
     assert.deepEqual(areaBounds(result), [
-        [-122.519303, 37.708856],
-        [-122.353658, 37.817117],
+        [TOP_LEFT.longitude, BOTTOM_RIGHT.latitude],
+        [BOTTOM_RIGHT.longitude, TOP_LEFT.latitude],
     ]);
 });
 

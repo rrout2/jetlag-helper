@@ -13,7 +13,7 @@ import { inverseMercatorY, mercatorY } from "./mercator.ts";
  * rotating, zooming or panning can never change where a clue boundary sits.
  * The same cells are painted and used for nearest-landmark selection.
  */
-export function voronoiCells(points: MapCoordinates[]): (CluePoint[] | null)[] {
+export function voronoiCells(points: readonly MapCoordinates[]): (CluePoint[] | null)[] {
     if (points.length === 0) return [];
     const delaunay = d3.Delaunay.from(
         points.map(({ longitude, latitude }) => [longitude, mercatorY(latitude)])

@@ -8,11 +8,11 @@ export type MapCoordinates = {
 
 const TOP_LEFT: MapCoordinates = {
     longitude: -122.519303,
-    latitude: 37.817117,
+    latitude: 37.835,
 };
 const BOTTOM_RIGHT: MapCoordinates = {
     longitude: -122.353658,
-    latitude: 37.708856,
+    latitude: 37.705,
 };
 
 const DEFAULT_VIEW_STATE: MapCoordinates = {

@@ -7,7 +7,9 @@ import {
     isValidLatitude,
     isValidLongitude,
 } from "./geoPoint.ts";
-import { normalizeLandmarkLayers } from "./landmarkLayers.ts";
+import { isLandmarkLayer, landmarkCoordinates, normalizeLandmarkLayers } from "./landmarkLayers.ts";
+import { candidateForSelection } from "./landmarkMatching.ts";
+import { voronoiCells } from "./voronoi.ts";
 import { DEFAULT_MAP_STYLE, isMapStyleId, type MapStyleId } from "./mapStyles.ts";
 import { isMatchingMetadata } from "./matchingMetadata.ts";
 import { isPendingQuestion, type PendingQuestion } from "./pendingQuestions.ts";
@@ -95,6 +97,22 @@ function preserveRejectedSave(raw: string) {
     }
 }
 
+function restoreLandmarkBounds(item: Clue | PendingQuestion["question"]) {
+    if (item.kind !== "matching" || item.area.type !== "Polygon") return;
+    const key = item.sourceKey ?? item.matching?.sourceKey;
+    if (!key?.startsWith("landmark:")) return;
+    // Only rebuild cells clipped to the former north or south map edge.
+    const touchesOldEdge = item.area.coordinates[0].some(([, y]) =>
+        Math.abs(y - 37.817117) < 1e-8 || Math.abs(y - 37.708856) < 1e-8
+    );
+    if (!touchesOldEdge) return;
+    const layer = Number(key.split(":")[1]);
+    if (!isLandmarkLayer(layer)) return;
+    const points = landmarkCoordinates(layer);
+    const candidate = candidateForSelection(layer, points, voronoiCells(points), null, key);
+    if (candidate) item.area = candidate.area;
+}
+
 export function loadSavedState(): SavedState | null {
     try {
         const raw = localStorage.getItem(GAME_STORAGE_KEY);
@@ -103,12 +121,14 @@ export function loadSavedState(): SavedState | null {
         if (data?.version !== CURRENT_SAVE_VERSION || !Array.isArray(data.clues)) return null;
         const clues = data.clues.filter(isSavedClue) as Clue[];
         if (clues.length !== data.clues.length) preserveRejectedSave(raw);
-        const pendingQuestions = Array.isArray(data.pendingQuestions)
+        const pendingQuestions: PendingQuestion[] = Array.isArray(data.pendingQuestions)
             ? data.pendingQuestions.filter(isPendingQuestion)
             : [];
         if (pendingQuestions.length !== (data.pendingQuestions?.length ?? 0)) {
             preserveRejectedSave(raw);
         }
+        clues.forEach(restoreLandmarkBounds);
+        pendingQuestions.forEach(({ question }) => restoreLandmarkBounds(question));
         return {
             version: CURRENT_SAVE_VERSION,
             clues,

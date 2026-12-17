@@ -10,7 +10,7 @@ import {
     saveDisplayPreferences,
     saveState,
 } from "../src/utils/saveState.ts";
-import { searchAreaForClues } from "../src/utils/clues.ts";
+import { areaContains, searchAreaForClues } from "../src/utils/clues.ts";
 import { MapStatus } from "../src/consts/mapLayers.ts";
 import { DEFAULT_MAP_STYLE } from "../src/utils/mapStyles.ts";
 import { TEST_PLAYABLE_AREA as PLAYABLE } from "./playableFixture.ts";
@@ -37,6 +37,22 @@ function useStorageEntries(t: TestContext, entries: Record<string, object>) {
 function useStorage(t: TestContext, initial: object) {
     return useStorageEntries(t, { [GAME_STORAGE_KEY]: initial });
 }
+
+test("a saved Aquarium of the Bay exclusion extends past the old northern edge", (t) => {
+    const clue = {
+        kind: "matching", id: "bay", label: "Aquarium of the Bay", enabled: true, answer: "exclude",
+        sourceKey: "landmark:1:-122.4095:37.8085",
+        area: { type: "Polygon", coordinates: [[
+            [-122.353658, 37.81711700000001], [-122.353658, 37.71287957488974],
+            [-122.43775, 37.7890025729229], [-122.46882950943262, 37.81711700000001],
+            [-122.353658, 37.81711700000001],
+        ]] },
+    };
+    useStorage(t, { version: 2, clues: [clue] });
+    const saved = loadSavedState()?.clues[0];
+    assert.ok(saved?.kind === "matching");
+    assert.ok(areaContains(saved.area, { longitude: -122.371, latitude: 37.8185 }));
+});
 
 test("a version 1 save is not migrated", (t) => {
     useStorage(t, {
