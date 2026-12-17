@@ -1,4 +1,4 @@
-import { difference, feature, featureCollection } from "@turf/turf";
+import { bbox, bboxPolygon, difference, feature, featureCollection } from "@turf/turf";
 import { buildClueHistory, type ClueHistory } from "./clueHistory.ts";
 import {
     alignArea,
@@ -36,11 +36,16 @@ export function deriveGameAreas(
 ): GameAreas {
     const { area: searchArea } = searchAreaForClues(clues, playableArea);
     const remaining = remainingFraction(playableArea, searchArea);
-    // The boundary itself measures the whole city, so it is not clipped.
-    const eliminated = searchArea
+    const hasActiveClues = clues.some(({ enabled }) => enabled);
+    // Clip the coastline only once. Subtracting an already clipped search area
+    // leaves thin strips where a radar circle crosses a diagonal shore.
+    const mask = searchArea && hasActiveClues
+        ? searchAreaForClues(clues, bboxPolygon(bbox(playableArea)).geometry).area
+        : null;
+    const eliminated = mask
         ? difference(featureCollection([
             feature(alignArea(playableArea)),
-            feature(searchArea),
+            feature(mask),
         ]))?.geometry ?? null
         : null;
     const history = buildClueHistory(clues, playableArea);
@@ -51,7 +56,7 @@ export function deriveGameAreas(
         history,
         conflictCauseId: history.conflictClueId,
         conflictingClueIds: history.conflictingClueIds,
-        hasActiveClues: clues.some(({ enabled }) => enabled),
+        hasActiveClues,
         archivedRemainingFraction: remaining ?? (history.conflictClueId !== null ? 0 : null),
     };
 }

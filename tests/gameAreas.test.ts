@@ -24,15 +24,17 @@ function radar(id: string, center: [number, number], answer: "keep" | "exclude")
 test("radar shading leaves no coastline slivers inside the circle on Treasure Island", () => {
     const file = new URL("../public/data/sf-playable-area.geojson", import.meta.url);
     const city = JSON.parse(readFileSync(file, "utf8")).geometry;
-    const center: [number, number] = [-122.39335, 37.77989];
-    const clue = { ...radar("inside", center, "keep"), radiusMiles: 3 };
-    const { eliminated } = deriveGameAreas([clue], city);
-    assert.ok(eliminated);
-    coordEach(eliminated, (point) => {
-        if (point[0] < -122.38 || point[1] < 37.807) return;
-        // Allow for the straight segments between points on the radar circle.
-        assert.ok(distance(center, point, { units: "miles" }) >= 2.999, `Unexpected shading at ${point}`);
-    });
+    // Both centers display identically in the clue log but cross the shore differently.
+    const centers: [number, number][] = [[-122.39335, 37.77989], [-122.3933466, 37.7798935]];
+    for (const center of centers) {
+        const clue = { ...radar("inside", center, "keep"), radiusMiles: 3 };
+        const { eliminated } = deriveGameAreas([clue], city);
+        assert.ok(eliminated);
+        coordEach(eliminated, (point) => {
+            // Allow for the straight segments between points on the radar circle.
+            assert.ok(distance(center, point, { units: "miles" }) >= 2.999, `Unexpected shading at ${point}`);
+        });
+    }
 });
 
 test("a game without enabled clues keeps the whole playable area", () => {
