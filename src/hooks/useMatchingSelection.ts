@@ -11,6 +11,7 @@ import {
     nearestCandidate,
     type MatchingCandidate,
 } from "../utils/landmarkMatching.ts";
+import { captureMatchingSelectionRevision } from "../utils/matchingAssistance.ts";
 import { createMatchingMetadata } from "../utils/matchingMetadata.ts";
 import type { ConfiguredQuestion } from "../utils/questionOutcome.ts";
 import type { FeatureCollection } from "geojson";
@@ -85,26 +86,35 @@ export function useMatchingSelection({
     const isOverridden = selection !== null &&
         (nearest === null || selection.sourceKey !== nearest.sourceKey);
 
-    const question = useMemo<ConfiguredQuestion | null>(
-        () => selection
-            ? {
-                kind: "matching",
-                area: selection.area,
-                label: selection.label,
+    const question = useMemo<ConfiguredQuestion | null>(() => {
+        if (!selection) return null;
+        const revision = captureMatchingSelectionRevision(
+            {
+                category: selection.layer,
                 sourceKey: selection.sourceKey,
-                location: anchor
-                    ? { point: anchor, label: "Search point" }
-                    : undefined,
-                matching: createMatchingMetadata({
-                    category: selection.layer,
-                    sourceKey: selection.sourceKey,
-                    label: selection.label,
-                    anchor,
-                }),
-            }
-            : null,
-        [selection, anchor]
-    );
+                label: selection.label,
+            },
+            isDistrict
+                ? { districts: supDistrictData }
+                : { landmarks: matchingGroup?.points ?? null }
+        );
+        return {
+            kind: "matching",
+            area: selection.area,
+            label: selection.label,
+            sourceKey: selection.sourceKey,
+            location: anchor
+                ? { point: anchor, label: "Search point" }
+                : undefined,
+            matching: createMatchingMetadata({
+                category: selection.layer,
+                sourceKey: selection.sourceKey,
+                label: selection.label,
+                anchor,
+                revision,
+            }),
+        };
+    }, [selection, anchor, isDistrict, supDistrictData, matchingGroup]);
 
     return {
         isDistrict,

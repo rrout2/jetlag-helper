@@ -96,6 +96,9 @@ export type PendingQuestionPanelProps = {
     onAnswer: (answer: QuestionAnswer) => void;
     onDiscard: () => void;
     onClose: () => void;
+    onStartCorrection?: () => void;
+    /** Shown after a replacement so the Seeker tells the Hider which link to use. */
+    replacementNotice?: string | null;
 };
 
 /**
@@ -107,12 +110,23 @@ export default function PendingQuestionPanel({
     onAnswer,
     onDiscard,
     onClose,
+    onStartCorrection,
+    replacementNotice,
 }: PendingQuestionPanelProps) {
     const title = pendingQuestionTitle(pending.question);
     const answers = pendingAnswerLabels(pending.question);
 
     return (
         <div data-testid="pending-panel" data-pending-kind={pending.question.kind}>
+            {replacementNotice && (
+                <p
+                    className={styles.conflict}
+                    role="status"
+                    data-testid="pending-replacement-notice"
+                >
+                    {replacementNotice}
+                </p>
+            )}
             <div className={styles.center}>
                 <span>Question</span>
                 <strong>{title}</strong>
@@ -136,6 +150,18 @@ export default function PendingQuestionPanel({
                         <strong>{answers[answer]}</strong>
                     </button>
                 ))}
+            </div>
+            <div className={styles.actions}>
+                {onStartCorrection && (
+                    <button
+                        type="button"
+                        className={styles.button}
+                        onClick={onStartCorrection}
+                        data-testid="pending-correct"
+                    >
+                        Correct question
+                    </button>
+                )}
             </div>
             <div className={styles.footer}>
                 <button

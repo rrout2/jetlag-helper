@@ -309,6 +309,50 @@ test("pending questions whose saved points are outside the globe are rejected", 
     );
 });
 
+test("answered references and retired question references survive a reload", (t) => {
+    useStorageEntries(t, {});
+    const clue = {
+        id: "recorded",
+        label: "Radar",
+        kind: "radar" as const,
+        answer: "keep" as const,
+        enabled: true,
+        center: { longitude: -122.43, latitude: 37.76 },
+        radiusMiles: 1,
+        answeredAt: "2026-01-01T10:00:00.000Z",
+        reference: "answered-ref",
+    };
+    saveState({
+        clues: [clue],
+        pendingQuestions: [],
+        retiredQuestionRefs: ["retired-ref"],
+    });
+    const saved = loadSavedState();
+    assert.ok(saved);
+    assert.equal(saved.clues[0].reference, "answered-ref");
+    assert.deepEqual(saved.retiredQuestionRefs, ["retired-ref"]);
+});
+
+test("saveState reports storage failure instead of pretending it wrote", (t) => {
+    const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+    Object.defineProperty(globalThis, "localStorage", {
+        configurable: true,
+        value: {
+            getItem: () => null,
+            setItem: () => {
+                throw new Error("QuotaExceededError");
+            },
+        },
+    });
+    t.after(() => {
+        if (original) Object.defineProperty(globalThis, "localStorage", original);
+        else Reflect.deleteProperty(globalThis, "localStorage");
+    });
+    t.mock.method(console, "error", () => {});
+
+    assert.equal(saveState({ clues: [] }), false);
+});
+
 test("a saved view outside the globe falls back instead of breaking the map", (t) => {
     useStorageEntries(t, {
         [PREFERENCES_STORAGE_KEY]: {
