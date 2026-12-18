@@ -8,13 +8,15 @@ import type { MapCoordinates } from "../src/consts/coordinates.ts";
 import { MapStatus } from "../src/consts/mapLayers.ts";
 import { landmarkSourceKey } from "../src/utils/landmarkMatching.ts";
 import {
+    evaluateMatchingAssistance,
+    resolveMatchingSelection,
+} from "../src/utils/matchingAssistance.ts";
+import {
     captureDistrictMatchingRevision,
     captureMatchingRevision,
     captureMatchingSelectionRevision,
-    evaluateMatchingAssistance,
     isMatchingDataRevision,
-    resolveMatchingSelection,
-} from "../src/utils/matchingAssistance.ts";
+} from "../src/utils/matchingRevision.ts";
 
 type DistrictGeometry = Polygon | MultiPolygon;
 type DistrictProperties = { sup_dist_num: string | number; [key: string]: unknown };

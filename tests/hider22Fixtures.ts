@@ -4,11 +4,11 @@ import type { Page } from "playwright-core";
 import { AQUARIUMS, HOSPITALS } from "../src/consts/coordinates.ts";
 import { MapStatus } from "../src/consts/mapLayers.ts";
 import { landmarkSourceKey } from "../src/utils/landmarkMatching.ts";
+import type { MatchingDistrictsInput } from "../src/utils/matchingData.ts";
 import {
     captureDistrictMatchingRevision,
     captureLandmarkMatchingRevision,
-    type MatchingDistrictsInput,
-} from "../src/utils/matchingAssistance.ts";
+} from "../src/utils/matchingRevision.ts";
 import {
     buildQuestionLink,
     parseAnswerLink,

@@ -9,7 +9,7 @@ import {
 import { MapStatus } from "../src/consts/mapLayers.ts";
 import { HIDER_LOCATION_STORAGE_KEY } from "../src/utils/hiderLocation.ts";
 import { landmarkSourceKey } from "../src/utils/landmarkMatching.ts";
-import { captureMatchingRevision } from "../src/utils/matchingAssistance.ts";
+import { captureMatchingRevision } from "../src/utils/matchingRevision.ts";
 import { buildQuestionLink } from "../src/utils/shareLinks.ts";
 import { MAP_URL, launchPage, type RenderedDevice } from "./thermometerHost.ts";
 

@@ -3,9 +3,9 @@ import { isGeoPoint } from "./geoPoint.ts";
 import {
     evaluateMatchingAssistance,
     type MatchingAssistance,
-    type MatchingMapData,
     type MatchingSuggestion,
 } from "./matchingAssistance.ts";
+import type { MatchingMapData } from "./matchingData.ts";
 import type { QuestionAnswer } from "./questionOutcome.ts";
 import type { QuestionKind } from "./questionLabels.ts";
 import {

@@ -166,7 +166,7 @@
 }
 
 .sheet .placementConfirm:hover {
-    background: #f0e0a4;
+    background: var(--seeker-accent-hover);
 }
 
 .placementCancel:hover {

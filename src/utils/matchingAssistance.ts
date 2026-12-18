@@ -1,16 +1,21 @@
-import type { MapCoordinates } from "../consts/coordinates.ts";
 import { MapStatus, type MapStatusType } from "../consts/mapLayers.ts";
 import { areaContains, type Area } from "./clues.ts";
-import {
-    districtLabel,
-    districtNumber,
-    districtNumberFromKey,
-    districtSourceKey,
-    type DistrictFeature,
-} from "./districtMatching.ts";
-import { isArea } from "./geoJson.ts";
+import { districtLabel, districtNumberFromKey } from "./districtMatching.ts";
 import { isGeoPoint, type GeoPoint } from "./geoPoint.ts";
-import { landmarkSourceKey, pointDistanceMiles } from "./landmarkMatching.ts";
+import { pointDistanceMiles } from "./landmarkMatching.ts";
+import {
+    loadCategoryData,
+    type CategoryData,
+    type MatchingMapData,
+    type MatchingSelection,
+    type NormalizedFeature,
+    type NormalizedLandmark,
+} from "./matchingData.ts";
+import {
+    isMatchingDataRevision,
+    revisionFromData,
+    type MatchingDataRevision,
+} from "./matchingRevision.ts";
 
 /**
  * Pure Matching map assistance for the Hider.
@@ -22,27 +27,6 @@ import { landmarkSourceKey, pointDistanceMiles } from "./landmarkMatching.ts";
  * The Hider's location and match stay local; this module only prepares the
  * suggestion, renderable features and an explanation for inconclusive cases.
  */
-
-export type MatchingDataRevision = string;
-
-export type MatchingDistrictsInput =
-    | readonly DistrictFeature[]
-    | { readonly features: readonly DistrictFeature[] }
-    | null
-    | undefined;
-
-export type MatchingMapData = {
-    /** Landmarks for the question's category, when it is a landmark category. */
-    landmarks?: readonly MapCoordinates[] | null;
-    /** Supervisor district features, when the question is a district category. */
-    districts?: MatchingDistrictsInput;
-};
-
-export type MatchingSelection = {
-    category: MapStatusType;
-    sourceKey: string;
-    label?: string;
-};
 
 export type RenderableLandmarkFeature = {
     kind: "landmark";
@@ -123,36 +107,6 @@ export type MatchingAssistanceInput = {
     hiderPoint: GeoPoint | null;
 };
 
-type NormalizedLandmark = {
-    kind: "landmark";
-    category: MapStatusType;
-    sourceKey: string;
-    label: string;
-    point: GeoPoint;
-    rawName: string | null;
-};
-
-type NormalizedDistrict = {
-    kind: "district";
-    category: typeof MapStatus.SUPERVISOR_DISTRICTS;
-    sourceKey: string;
-    label: string;
-    districtNumber: number;
-    geometry: Area;
-};
-
-type NormalizedFeature = NormalizedLandmark | NormalizedDistrict;
-
-type CategoryData =
-    | { kind: "landmarks"; category: MapStatusType; entries: NormalizedLandmark[] }
-    | {
-          kind: "districts";
-          category: typeof MapStatus.SUPERVISOR_DISTRICTS;
-          entries: NormalizedDistrict[];
-      }
-    | { kind: "unsupported-category" }
-    | { kind: "missing-map-data" };
-
 type HiderMatchResult = {
     matchKey: string | null;
     problem:
@@ -162,207 +116,6 @@ type HiderMatchResult = {
         | null;
     tiedLabels: string[];
 };
-
-export function isMatchingDataRevision(value: unknown): value is MatchingDataRevision {
-    return typeof value === "string" && value.trim().length > 0;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === "object" && value !== null;
-}
-
-function isLandmarkMatchingCategory(category: MapStatusType): boolean {
-    return Number.isInteger(category) &&
-        category >= MapStatus.AQUARIUM &&
-        category <= MapStatus.FOREIGN_CONSULATES &&
-        category !== MapStatus.SUPERVISOR_DISTRICTS;
-}
-
-function districtFeatures(
-    input: MatchingDistrictsInput
-): readonly DistrictFeature[] | null {
-    if (Array.isArray(input)) return input as readonly DistrictFeature[];
-    if (isRecord(input) && Array.isArray(input.features)) {
-        return input.features as readonly DistrictFeature[];
-    }
-    return null;
-}
-
-function normalizeLandmarks(
-    category: MapStatusType,
-    landmarks: readonly MapCoordinates[] | null | undefined
-): NormalizedLandmark[] | null {
-    if (!isLandmarkMatchingCategory(category)) return null;
-    if (!Array.isArray(landmarks) || landmarks.length === 0) return null;
-
-    const entries: NormalizedLandmark[] = [];
-    const seenKeys = new Set<string>();
-    for (const landmark of landmarks) {
-        if (!isRecord(landmark)) return null;
-        const { name } = landmark as { name?: unknown };
-        if (name !== undefined && typeof name !== "string") return null;
-        if (!isGeoPoint(landmark)) return null;
-
-        const point: GeoPoint = {
-            longitude: landmark.longitude,
-            latitude: landmark.latitude,
-        };
-        const sourceKey = landmarkSourceKey(category, point);
-        if (seenKeys.has(sourceKey)) return null;
-        seenKeys.add(sourceKey);
-
-        const rawName = typeof name === "string" ? name : null;
-        entries.push({
-            kind: "landmark",
-            category,
-            sourceKey,
-            label: rawName?.trim() || "Landmark",
-            point,
-            rawName,
-        });
-    }
-    return entries;
-}
-
-function normalizeDistricts(input: MatchingDistrictsInput): NormalizedDistrict[] | null {
-    const features = districtFeatures(input);
-    if (!features || features.length === 0) return null;
-
-    const entries: NormalizedDistrict[] = [];
-    const seenNumbers = new Set<number>();
-    for (const feature of features) {
-        if (!isRecord(feature)) return null;
-        const number = districtNumber(feature as DistrictFeature);
-        if (number === null || seenNumbers.has(number)) return null;
-        const geometry = feature.geometry;
-        if (!isArea(geometry)) return null;
-        seenNumbers.add(number);
-        entries.push({
-            kind: "district",
-            category: MapStatus.SUPERVISOR_DISTRICTS,
-            sourceKey: districtSourceKey(number),
-            label: districtLabel(number),
-            districtNumber: number,
-            geometry,
-        });
-    }
-    return entries.sort((a, b) => a.districtNumber - b.districtNumber);
-}
-
-function loadCategoryData(
-    category: MapStatusType,
-    mapData: MatchingMapData | null | undefined
-): CategoryData {
-    if (category === MapStatus.SUPERVISOR_DISTRICTS) {
-        const entries = normalizeDistricts(mapData?.districts);
-        return entries
-            ? { kind: "districts", category, entries }
-            : { kind: "missing-map-data" };
-    }
-    if (!isLandmarkMatchingCategory(category)) {
-        return { kind: "unsupported-category" };
-    }
-    const entries = normalizeLandmarks(category, mapData?.landmarks);
-    return entries
-        ? { kind: "landmarks", category, entries }
-        : { kind: "missing-map-data" };
-}
-
-function compareCanonical(a: unknown, b: unknown): number {
-    const left = JSON.stringify(a);
-    const right = JSON.stringify(b);
-    return left < right ? -1 : left > right ? 1 : 0;
-}
-
-function hex(value: number): string {
-    return (value >>> 0).toString(16).padStart(8, "0");
-}
-
-function hashRevision(canonical: string): MatchingDataRevision {
-    let first = 0x811c9dc5;
-    let second = 0x9e3779b9;
-    for (let index = 0; index < canonical.length; index += 1) {
-        const code = canonical.charCodeAt(index);
-        first = Math.imul(first ^ code, 0x01000193) >>> 0;
-        second = Math.imul(second ^ code, 0x85ebca6b) >>> 0;
-        second = (second ^ (second >>> 13)) >>> 0;
-    }
-    second = Math.imul(second ^ canonical.length, 0x27d4eb2d) >>> 0;
-    return `m1-${hex(first)}${hex(second)}`;
-}
-
-function revisionFromData(data: CategoryData): MatchingDataRevision | null {
-    if (data.kind === "landmarks") {
-        const records = data.entries
-            .map(({ point, rawName }) => [point.longitude, point.latitude, rawName])
-            .sort(compareCanonical);
-        return hashRevision(
-            `landmark-v1\0${data.category}\0${JSON.stringify(records)}`
-        );
-    }
-    if (data.kind === "districts") {
-        const records = data.entries.map(
-            ({ districtNumber: number, geometry }) => [number, geometry]
-        );
-        return hashRevision(`district-v1\0${JSON.stringify(records)}`);
-    }
-    return null;
-}
-
-/** Revision of one landmark category, or null when its data is unusable. */
-export function captureLandmarkMatchingRevision(
-    category: MapStatusType,
-    landmarks: readonly MapCoordinates[] | null | undefined
-): MatchingDataRevision | null {
-    if (!isLandmarkMatchingCategory(category)) return null;
-    const entries = normalizeLandmarks(category, landmarks);
-    return entries
-        ? revisionFromData({ kind: "landmarks", category, entries })
-        : null;
-}
-
-/** Revision of the supervisor district boundaries, or null when unusable. */
-export function captureDistrictMatchingRevision(
-    districts: MatchingDistrictsInput
-): MatchingDataRevision | null {
-    const entries = normalizeDistricts(districts);
-    return entries
-        ? revisionFromData({
-              kind: "districts",
-              category: MapStatus.SUPERVISOR_DISTRICTS,
-              entries,
-          })
-        : null;
-}
-
-/**
- * Capture the map data revision for a Matching selection's category. The
- * Seeker can call this with the exact dataset used to finalize the selection
- * (including a manual override) and carry the result on the question.
- */
-export function captureMatchingRevision(
-    category: MapStatusType,
-    mapData: MatchingMapData | null | undefined
-): MatchingDataRevision | null {
-    return revisionFromData(loadCategoryData(category, mapData));
-}
-
-/**
- * Capture a revision only when the finalized selection resolves in the given
- * map data, including a manual override. Use this before claiming a known
- * revision on a new question link.
- */
-export function captureMatchingSelectionRevision(
-    selection: MatchingSelection,
-    mapData: MatchingMapData | null | undefined
-): MatchingDataRevision | null {
-    const data = loadCategoryData(selection.category, mapData);
-    if (data.kind !== "landmarks" && data.kind !== "districts") return null;
-    const resolves = data.entries.some(
-        (entry) => entry.sourceKey === selection.sourceKey
-    );
-    return resolves ? revisionFromData(data) : null;
-}
 
 function selectionLabel(
     selection: MatchingSelection,

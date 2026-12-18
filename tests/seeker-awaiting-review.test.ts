@@ -103,6 +103,11 @@ test("first share persists before handoff, keeps fallback across the move to awa
         await page.getByTestId("radar-radius").fill("2.5");
         await advance(page);
         assert.equal((await storedGame(page)).pendingQuestions[0].id, firstRef);
+        assert.equal(
+            await page.getByRole("button", { name: "Replace question", exact: true }).count(),
+            1,
+            "the decorative eyebrow does not duplicate the accessible name"
+        );
         await page.getByTestId("radar-replace-pending").click();
         await advance(page);
         await page.getByTestId("pending-replacement-notice").waitFor();
@@ -266,8 +271,11 @@ test("answer links review and record only the active awaiting question, with Und
         await page.getByTestId("answer-review-panel").waitFor();
         assert.equal(
             await page.getByTestId("answer-review-panel").getAttribute("data-review-status"),
-            "wrong-game"
+            "unknown"
         );
+        const errorText = await page.getByTestId("answer-review-error").innerText();
+        assert.match(errorText, /active game/);
+        assert.match(errorText, /different game/);
         assert.equal((await storedGame(page)).clues.length, 0);
     } finally {
         await devices.close();

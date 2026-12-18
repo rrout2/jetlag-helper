@@ -11,7 +11,7 @@ import {
     nearestCandidate,
     type MatchingCandidate,
 } from "../utils/landmarkMatching.ts";
-import { captureMatchingSelectionRevision } from "../utils/matchingAssistance.ts";
+import { captureMatchingSelectionRevision } from "../utils/matchingRevision.ts";
 import { createMatchingMetadata } from "../utils/matchingMetadata.ts";
 import type { ConfiguredQuestion } from "../utils/questionOutcome.ts";
 import type { FeatureCollection } from "geojson";

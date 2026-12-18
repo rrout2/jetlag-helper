@@ -1,13 +1,9 @@
-import { LANDMARK_LAYERS, MapStatus, type MapStatusType } from "../consts/mapLayers.ts";
+import { MapStatus, type MapStatusType } from "../consts/mapLayers.ts";
 import type { CluePoint } from "./clues.ts";
 import { isGeoPoint } from "./geoPoint.ts";
 import type { MatchingMetadata } from "./matchingMetadata.ts";
 import type { QuestionAnswer } from "./questionOutcome.ts";
-import {
-    QUESTION_KIND_LABELS,
-    replyLabel,
-    type QuestionKind,
-} from "./questionLabels.ts";
+import type { QuestionKind } from "./questionLabels.ts";
 import {
     MIN_THERMOMETER_SEPARATION_MILES,
     thermometerDistanceMiles,
@@ -121,13 +117,6 @@ export type AnswerLinkParseResult =
 export type LinkOptions = {
     /** Deployed app base URL; defaults to Vite's BASE_URL. */
     baseUrl?: string;
-};
-
-export type QuestionDescription = {
-    kind: QuestionKind;
-    title: string;
-    lines: string[];
-    summary: string;
 };
 
 const LEGAL_ANSWERS: Record<QuestionKind, readonly QuestionAnswer[]> = {
@@ -335,8 +324,11 @@ function decodeBase64Url(value: string): string | null {
         );
         const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
         return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-    } catch {
-        // Malformed fragments are recoverable UI states, never exceptions.
+    } catch (error) {
+        // Deliberate recovery: malformed fragments are UI states, never
+        // exceptions. Never log the fragment or error details, which may echo
+        // the encoded payload.
+        void error;
         return null;
     }
 }
@@ -346,8 +338,10 @@ function deployedBaseUrl(): string {
         // Vite replaces this exact expression with the deployed base path.
         const baseUrl: string | undefined = import.meta.env.BASE_URL;
         return baseUrl ?? DEFAULT_SHARE_BASE_URL;
-    } catch {
-        // Outside Vite (focused Node tests), use the deployed path fallback.
+    } catch (error) {
+        // Deliberate recovery outside Vite (focused Node tests): use the
+        // deployed path fallback without logging.
+        void error;
         return DEFAULT_SHARE_BASE_URL;
     }
 }
@@ -359,7 +353,9 @@ function browserOrigin(): string | null {
         if (protocol !== "http:" && protocol !== "https:") return null;
         if (typeof origin !== "string" || origin === "" || origin === "null") return null;
         return origin;
-    } catch {
+    } catch (error) {
+        // Deliberate recovery when location access is restricted; no logging.
+        void error;
         return null;
     }
 }
@@ -373,7 +369,10 @@ function resolveDeployedBaseUrl(baseUrl: string): string {
             return baseUrl;
         }
         return resolved.href;
-    } catch {
+    } catch (error) {
+        // Malformed or unsupported base URLs fall back to the explicit base;
+        // never log the URL, which can carry query data on other call sites.
+        void error;
         return baseUrl;
     }
 }
@@ -400,7 +399,7 @@ function linkFor(
     return `${normalizeBaseUrl(options.baseUrl)}#${type}=${encoded}`;
 }
 
-function invalidBuilderInput(label: string): Error {
+export function invalidShareableInput(label: string): Error {
     return new Error(`Invalid shareable ${label}.`);
 }
 
@@ -410,7 +409,7 @@ export function buildQuestionLink(
 ): string {
     const payload = questionPayload(finalized);
     const checked = parseQuestionPayload(payload);
-    if (!checked.ok) throw invalidBuilderInput("question");
+    if (!checked.ok) throw invalidShareableInput("question");
     return linkFor(QUESTION_FRAGMENT_KEY, payload, options);
 }
 
@@ -420,7 +419,7 @@ export function buildAnswerLink(
 ): string {
     const payload = answerPayload(confirmed);
     const checked = parseAnswerPayload(payload);
-    if (!checked.ok) throw invalidBuilderInput("answer");
+    if (!checked.ok) throw invalidShareableInput("answer");
     return linkFor(ANSWER_FRAGMENT_KEY, payload, options);
 }
 
@@ -597,8 +596,11 @@ function decodeFragment(input: string): DecodedFragment {
     let parsed: unknown;
     try {
         parsed = JSON.parse(json) as unknown;
-    } catch {
-        // A corrupt fragment is a recoverable state, not an exception.
+    } catch (error) {
+        // Deliberate recovery: a corrupt fragment is a recoverable state, not
+        // an exception. Never log the parsed text or error, which may echo the
+        // encoded payload.
+        void error;
         return { ok: false, reason: "unreadable" };
     }
     if (!isRecord(parsed)) return { ok: false, reason: "invalid" };
@@ -644,88 +646,4 @@ export function parseAnswerLink(input: string): AnswerLinkParseResult {
     if (!shared.ok) return shared;
     if (shared.link.type !== "answer") return { ok: false, reason: "invalid" };
     return { ok: true, link: shared.link };
-}
-
-function formatCoordinate(point: CluePoint): string {
-    return `${point.latitude.toFixed(5)}, ${point.longitude.toFixed(5)}`;
-}
-
-function formatPoint(label: string, point: CluePoint): string {
-    return `${label}: ${formatCoordinate(point)} (latitude, longitude)`;
-}
-
-function formatRadius(miles: number): string {
-    return `Radius: ${miles} ${miles === 1 ? "mile" : "miles"}`;
-}
-
-function matchingCategoryLabel(category: MapStatusType): string {
-    return LANDMARK_LAYERS.find(({ value }) => value === category)?.label ?? "Matching";
-}
-
-/** Plain-language finalized question details shared by messages and panels. */
-export function describeQuestion(question: QuestionContent): QuestionDescription {
-    const kind = question.kind;
-    const title = QUESTION_KIND_LABELS[kind];
-    let lines: string[];
-
-    if (question.kind === "radar") {
-        lines = [
-            formatPoint("Center", question.center),
-            formatRadius(question.radiusMiles),
-        ];
-    } else if (question.kind === "matching") {
-        lines = [
-            `Category: ${matchingCategoryLabel(question.category)}`,
-            `Selected ${question.selection.type}: ${question.selection.name}`,
-        ];
-    } else {
-        lines = [
-            formatPoint("Start", question.start),
-            formatPoint("Finish", question.finish),
-        ];
-    }
-
-    return {
-        kind,
-        title,
-        lines,
-        summary: lines.join(" · "),
-    };
-}
-
-export function buildQuestionMessage(
-    finalized: FinalizedQuestion,
-    options: LinkOptions = {}
-): string {
-    const description = describeQuestion(finalized.question);
-    return [
-        "Jet Lag Helper question",
-        description.title,
-        ...description.lines,
-        "",
-        `Open in Jet Lag Helper: ${buildQuestionLink(finalized, options)}`,
-    ].join("\n");
-}
-
-export function buildAnswerMessage(
-    question: FinalizedQuestion,
-    answer: QuestionAnswer,
-    options: LinkOptions = {}
-): string {
-    if (!answerAllowedFor(question.question.kind, answer)) {
-        throw invalidBuilderInput("answer");
-    }
-    const description = describeQuestion(question.question);
-    const answerLink = buildAnswerLink(
-        { reference: question.reference, answer },
-        options
-    );
-    return [
-        "Jet Lag Helper answer",
-        description.title,
-        ...description.lines,
-        `Answer: ${replyLabel(description.kind, answer)}`,
-        "",
-        `Open in Jet Lag Helper: ${answerLink}`,
-    ].join("\n");
 }

@@ -90,10 +90,8 @@ import {
     restorePendingQuestion,
     type PendingQuestion,
 } from "./utils/pendingQuestions";
-import {
-    createQuestionReference,
-    buildQuestionMessage,
-} from "./utils/shareLinks";
+import { createQuestionReference } from "./utils/shareLinks";
+import { buildQuestionMessage } from "./utils/shareMessages";
 import {
     isAnswerLinkHash,
     resolveAnswerReview,
@@ -1001,8 +999,7 @@ function App({ toggleDarkMode }: AppProps) {
         }
         const current = resolveAnswerReview(
             answerReviewInput,
-            { pendingQuestions, clues, retiredQuestionRefs },
-            archives
+            { pendingQuestions, clues, retiredQuestionRefs }
         );
         if (current.status !== "ready") {
             setAnswerReviewRecordError(
@@ -1795,8 +1792,7 @@ function App({ toggleDarkMode }: AppProps) {
         ? null
         : resolveAnswerReview(
             answerReviewInput,
-            { pendingQuestions, clues, retiredQuestionRefs },
-            archives
+            { pendingQuestions, clues, retiredQuestionRefs }
         );
 
     const newQuestion =

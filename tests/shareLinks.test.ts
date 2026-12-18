@@ -7,16 +7,18 @@ import {
 } from "../src/utils/pendingQuestions.ts";
 import type { ConfiguredQuestion } from "../src/utils/questionOutcome.ts";
 import {
+    buildAnswerMessage,
+    buildQuestionMessage,
+    describeQuestion,
+} from "../src/utils/shareMessages.ts";
+import {
     DEFAULT_SHARE_BASE_URL,
     SHARE_LINK_VERSION,
     UNREADABLE_QUESTION_LINK_MESSAGE,
     answerAllowedFor,
     buildAnswerLink,
-    buildAnswerMessage,
     buildQuestionLink,
-    buildQuestionMessage,
     createQuestionReference,
-    describeQuestion,
     isQuestionReference,
     matchingQuestionContent,
     parseAnswerLink,

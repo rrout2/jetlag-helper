@@ -7,8 +7,8 @@ import {
     hiderAnswerApproval,
     selectHiderAnswer,
 } from "../src/utils/hiderAnswer.ts";
+import { buildAnswerMessage } from "../src/utils/shareMessages.ts";
 import {
-    buildAnswerMessage,
     parseAnswerLink,
     type FinalizedQuestion,
 } from "../src/utils/shareLinks.ts";

@@ -1,7 +1,7 @@
 import type { AnswerReviewResolution } from "../../utils/answerReview";
 import type { Clue } from "../../utils/clues";
 import { replyLabel } from "../../utils/questionLabels";
-import { describeQuestion } from "../../utils/shareLinks";
+import { describeQuestion } from "../../utils/shareMessages";
 import styles from "./panel.module.css";
 
 export type AnswerReviewPanelProps = {

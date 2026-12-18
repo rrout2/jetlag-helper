@@ -135,7 +135,10 @@ export function createTextHandoffController(
         let available = false;
         try {
             available = deps.canHandoff(message);
-        } catch {
+        } catch (error) {
+            // Deliberate recovery: a platform capability check that throws is
+            // treated as unavailable. Message text is private, so never log it.
+            void error;
             available = false;
         }
         if (!isCurrent(operation)) return;
@@ -173,7 +176,10 @@ export function createTextHandoffController(
             await deps.copyText(message);
             if (!isCurrent(operation)) return;
             update({ phase: "idle", copied: true, fallback: null });
-        } catch {
+        } catch (error) {
+            // Clipboard denial is an expected fallback, not a noisy error.
+            // Never log the message or link, which may contain private data.
+            void error;
             if (!isCurrent(operation)) return;
             revealFallback("copy-failed");
         }
@@ -260,7 +266,10 @@ export function createBrowserHandoffAdapters(
             if (!target.canShare) return true;
             try {
                 return target.canShare({ text: message }) === true;
-            } catch {
+            } catch (error) {
+                // Deliberate recovery: an unsupported or throwing canShare
+                // check disables handoff. Never log the message text.
+                void error;
                 return false;
             }
         },

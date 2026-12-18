@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { Page } from "playwright-core";
 
+import { buildAnswerMessage } from "../src/utils/shareMessages.ts";
 import {
     buildAnswerLink,
-    buildAnswerMessage,
     parseQuestionLink,
 } from "../src/utils/shareLinks.ts";
 import {
@@ -887,7 +887,7 @@ test("correction before and after replacement mints new references, retires old 
     }
 });
 
-test("archive interactions treat old-game answer links as wrong game and restore makes the awaiting question recordable", { timeout: 60_000 }, async () => {
+test("archive interactions treat old-game answer links as unmatched until restore makes the awaiting question recordable", { timeout: 60_000 }, async () => {
     const devices = await launchIsolatedDevices({
         seeker: {
             handoff: "available",
@@ -916,12 +916,11 @@ test("archive interactions treat old-game answer links as wrong game and restore
         await assertSameDocument(page);
         assert.equal(
             await page.getByTestId("answer-review-panel").getAttribute("data-review-status"),
-            "wrong-game"
+            "unknown"
         );
-        assert.match(
-            await page.getByTestId("answer-review-error").innerText(),
-            /different game/
-        );
+        const errorText = await page.getByTestId("answer-review-error").innerText();
+        assert.match(errorText, /active game/);
+        assert.match(errorText, /different game/);
         assert.equal((await storedGame(page)).clues.length, 0);
         assert.equal((await storedGame(page)).pendingQuestions.length, 0);
         await dismissReview(page);
