@@ -424,6 +424,20 @@ export function buildAnswerLink(
     return linkFor(ANSWER_FRAGMENT_KEY, payload, options);
 }
 
+/** Validate a frozen finalized question (used for stored pending payloads). */
+export function isFinalizedQuestion(value: unknown): value is FinalizedQuestion {
+    if (
+        !isRecord(value) ||
+        !hasOnlyKeys(value, ["reference", "question"]) ||
+        !isQuestionReference(value.reference) ||
+        !isRecord(value.question)
+    ) {
+        return false;
+    }
+    const payload = questionPayload(value as FinalizedQuestion);
+    return parseQuestionPayload(payload).ok;
+}
+
 type PayloadResult<T> =
     | { ok: true; value: T }
     | { ok: false; reason: ShareLinkErrorReason };

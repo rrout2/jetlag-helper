@@ -1,4 +1,5 @@
-import type { Area, Clue } from "./clues.ts";
+import { MapStatus, type MapStatusType } from "../consts/mapLayers.ts";
+import type { Area, Clue, CluePoint } from "./clues.ts";
 import { isArea } from "./geoJson.ts";
 import { isGeoPoint } from "./geoPoint.ts";
 import { isMatchingMetadata } from "./matchingMetadata.ts";
@@ -12,7 +13,15 @@ import {
     ANSWER_LABELS,
     questionTitle,
 } from "./questionLabels.ts";
-import { createQuestionReference } from "./shareLinks.ts";
+import {
+    createQuestionReference,
+    isFinalizedQuestion,
+    matchingQuestionContent,
+    type FinalizedQuestion,
+    type MatchingQuestionContent,
+    type QuestionContent,
+    type QuestionReference,
+} from "./shareLinks.ts";
 import { isThermometerMetadata } from "./thermometerMetadata.ts";
 import { upgradeThermometerQuestion } from "./thermometerQuestion.ts";
 
@@ -30,11 +39,17 @@ export type PendingQuestion = {
     question: ConfiguredQuestion;
     /** Absolute ISO timestamp; also the pending list's chronological order. */
     askedAt: string;
+    /**
+     * Frozen shareable payload captured when the question was finalized. Older
+     * saves lack it and derive the same payload from their id and configuration.
+     */
+    finalized?: FinalizedQuestion;
 };
 
 type PendingOptions = {
     id?: string;
     askedAt?: string;
+    finalized?: FinalizedQuestion;
 };
 
 function isConfiguredQuestion(value: unknown): value is ConfiguredQuestion {
@@ -79,13 +94,113 @@ function isTimestamp(value: unknown): value is string {
 
 export function isPendingQuestion(value: unknown): value is PendingQuestion {
     const pending = value as Partial<PendingQuestion> | null;
-    return Boolean(
-        pending &&
-            typeof pending.id === "string" &&
-            pending.id.length > 0 &&
-            isTimestamp(pending.askedAt) &&
-            isConfiguredQuestion(pending.question)
-    );
+    if (
+        !pending ||
+        typeof pending.id !== "string" ||
+        pending.id.length === 0 ||
+        !isTimestamp(pending.askedAt) ||
+        !isConfiguredQuestion(pending.question)
+    ) {
+        return false;
+    }
+    if (pending.finalized !== undefined) {
+        return isFinalizedQuestion(pending.finalized) &&
+            pending.finalized.reference === pending.id &&
+            pending.finalized.question.kind === pending.question.kind;
+    }
+    return true;
+}
+
+function clonePoint(point: CluePoint): CluePoint {
+    return { longitude: point.longitude, latitude: point.latitude };
+}
+
+function inferMatchingCategory(sourceKey: string): MapStatusType | null {
+    if (/^district-[1-9]\d*$/.test(sourceKey)) {
+        return MapStatus.SUPERVISOR_DISTRICTS;
+    }
+    const match = /^landmark:(\d+):/.exec(sourceKey);
+    if (!match) return null;
+    const category = Number(match[1]);
+    return Number.isInteger(category) &&
+        category >= MapStatus.AQUARIUM &&
+        category <= MapStatus.FOREIGN_CONSULATES &&
+        category !== MapStatus.SUPERVISOR_DISTRICTS
+        ? (category as MapStatusType)
+        : null;
+}
+
+function matchingContentFor(
+    question: Extract<ConfiguredQuestion, { kind: "matching" }>
+): MatchingQuestionContent | null {
+    if (question.matching) {
+        return matchingQuestionContent(
+            {
+                category: question.matching.category,
+                sourceKey: question.matching.sourceKey,
+                label: question.matching.label,
+            },
+            question.matching.revision ?? null
+        );
+    }
+    const sourceKey = question.sourceKey;
+    if (!sourceKey) return null;
+    const category = inferMatchingCategory(sourceKey);
+    if (category === null) return null;
+    const district = /^district-([1-9]\d*)$/.exec(sourceKey);
+    const label = question.label?.trim() ||
+        (district ? `District ${district[1]}` : "Matching selection");
+    return matchingQuestionContent({ category, sourceKey, label }, null);
+}
+
+/**
+ * Build the frozen shareable payload for a configured question. Only explicit
+ * shareable inputs enter the payload; live location, anchors, target distance
+ * and unrelated map state are excluded.
+ */
+export function finalizeConfiguredQuestion(
+    question: ConfiguredQuestion,
+    reference: QuestionReference
+): FinalizedQuestion | null {
+    let content: QuestionContent;
+    if (question.kind === "radar") {
+        content = {
+            kind: "radar",
+            center: clonePoint(question.center),
+            radiusMiles: question.radiusMiles,
+        };
+    } else if (question.kind === "matching") {
+        const matching = matchingContentFor(question);
+        if (!matching) return null;
+        content = matching;
+    } else {
+        if (!question.thermometer) return null;
+        content = {
+            kind: "thermometer",
+            start: clonePoint(question.thermometer.start),
+            finish: clonePoint(question.thermometer.finish),
+        };
+    }
+    const finalized: FinalizedQuestion = { reference, question: content };
+    return isFinalizedQuestion(finalized) ? finalized : null;
+}
+
+/**
+ * The payload to share for a pending question: its frozen payload when saved,
+ * otherwise a deterministic payload derived from the old saved question. Old
+ * Matching saves without a revision carry null (unknown), never a guess.
+ */
+export function pendingFinalizedQuestion(
+    pending: PendingQuestion
+): FinalizedQuestion | null {
+    if (
+        pending.finalized &&
+        isFinalizedQuestion(pending.finalized) &&
+        pending.finalized.reference === pending.id
+    ) {
+        return pending.finalized;
+    }
+    return finalizeConfiguredQuestion(pending.question, pending.id);
 }
 
 function cloneQuestion(question: ConfiguredQuestion): ConfiguredQuestion {
@@ -102,9 +217,23 @@ function chronological(pending: readonly PendingQuestion[]): PendingQuestion[] {
 
 export function createPendingQuestion(
     question: ConfiguredQuestion,
-    { id = createQuestionReference(), askedAt = new Date().toISOString() }: PendingOptions = {}
+    {
+        id = createQuestionReference(),
+        askedAt = new Date().toISOString(),
+        finalized,
+    }: PendingOptions = {}
 ): PendingQuestion {
-    return { id, question: cloneQuestion(question), askedAt };
+    const payload = finalized &&
+        isFinalizedQuestion(finalized) &&
+        finalized.reference === id
+        ? structuredClone(finalized)
+        : finalizeConfiguredQuestion(question, id);
+    return {
+        id,
+        question: cloneQuestion(question),
+        askedAt,
+        ...(payload ? { finalized: payload } : {}),
+    };
 }
 
 export function addPendingQuestion(
@@ -132,6 +261,28 @@ export function removePendingQuestion(
     id: string
 ): PendingQuestion[] {
     return pending.filter((question) => question.id !== id);
+}
+
+/**
+ * Replace one awaiting question under a new reference. The returned list is a
+ * single committed snapshot: the original leaves and the corrected question
+ * enters together.
+ */
+export function replacePendingQuestion(
+    pending: readonly PendingQuestion[],
+    id: string,
+    question: ConfiguredQuestion,
+    options?: PendingOptions
+): { pending: PendingQuestion[]; replacement: PendingQuestion } | null {
+    if (!findPendingQuestion(pending, id)) return null;
+    const replacement = createPendingQuestion(question, options);
+    return {
+        pending: chronological([
+            ...removePendingQuestion(pending, id),
+            replacement,
+        ]),
+        replacement,
+    };
 }
 
 /**
@@ -181,7 +332,7 @@ export function answerPendingQuestion(
         clues,
         playableArea,
         answer,
-        options
+        { ...options, reference: id }
     );
     return {
         pending: removePendingQuestion(pending, id),
