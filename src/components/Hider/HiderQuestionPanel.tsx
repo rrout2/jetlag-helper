@@ -24,6 +24,8 @@ export type HiderQuestionPanelProps = {
     assistance: HiderAssistance;
     answerState: HiderAnswerState;
     approval: ConfirmedAnswer | null;
+    /** True only when the suggestion actually changed after this answer was confirmed. */
+    suggestionChanged: boolean;
     hiderLocation: CluePoint | null;
     candidate: CluePoint | null;
     candidateSource: HiderPlacementSource | null;
@@ -341,11 +343,18 @@ function AnswerSection({
     assistance,
     answerState,
     approval,
+    suggestionChanged,
     onSelectAnswer,
     onConfirmAnswer,
 }: Pick<
     HiderQuestionPanelProps,
-    "finalized" | "assistance" | "answerState" | "approval" | "onSelectAnswer" | "onConfirmAnswer"
+    | "finalized"
+    | "assistance"
+    | "answerState"
+    | "approval"
+    | "suggestionChanged"
+    | "onSelectAnswer"
+    | "onConfirmAnswer"
 >) {
     const kind = finalized.question.kind;
     const options = hiderAnswerOptions(kind);
@@ -414,8 +423,7 @@ function AnswerSection({
                     Confirm answer
                 </button>
             </div>
-            {approval && assistance.suggestion !== null &&
-                assistance.suggestion !== approval.answer && (
+            {suggestionChanged && (
                 <p
                     className={panelStyles.hint}
                     role="status"
@@ -479,6 +487,7 @@ export default function HiderQuestionPanel(props: HiderQuestionPanelProps) {
                 assistance={assistance}
                 answerState={answerState}
                 approval={approval}
+                suggestionChanged={props.suggestionChanged}
                 onSelectAnswer={props.onSelectAnswer}
                 onConfirmAnswer={props.onConfirmAnswer}
             />

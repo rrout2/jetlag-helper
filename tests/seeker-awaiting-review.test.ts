@@ -209,10 +209,14 @@ test("answer links review and record only the active awaiting question, with Und
         await advance(page);
         assert.equal((await storedGame(page)).pendingQuestions.length, 1);
         assert.equal((await storedGame(page)).clues.length, 0);
+        assert.equal(new URL(page.url()).hash, "");
 
         await page.reload();
         await page.locator(".mapboxgl-canvas").waitFor();
         await advance(page);
+        await page.goto(deployedUrl(answerLink).href);
+        await advance(page);
+        await page.getByTestId("answer-review-panel").waitFor();
         await page.getByTestId("answer-review-record").click();
         await advance(page);
         await page.getByTestId("answer-summary").waitFor();
@@ -230,10 +234,15 @@ test("answer links review and record only the active awaiting question, with Und
         await page.reload();
         await page.locator(".mapboxgl-canvas").waitFor();
         await advance(page);
+        await page.goto(deployedUrl(answerLink).href);
+        await advance(page);
+        await page.getByTestId("answer-review-panel").waitFor();
         await page.getByTestId("answer-review-record").click();
         await advance(page);
         await page.reload();
         await page.locator(".mapboxgl-canvas").waitFor();
+        await advance(page);
+        await page.goto(deployedUrl(answerLink).href);
         await advance(page);
         await page.getByTestId("answer-review-panel").waitFor();
         assert.equal(
@@ -251,6 +260,8 @@ test("answer links review and record only the active awaiting question, with Und
         await advance(page);
         await page.reload();
         await page.locator(".mapboxgl-canvas").waitFor();
+        await advance(page);
+        await page.goto(deployedUrl(answerLink).href);
         await advance(page);
         await page.getByTestId("answer-review-panel").waitFor();
         assert.equal(
