@@ -636,11 +636,15 @@ export async function readExchange(page: Page): Promise<ExchangeSnapshot> {
     });
 }
 
-/** Validate a link against the deployed origin and subpath. */
+/**
+ * Validate a deployed-base link. Generated links may be root-relative
+ * (`/jetlag-helper/#question=…`), so relative input resolves against the
+ * deployed base URL just as it would in the app.
+ */
 export function deployedUrl(url: string | URL): URL {
     let parsed: URL;
     try {
-        parsed = url instanceof URL ? url : new URL(url);
+        parsed = url instanceof URL ? url : new URL(url, MAP_URL.href);
     } catch {
         throw new Error(`Expected a link under the deployed base, got "${String(url)}".`);
     }
@@ -670,9 +674,18 @@ export async function openDeployedUrl(page: Page, url: string | URL): Promise<UR
     return target;
 }
 
-/** Extract deployed-base links from readable handoff or clipboard text. */
+function escapeRegExp(value: string): string {
+    return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Extract deployed-base links from readable handoff or clipboard text,
+ * preserving them as generated (absolute or root-relative).
+ */
 export function findDeployedLinks(text: string): string[] {
-    const matches = text.match(/https?:\/\/[^\s<>"'`]+/g) ?? [];
+    const relativeBase = escapeRegExp(DEPLOYED_BASE_PATH);
+    const pattern = new RegExp(`(?:https?://|${relativeBase})[^\\s<>"'\`]+`, "g");
+    const matches = text.match(pattern) ?? [];
     return matches
         .map((candidate) => candidate.replace(/[),.;:!?]+$/u, ""))
         .filter((candidate) => isDeployedUrl(candidate));
