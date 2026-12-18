@@ -4,11 +4,33 @@ import type { Browser, Page } from "playwright-core";
 import type { SavedState } from "../src/utils/saveState";
 import { DRAFT_STORAGE_KEY, type QuestionDraft } from "../src/utils/questionDraft";
 import { ACTIVE_WALK_STORAGE_KEY } from "../src/utils/liveWalk";
+import {
+    configureGeolocation,
+    emitGeolocation,
+    openDeployedUrl,
+    readExchange,
+    resolveGeolocation,
+    setClipboardMode,
+    setHandoffMode,
+    type ClipboardMode,
+    type ExchangeSnapshot,
+    type GeolocationMode,
+    type HandoffMode,
+} from "./exchangeHarness";
 import { SAVE_DELAY_MS, launchPage } from "./thermometerHost";
 
 export type ManualThermometerAction =
-    | { op: "mockLocation"; mode: "fixed" | "denied" }
+    | {
+          op: "mockLocation";
+          mode: GeolocationMode;
+          at?: { latitude: number; longitude: number };
+          accuracy?: number;
+      }
+    | { op: "resolveLocation"; at?: { latitude: number; longitude: number } }
     | { op: "moveLocation"; at: { latitude: number; longitude: number } }
+    | { op: "openUrl"; url: string }
+    | { op: "setHandoff"; mode: HandoffMode }
+    | { op: "setClipboard"; mode: ClipboardMode }
     | { op: "openThermometer" }
     | { op: "openRadar" }
     | { op: "createRadarDraft" }
@@ -85,6 +107,8 @@ export type ManualThermometerSnapshot = {
         impactPercent: number | null;
         remainingPercent: number | null;
     } | null;
+    /** Deployed URL, handoff/clipboard captures and controlled geolocation state. */
+    exchange: ExchangeSnapshot;
 };
 
 const PANEL = '[data-testid="clue-panel-body"]';
@@ -104,59 +128,27 @@ async function panelView(page: Page): Promise<string | null> {
         document.querySelector(selector)?.getAttribute("data-panel-view") ?? null, PANEL);
 }
 
-async function mockLocation(page: Page, mode: "fixed" | "denied") {
-    await page.evaluate(({ mode, point }) => {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const scope = window as any;
-        const watchers = new Set<(position: unknown) => void>();
-        let current = {
-            coords: { ...point, accuracy: 8 },
-            timestamp: Date.now(),
-        };
-        scope.__thermometerGeoMode = mode;
-        scope.__emitThermometerLocation = (latitude: number, longitude: number) => {
-            current = { coords: { latitude, longitude, accuracy: 8 }, timestamp: Date.now() };
-            watchers.forEach((success) => success(current));
-        };
-        Object.defineProperty(navigator, "geolocation", {
-            configurable: true,
-            value: {
-                getCurrentPosition(
-                    success: (position: unknown) => void,
-                    error?: (reason: { code: number; message: string }) => void
-                ) {
-                    if (mode === "denied") {
-                        error?.({ code: 1, message: "denied" });
-                        return;
-                    }
-                    success(current);
-                },
-                watchPosition(
-                    success: (position: unknown) => void,
-                    error?: (reason: { code: number; message: string }) => void
-                ) {
-                    if (mode === "denied") {
-                        error?.({ code: 1, message: "denied" });
-                        return 0;
-                    }
-                    watchers.add(success);
-                    success(current);
-                    return watchers.size;
-                },
-                clearWatch() {},
-            },
-        });
-    }, { mode, point: GPS_POINT });
+async function mockLocation(
+    page: Page,
+    action: Extract<ManualThermometerAction, { op: "mockLocation" }>
+) {
+    const point = action.at ?? GPS_POINT;
+    await configureGeolocation(page, {
+        mode: action.mode,
+        point,
+        accuracy: action.accuracy,
+    });
+    if (action.mode === "fixed" || action.mode === "moving" || action.mode === "fresh") {
+        await page.context().grantPermissions(["geolocation"]);
+        await page.context().setGeolocation(point);
+    }
 }
 
-async function moveLocation(
+async function resolveLocation(
     page: Page,
-    at: { latitude: number; longitude: number }
+    action: Extract<ManualThermometerAction, { op: "resolveLocation" }>
 ) {
-    await page.evaluate(({ latitude, longitude }) => {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        (window as any).__emitThermometerLocation?.(latitude, longitude);
-    }, at);
+    await resolveGeolocation(page, action.at);
 }
 
 async function openThermometer(page: Page) {
@@ -229,10 +221,12 @@ async function moveLocation(
     page: Page,
     at: { latitude: number; longitude: number }
 ) {
-    await page.evaluate(({ latitude, longitude }) => {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        (window as any).__emitThermometerLocation?.(latitude, longitude);
-    }, at);
+    await emitGeolocation(page, at);
+    try {
+        await page.context().setGeolocation(at);
+    } catch {
+        // The page-level watchers still receive the fix when permissions are off.
+    }
     // A live, unconfirmed walk must show the fix; manual and confirmed
     // finishes deliberately keep their old point.
     await page.waitForFunction(({ key, latitude, longitude }) => {
@@ -350,14 +344,26 @@ export const manualThermometer = host<
     null,
     ManualThermometerSnapshot
 >({
-    open: launchPage,
+    open: () => launchPage(),
     async act({ page }, action) {
         switch (action.op) {
             case "mockLocation":
-                await mockLocation(page, action.mode);
+                await mockLocation(page, action);
+                break;
+            case "resolveLocation":
+                await resolveLocation(page, action);
                 break;
             case "moveLocation":
                 await moveLocation(page, action.at);
+                break;
+            case "openUrl":
+                await openDeployedUrl(page, action.url);
+                break;
+            case "setHandoff":
+                await setHandoffMode(page, action.mode);
+                break;
+            case "setClipboard":
+                await setClipboardMode(page, action.mode);
                 break;
             case "openThermometer":
                 await openThermometer(page);
@@ -450,7 +456,8 @@ export const manualThermometer = host<
         await page.clock.fastForward(SAVE_DELAY_MS);
     },
     async observe({ page }) {
-        await page.locator('[data-testid="remaining-percent"]').waitFor();
+        await page.locator(".mapboxgl-canvas").waitFor();
+        const exchange = await readExchange(page);
         const data = await page.evaluate(({ draftKey, walkKey }) => {
             const savedRaw = localStorage.getItem("jetlag-helper-state");
             const saved = savedRaw ? (JSON.parse(savedRaw) as SavedState) : null;
@@ -570,6 +577,7 @@ export const manualThermometer = host<
 
         return {
             ...data,
+            exchange,
             draft: data.draft as QuestionDraft | null,
             preview: data.preview
                 ? {
