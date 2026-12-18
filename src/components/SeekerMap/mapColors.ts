@@ -19,3 +19,7 @@ export const BOUNDARY_HIT_COLOR = "#0b0f12";
 
 /** Wide, nearly invisible line that catches a tap on a painted clue outline. */
 export const RECORDED_CLUE_BOUNDARY_HIT_LAYER = "recorded-clue-boundary-hit";
+
+/** Private Hider pin colours; candidate and confirmed pins stay distinguishable. */
+export const HIDER_PIN_COLOR = "#f2efe4";
+export const HIDER_CANDIDATE_PIN_COLOR = "#d8c88a";

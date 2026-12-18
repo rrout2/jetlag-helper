@@ -65,9 +65,9 @@ test("seeker and hider devices have isolated state and open deployed-base links"
         assert.equal(hiderInitial.clipboard.mode, "fail");
         assert.equal(hiderInitial.geolocation.mode, "denied");
 
-        const questionLink = new URL("#question=radar-probe", MAP_URL).href;
-        const relativeLink = "/jetlag-helper/#question=relative-probe";
-        assert.deepEqual(findDeployedLinks(`Question: ${questionLink} — answer soon`), [questionLink]);
+        const probeLink = new URL("#probe=radar-probe", MAP_URL).href;
+        const relativeLink = "/jetlag-helper/#probe=relative-probe";
+        assert.deepEqual(findDeployedLinks(`Question: ${probeLink} — answer soon`), [probeLink]);
         assert.deepEqual(
             findDeployedLinks(`Open in Jet Lag Helper: ${relativeLink}`),
             [relativeLink]
@@ -79,8 +79,8 @@ test("seeker and hider devices have isolated state and open deployed-base links"
         assertUnderDeployedBase(devices.hider.page.url());
         assert.equal((await readExchange(devices.hider.page)).url, openedRelative);
         assert.notEqual((await readExchange(devices.seeker.page)).url, openedRelative);
-        await devices.hider.openUrl(questionLink);
-        assert.equal(devices.hider.page.url(), questionLink);
+        await devices.hider.openUrl(probeLink);
+        assert.equal(devices.hider.page.url(), probeLink);
         await devices.hider.page.locator(".mapboxgl-canvas").waitFor();
         assert.equal(
             await devices.hider.page.evaluate(() => localStorage.getItem("seeker-only-state")),
