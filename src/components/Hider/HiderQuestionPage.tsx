@@ -25,6 +25,7 @@ import {
     hiderAnswerApproval,
     selectHiderAnswer,
 } from "../../utils/hiderAnswer";
+import type { QuestionAnswer } from "../../utils/questionOutcome";
 import {
     hiderAssistanceFor,
     type HiderAssistance,
@@ -148,6 +149,11 @@ export default function HiderQuestionPage({ link }: HiderQuestionPageProps) {
         null
     );
     const [answerState, setAnswerState] = useState(createHiderAnswerState);
+    const [confirmedSuggestion, setConfirmedSuggestion] = useState<{
+        reference: string;
+        answer: QuestionAnswer;
+        suggestion: QuestionAnswer | null;
+    } | null>(null);
 
     const crosshairMode = useCrosshairPlacement();
     const { playableArea, supDistrictData } = useMapData();
@@ -290,12 +296,26 @@ export default function HiderQuestionPage({ link }: HiderQuestionPageProps) {
     }, []);
 
     const confirmAnswer = useCallback(() => {
+        const selected = answerState.selected;
+        if (selected === null) return;
         setAnswerState((current) =>
             confirmHiderAnswer(current, finalized.reference)
         );
-    }, [finalized.reference]);
+        setConfirmedSuggestion({
+            reference: finalized.reference,
+            answer: selected,
+            suggestion: assistance.suggestion,
+        });
+    }, [answerState.selected, assistance.suggestion, finalized.reference]);
 
     const approval = hiderAnswerApproval(answerState, finalized.reference);
+    const suggestionChanged = approval !== null &&
+        confirmedSuggestion !== null &&
+        confirmedSuggestion.reference === finalized.reference &&
+        confirmedSuggestion.answer === approval.answer &&
+        assistance.suggestion !== null &&
+        assistance.suggestion !== approval.answer &&
+        assistance.suggestion !== confirmedSuggestion.suggestion;
 
     const startPlacementFresh = useCallback(() => {
         setAdjustingPin(false);
@@ -424,6 +444,7 @@ export default function HiderQuestionPage({ link }: HiderQuestionPageProps) {
                         variant="hider"
                         kicker="Hider question"
                         title={description.title}
+                        closeLabel="Close question panel"
                         onClose={() => setPanelOpen(false)}
                         placement={placement}
                     >
@@ -432,6 +453,7 @@ export default function HiderQuestionPage({ link }: HiderQuestionPageProps) {
                             assistance={assistance}
                             answerState={answerState}
                             approval={approval}
+                            suggestionChanged={suggestionChanged}
                             hiderLocation={hiderLocation}
                             candidate={candidate}
                             candidateSource={candidateSource}
