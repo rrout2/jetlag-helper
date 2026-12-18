@@ -239,8 +239,8 @@ export default function SettingsPanel({
                 <DialogTitle>Clear local data?</DialogTitle>
                 <DialogContent>
                     <DialogContentText>
-                        Removes the active game, past games and display preferences
-                        from this device.
+                        Removes the active game, past games, display preferences and
+                        private Hider location from this device.
                     </DialogContentText>
                 </DialogContent>
                 <DialogActions>

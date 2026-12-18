@@ -21,6 +21,11 @@ import {
 } from "../src/utils/gameArchives.ts";
 import { DRAFT_STORAGE_KEY } from "../src/utils/questionDraft.ts";
 import {
+    HIDER_LOCATION_STORAGE_KEY,
+    loadHiderLocation,
+    saveHiderLocation,
+} from "../src/utils/hiderLocation.ts";
+import {
     ACTIVE_WALK_STORAGE_KEY,
     loadActiveWalk,
     saveActiveWalk,
@@ -265,6 +270,18 @@ test("clearing local data removes an unfinished draft and the Ask hint", (t) => 
     localStorage.setItem("jetlag-helper-ask-hint-dismissed", "1");
     clearLocalData();
     assert.deepEqual([...stored.keys()], []);
+});
+
+test("clearing local data removes the private Hider location", (t) => {
+    const stored = useStorage(t, {
+        [GAME_STORAGE_KEY]: { version: 2, clues: [RADAR] },
+    });
+    saveHiderLocation({ longitude: -122.4194, latitude: 37.7749 });
+
+    clearLocalData();
+
+    assert.equal(loadHiderLocation(), null);
+    assert.equal(stored.has(HIDER_LOCATION_STORAGE_KEY), false);
 });
 
 test("archive dates are shown absolutely", () => {

@@ -12,6 +12,7 @@ import {
     ANSWER_LABELS,
     questionTitle,
 } from "./questionLabels.ts";
+import { createQuestionReference } from "./shareLinks.ts";
 import { isThermometerMetadata } from "./thermometerMetadata.ts";
 import { upgradeThermometerQuestion } from "./thermometerQuestion.ts";
 
@@ -101,7 +102,7 @@ function chronological(pending: readonly PendingQuestion[]): PendingQuestion[] {
 
 export function createPendingQuestion(
     question: ConfiguredQuestion,
-    { id = crypto.randomUUID(), askedAt = new Date().toISOString() }: PendingOptions = {}
+    { id = createQuestionReference(), askedAt = new Date().toISOString() }: PendingOptions = {}
 ): PendingQuestion {
     return { id, question: cloneQuestion(question), askedAt };
 }

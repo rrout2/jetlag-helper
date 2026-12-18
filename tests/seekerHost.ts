@@ -8,6 +8,19 @@ import { DRAFT_STORAGE_KEY, type QuestionDraft } from "../src/utils/questionDraf
 import type { PendingQuestion } from "../src/utils/pendingQuestions";
 import type { ThermometerMetadata } from "../src/utils/thermometerMetadata";
 import { ACTIVE_WALK_STORAGE_KEY, type ActiveWalk } from "../src/utils/liveWalk";
+import {
+    configureGeolocation,
+    emitGeolocation,
+    openDeployedUrl,
+    readExchange,
+    resolveGeolocation,
+    setClipboardMode,
+    setHandoffMode,
+    type ClipboardMode,
+    type ExchangeSnapshot,
+    type GeolocationMode,
+    type HandoffMode,
+} from "./exchangeHarness";
 import { SAVE_DELAY_MS, launchPage } from "./thermometerHost";
 
 export type SeekerAction =
@@ -84,9 +97,17 @@ export type SeekerAction =
     | { op: "deleteArchive"; index: number }
     | { op: "cancelClearLocalData" }
     | { op: "clearLocalData" }
-    | { op: "mockLocation"; mode: LocationMode }
-    | { op: "resolveLocation" }
+    | {
+          op: "mockLocation";
+          mode: LocationMode;
+          at?: { latitude: number; longitude: number };
+          accuracy?: number;
+      }
+    | { op: "resolveLocation"; at?: { latitude: number; longitude: number } }
     | { op: "moveLocation"; at: { latitude: number; longitude: number } }
+    | { op: "openUrl"; url: string }
+    | { op: "setHandoff"; mode: HandoffMode }
+    | { op: "setClipboard"; mode: ClipboardMode }
     | { op: "openRadarPrompt" }
     | { op: "openMatchingPrompt" }
     | { op: "resumeDraft" }
@@ -116,7 +137,7 @@ export type SeekerAction =
           drag?: { dx: number; dy: number };
       };
 
-export type LocationMode = "fixed" | "moving" | "denied" | "delayed";
+export type LocationMode = GeolocationMode;
 
 /** A geographic point the host projects into the current map viewport. */
 export type MapGeoPoint = { longitude: number; latitude: number };
@@ -301,6 +322,8 @@ export type SeekerSnapshot = {
     pendingGeometry: string | null;
     /** A live walk kept outside the single draft slot. */
     activeWalk: ActiveWalk | null;
+    /** Deployed URL, handoff/clipboard captures and controlled geolocation state. */
+    exchange: ExchangeSnapshot;
     /** The retired Zapper control is gone from every visible surface. */
     zapperOffered: boolean;
 };
@@ -1096,69 +1119,34 @@ async function clearLocalData(page: Page) {
     await waitForReload(page);
 }
 
-async function mockLocation(page: Page, mode: LocationMode) {
-    await page.evaluate(({ mode, point }) => {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const scope = window as any;
-        const watchers = new Set<(position: unknown) => void>();
-        let current = {
-            coords: { ...point, accuracy: 8 },
-            timestamp: Date.now(),
-        };
-        const geo = {
-            getCurrentPosition(
-                success: (position: unknown) => void,
-                error?: (reason: { code: number; message: string }) => void
-            ) {
-                if (mode === "denied") {
-                    error?.({ code: 1, message: "denied" });
-                    return;
-                }
-                if (mode === "delayed") {
-                    scope.__resolveLocation = () => success(current);
-                    return;
-                }
-                success(current);
-            },
-            watchPosition(success: (position: unknown) => void) {
-                watchers.add(success);
-                success(current);
-                return watchers.size;
-            },
-            clearWatch() {},
-        };
-        scope.__geoMode = mode;
-        scope.__emitLocation = (latitude: number, longitude: number) => {
-            current = { coords: { latitude, longitude, accuracy: 8 }, timestamp: Date.now() };
-            watchers.forEach((success) => success(current));
-        };
-        Object.defineProperty(navigator, "geolocation", {
-            configurable: true,
-            value: geo,
-        });
-    }, { mode, point: LOCATION_A });
-
-    if (mode === "fixed" || mode === "moving") {
+async function mockLocation(
+    page: Page,
+    action: Extract<SeekerAction, { op: "mockLocation" }>
+) {
+    const point = action.at ?? LOCATION_A;
+    await configureGeolocation(page, {
+        mode: action.mode,
+        point,
+        accuracy: action.accuracy,
+    });
+    if (action.mode === "fixed" || action.mode === "moving" || action.mode === "fresh") {
         await page.context().grantPermissions(["geolocation"]);
-        await page.context().setGeolocation(LOCATION_A);
+        await page.context().setGeolocation(point);
     }
 }
 
-async function resolveLocation(page: Page) {
-    await page.evaluate(() => {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        (window as any).__resolveLocation?.();
-    });
+async function resolveLocation(
+    page: Page,
+    action: Extract<SeekerAction, { op: "resolveLocation" }>
+) {
+    await resolveGeolocation(page, action.at);
 }
 
 async function moveLocation(
     page: Page,
     at: { latitude: number; longitude: number }
 ) {
-    await page.evaluate(({ latitude, longitude }) => {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        (window as any).__emitLocation?.(latitude, longitude);
-    }, at);
+    await emitGeolocation(page, at);
     try {
         await page.context().setGeolocation(at);
     } catch {
@@ -1177,7 +1165,7 @@ async function openRadarPrompt(page: Page) {
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             return (window as any).__geoMode as string | undefined;
         });
-        if (mode === "fixed" || mode === "moving") {
+        if (mode === "fixed" || mode === "moving" || mode === "fresh") {
             await page.getByTestId("radar-center-pin").waitFor();
         }
     }
@@ -1269,7 +1257,7 @@ async function savePendingRadar(
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         return (window as any).__geoMode as string | undefined;
     });
-    if (mode === "fixed" || mode === "moving") {
+    if (mode === "fixed" || mode === "moving" || mode === "fresh") {
         await page.getByTestId("radar-center-pin").waitFor();
     } else {
         await pickRadarAt(page);
@@ -1442,7 +1430,7 @@ export const seeker = host<
     null,
     SeekerSnapshot
 >({
-    open: launchPage,
+    open: () => launchPage(),
     async act({ page }, action) {
         switch (action.op) {
             case "addRadar":
@@ -1646,13 +1634,22 @@ export const seeker = host<
                 await fitRemaining(page);
                 break;
             case "mockLocation":
-                await mockLocation(page, action.mode);
+                await mockLocation(page, action);
                 break;
             case "resolveLocation":
-                await resolveLocation(page);
+                await resolveLocation(page, action);
                 break;
             case "moveLocation":
                 await moveLocation(page, action.at);
+                break;
+            case "openUrl":
+                await openDeployedUrl(page, action.url);
+                break;
+            case "setHandoff":
+                await setHandoffMode(page, action.mode);
+                break;
+            case "setClipboard":
+                await setClipboardMode(page, action.mode);
                 break;
             case "openRadarPrompt":
                 await openRadarPrompt(page);
@@ -1724,7 +1721,8 @@ export const seeker = host<
         await page.clock.fastForward(SAVE_DELAY_MS);
     },
     async observe({ page }) {
-        await page.locator('[data-testid="remaining-percent"]').waitFor();
+        await page.locator(".mapboxgl-canvas").waitFor();
+        const exchange = await readExchange(page);
         const state = await page.evaluate(({ draftKey, walkKey }) => {
             const raw = localStorage.getItem("jetlag-helper-state");
             const saved = raw ? (JSON.parse(raw) as SavedState & { version: number }) : null;
@@ -2176,6 +2174,7 @@ export const seeker = host<
             pendingPanel: state.pendingPanel,
             pendingGeometry: state.pendingGeometry,
             activeWalk: state.walk as ActiveWalk | null,
+            exchange,
             locationStatus: state.locationStatus,
             ...mapUi,
             landmarkLayers: state.preferences?.landmarkLayers ?? [],
