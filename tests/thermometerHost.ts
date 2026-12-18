@@ -23,6 +23,10 @@ export type LaunchOptions = HarnessOptions & {
     /** Initial link to open under the deployed base; defaults to the map. */
     url?: string | URL;
     viewport?: { width: number; height: number };
+    deviceScaleFactor?: number;
+    isMobile?: boolean;
+    hasTouch?: boolean;
+    reducedMotion?: "reduce" | "no-preference";
 };
 
 export type RenderedDevice = {
@@ -61,6 +65,10 @@ export async function launchDevice(
 ): Promise<RenderedDevice> {
     const context = await browser.newContext({
         viewport: options.viewport ?? { width: 800, height: 600 },
+        deviceScaleFactor: options.deviceScaleFactor ?? 1,
+        isMobile: options.isMobile,
+        hasTouch: options.hasTouch,
+        reducedMotion: options.reducedMotion,
         serviceWorkers: "block",
     });
     try {
