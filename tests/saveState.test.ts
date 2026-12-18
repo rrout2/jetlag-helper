@@ -10,8 +10,17 @@ import {
     saveDisplayPreferences,
     saveState,
 } from "../src/utils/saveState.ts";
-import { areaContains, searchAreaForClues } from "../src/utils/clues.ts";
+import { areaContains, searchAreaForClues, type CluePoint } from "../src/utils/clues.ts";
 import { MapStatus } from "../src/consts/mapLayers.ts";
+import type { PendingQuestion } from "../src/utils/pendingQuestions.ts";
+import {
+    CURRENT_THERMOMETER_GEOMETRY_VERSION,
+    LEGACY_THERMOMETER_GEOMETRY_VERSION,
+} from "../src/utils/thermometerMetadata.ts";
+import {
+    thermometerQuestion,
+    thermometerSides,
+} from "../src/utils/thermometerQuestion.ts";
 import { DEFAULT_MAP_STYLE } from "../src/utils/mapStyles.ts";
 import { TEST_PLAYABLE_AREA as PLAYABLE } from "./playableFixture.ts";
 
@@ -322,4 +331,100 @@ test("a saved view outside the globe falls back instead of breaking the map", (t
         loadDisplayPreferences()?.viewState,
         DEFAULT_DISPLAY_PREFERENCES.viewState
     );
+});
+
+const THERMOMETER_START: CluePoint = { longitude: -122.49, latitude: 37.72 };
+const THERMOMETER_FINISH: CluePoint = { longitude: -122.37, latitude: 37.81 };
+const BETWEEN_DIVIDERS: CluePoint = {
+    longitude: -122.4720380931098,
+    latitude: 37.8,
+};
+
+function legacyThermometerSides() {
+    const sides = thermometerSides(
+        THERMOMETER_START,
+        THERMOMETER_FINISH,
+        LEGACY_THERMOMETER_GEOMETRY_VERSION
+    );
+    assert.ok(sides);
+    return sides;
+}
+
+test("a legacy thermometer clue keeps its original divider and geometry on reload", (t) => {
+    useStorageEntries(t, {});
+    const sides = legacyThermometerSides();
+    const clue = {
+        id: "legacy-thermo",
+        kind: "thermometer" as const,
+        label: "Thermometer · 1 mi",
+        answer: "keep" as const,
+        enabled: true,
+        answeredAt: "2026-01-01T10:00:00.000Z",
+        area: sides.finish,
+        location: { point: { ...THERMOMETER_FINISH }, label: "Finish" },
+        thermometer: {
+            start: { ...THERMOMETER_START },
+            finish: { ...THERMOMETER_FINISH },
+            target: 1,
+        },
+    };
+    saveState({ clues: [clue] });
+
+    const saved = loadSavedState();
+    assert.ok(saved);
+    assert.deepEqual(saved.clues, [clue]);
+    const remaining = searchAreaForClues(saved.clues, PLAYABLE).area;
+    assert.ok(remaining);
+    assert.equal(areaContains(remaining, BETWEEN_DIVIDERS), false);
+    assert.equal(areaContains(sides.finish, BETWEEN_DIVIDERS), false);
+    assert.equal(areaContains(remaining, { longitude: -122.36, latitude: 37.8 }), true);
+
+    // Recomputing alongside another clue still uses the stored legacy divider.
+    const wideRadar = {
+        id: "wide-radar",
+        kind: "radar" as const,
+        label: "Radar",
+        answer: "keep" as const,
+        enabled: true,
+        center: { longitude: -122.43, latitude: 37.76 },
+        radiusMiles: 100,
+    };
+    const combined = searchAreaForClues([...saved.clues, wideRadar], PLAYABLE).area;
+    assert.ok(combined);
+    assert.equal(areaContains(combined, BETWEEN_DIVIDERS), false);
+    assert.equal(areaContains(combined, { longitude: -122.36, latitude: 37.8 }), true);
+});
+
+test("a legacy awaiting Thermometer question reloads with geographic geometry", (t) => {
+    useStorageEntries(t, {});
+    const sides = legacyThermometerSides();
+    const pending: PendingQuestion = {
+        id: "legacy-pending",
+        askedAt: "2026-01-01T10:00:00.000Z",
+        question: {
+            kind: "thermometer",
+            area: sides.finish,
+            label: "Thermometer · 1 mi",
+            location: { point: { ...THERMOMETER_FINISH }, label: "Finish" },
+            thermometer: {
+                start: { ...THERMOMETER_START },
+                finish: { ...THERMOMETER_FINISH },
+                target: 1,
+            },
+        },
+    };
+    saveState({ clues: [], pendingQuestions: [pending] });
+
+    const saved = loadSavedState();
+    assert.ok(saved);
+    const [loaded] = saved.pendingQuestions ?? [];
+    assert.ok(loaded?.question.kind === "thermometer");
+    const expected = thermometerQuestion(THERMOMETER_START, THERMOMETER_FINISH, 1);
+    assert.ok(expected?.kind === "thermometer");
+    assert.deepEqual(loaded.question.area, expected.area);
+    assert.equal(
+        loaded.question.thermometer?.geometryVersion,
+        CURRENT_THERMOMETER_GEOMETRY_VERSION
+    );
+    assert.equal(areaContains(loaded.question.area, BETWEEN_DIVIDERS), true);
 });

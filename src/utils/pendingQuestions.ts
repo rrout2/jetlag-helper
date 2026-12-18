@@ -13,6 +13,7 @@ import {
     questionTitle,
 } from "./questionLabels.ts";
 import { isThermometerMetadata } from "./thermometerMetadata.ts";
+import { upgradeThermometerQuestion } from "./thermometerQuestion.ts";
 
 /**
  * A configured question set aside until the hider replies. It keeps the whole
@@ -116,6 +117,15 @@ export function addPendingQuestion(
     ]);
 }
 
+/**
+ * Bring a saved awaiting question forward to the current Thermometer rule.
+ * The question was never recorded, so it does not keep a legacy divider.
+ */
+export function upgradePendingQuestion(pending: PendingQuestion): PendingQuestion {
+    const question = upgradeThermometerQuestion(pending.question);
+    return question === pending.question ? pending : { ...pending, question };
+}
+
 export function removePendingQuestion(
     pending: readonly PendingQuestion[],
     id: string
@@ -161,8 +171,9 @@ export function answerPendingQuestion(
     answer: QuestionAnswer,
     options?: { id?: string; answeredAt?: string }
 ): PendingAnswer | null {
-    const question = findPendingQuestion(pending, id);
-    if (!question) return null;
+    const found = findPendingQuestion(pending, id);
+    if (!found) return null;
+    const question = upgradePendingQuestion(found);
 
     const result = recordQuestionAnswer(
         question.question,

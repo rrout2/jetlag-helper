@@ -105,6 +105,7 @@ import {
     parseThermometerTarget,
     sameThermometerPoint,
     thermometerDistanceMiles,
+    thermometerEditGeometryVersion,
     thermometerQuestion,
     thermometerSides,
 } from "./utils/thermometerQuestion";
@@ -388,21 +389,36 @@ function App({ toggleDarkMode }: AppProps) {
     const thermometerCoincident = thermometerStartPoint !== null &&
         thermometerFinishPoint !== null &&
         sameThermometerPoint(thermometerStartPoint, thermometerFinishPoint);
+    const thermometerGeometry = thermometerEditGeometryVersion(
+        editingThermometer?.thermometer,
+        thermometerStartPoint,
+        thermometerFinishPoint
+    );
     const thermometerSideAreas = useMemo(
         () => thermometerStartPoint && thermometerFinishPoint
-            ? thermometerSides(thermometerStartPoint, thermometerFinishPoint)
+            ? thermometerSides(
+                thermometerStartPoint,
+                thermometerFinishPoint,
+                thermometerGeometry
+            )
             : null,
-        [thermometerStartPoint, thermometerFinishPoint]
+        [thermometerStartPoint, thermometerFinishPoint, thermometerGeometry]
     );
     const thermometer = useMemo<ConfiguredQuestion | null>(
         () => thermometerStartPoint && thermometerFinishPoint && thermometerTargetMiles !== null
             ? thermometerQuestion(
                 thermometerStartPoint,
                 thermometerFinishPoint,
-                thermometerTargetMiles
+                thermometerTargetMiles,
+                thermometerGeometry
             )
             : null,
-        [thermometerStartPoint, thermometerFinishPoint, thermometerTargetMiles]
+        [
+            thermometerStartPoint,
+            thermometerFinishPoint,
+            thermometerTargetMiles,
+            thermometerGeometry,
+        ]
     );
     const thermometerOutcomes = useMemo(() => {
         if (!thermometer || !playableArea) return null;

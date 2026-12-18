@@ -12,7 +12,11 @@ import { candidateForSelection } from "./landmarkMatching.ts";
 import { voronoiCells } from "./voronoi.ts";
 import { DEFAULT_MAP_STYLE, isMapStyleId, type MapStyleId } from "./mapStyles.ts";
 import { isMatchingMetadata } from "./matchingMetadata.ts";
-import { isPendingQuestion, type PendingQuestion } from "./pendingQuestions.ts";
+import {
+    isPendingQuestion,
+    upgradePendingQuestion,
+    type PendingQuestion,
+} from "./pendingQuestions.ts";
 import { isThermometerMetadata } from "./thermometerMetadata.ts";
 
 export const GAME_STORAGE_KEY = "jetlag-helper-state";
@@ -122,7 +126,7 @@ export function loadSavedState(): SavedState | null {
         const clues = data.clues.filter(isSavedClue) as Clue[];
         if (clues.length !== data.clues.length) preserveRejectedSave(raw);
         const pendingQuestions: PendingQuestion[] = Array.isArray(data.pendingQuestions)
-            ? data.pendingQuestions.filter(isPendingQuestion)
+            ? data.pendingQuestions.filter(isPendingQuestion).map(upgradePendingQuestion)
             : [];
         if (pendingQuestions.length !== (data.pendingQuestions?.length ?? 0)) {
             preserveRejectedSave(raw);
