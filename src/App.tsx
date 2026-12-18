@@ -199,6 +199,17 @@ const STORAGE_FAILURE_MESSAGE =
 const REPLACEMENT_REMINDER =
     "Question replaced. Tell the Hider to use the new link; the previous link can no longer be answered.";
 
+/**
+ * Drop an answer-link fragment once its review is dismissed or consumed so
+ * opening the exact same generated reply in this tab fires hashchange again.
+ * Only the answer fragment is removed; path, search and other hashes stay put.
+ */
+function clearAnswerRouteFragment(): void {
+    if (!isAnswerLinkHash(window.location.hash)) return;
+    const { pathname, search } = window.location;
+    window.history.replaceState(window.history.state, "", `${pathname}${search}`);
+}
+
 type AppProps = {
     toggleDarkMode: () => void;
     isDarkMode: boolean;
@@ -972,6 +983,7 @@ function App({ toggleDarkMode }: AppProps) {
     }, [gameLoaded]);
 
     function dismissAnswerReview() {
+        clearAnswerRouteFragment();
         setAnswerReviewInput(null);
         setAnswerReviewRecordError(null);
         if (editingPendingId !== null) {
@@ -1018,6 +1030,7 @@ function App({ toggleDarkMode }: AppProps) {
             return;
         }
         const correctingThis = editingPendingId === current.pending.id;
+        clearAnswerRouteFragment();
         setClues(result.clues);
         setPendingQuestions(result.pending);
         setAnswerSummary(result.record);
@@ -1511,6 +1524,7 @@ function App({ toggleDarkMode }: AppProps) {
         setSavedPendingView(null);
         setReplacementNotice(null);
         setPanelNotice(null);
+        if (answerReviewInput !== null) clearAnswerRouteFragment();
         setAnswerReviewInput(null);
         setAnswerReviewRecordError(null);
         setPanelView(null);
@@ -1615,6 +1629,7 @@ function App({ toggleDarkMode }: AppProps) {
             patch({ matchingChosenKey: null });
         }
         if (panelView === "answer-review") {
+            clearAnswerRouteFragment();
             setAnswerReviewInput(null);
             setAnswerReviewRecordError(null);
         }
@@ -1646,6 +1661,7 @@ function App({ toggleDarkMode }: AppProps) {
             resetAll();
         }
         if (panelView === "answer-review") {
+            clearAnswerRouteFragment();
             setAnswerReviewInput(null);
             setAnswerReviewRecordError(null);
         }
@@ -2298,6 +2314,7 @@ function App({ toggleDarkMode }: AppProps) {
                                         onRecord={recordReviewedAnswer}
                                         onDismiss={dismissAnswerReview}
                                         onEditClue={(clue) => {
+                                            clearAnswerRouteFragment();
                                             setAnswerReviewInput(null);
                                             setAnswerReviewRecordError(null);
                                             editClue(clue);
