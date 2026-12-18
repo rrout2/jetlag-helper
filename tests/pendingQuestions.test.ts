@@ -3,8 +3,8 @@ import test from "node:test";
 
 import type { Polygon } from "geojson";
 
-import type { Area, Clue } from "../src/utils/clues.ts";
-import { searchAreaForClues } from "../src/utils/clues.ts";
+import type { Area, Clue, CluePoint } from "../src/utils/clues.ts";
+import { areaContains, searchAreaForClues } from "../src/utils/clues.ts";
 import type { ConfiguredQuestion } from "../src/utils/questionOutcome.ts";
 import {
     addPendingQuestion,
@@ -17,8 +17,17 @@ import {
     removePendingQuestion,
     replacePendingQuestion,
     restorePendingQuestion,
+    upgradePendingQuestion,
     type PendingQuestion,
 } from "../src/utils/pendingQuestions.ts";
+import {
+    CURRENT_THERMOMETER_GEOMETRY_VERSION,
+    LEGACY_THERMOMETER_GEOMETRY_VERSION,
+} from "../src/utils/thermometerMetadata.ts";
+import {
+    thermometerQuestion,
+    thermometerSides,
+} from "../src/utils/thermometerQuestion.ts";
 
 function rect(west: number, south: number, east: number, north: number): Polygon {
     return {
@@ -407,4 +416,62 @@ test("a saved matching question keeps the metadata needed to reopen it", () => {
         }),
         false
     );
+});
+
+const THERMOMETER_START: CluePoint = { longitude: -122.49, latitude: 37.72 };
+const THERMOMETER_FINISH: CluePoint = { longitude: -122.37, latitude: 37.81 };
+const BETWEEN_DIVIDERS: CluePoint = {
+    longitude: -122.4720380931098,
+    latitude: 37.8,
+};
+
+function legacyThermometerPending(): PendingQuestion {
+    const sides = thermometerSides(
+        THERMOMETER_START,
+        THERMOMETER_FINISH,
+        LEGACY_THERMOMETER_GEOMETRY_VERSION
+    );
+    assert.ok(sides);
+    return {
+        id: "legacy-thermo",
+        askedAt: "2026-01-01T10:00:00.000Z",
+        question: {
+            kind: "thermometer",
+            area: sides.finish,
+            label: "Thermometer · 1 mi",
+            location: { point: { ...THERMOMETER_FINISH }, label: "Finish" },
+            thermometer: {
+                start: { ...THERMOMETER_START },
+                finish: { ...THERMOMETER_FINISH },
+                target: 1,
+            },
+        },
+    };
+}
+
+test("a legacy awaiting Thermometer question is recorded with the geographic rule", () => {
+    const pending = legacyThermometerPending();
+    const upgraded = upgradePendingQuestion(pending);
+    assert.notEqual(upgraded.question, pending.question);
+
+    const answer = answerPendingQuestion(
+        [pending],
+        pending.id,
+        [],
+        PLAYABLE,
+        "keep",
+        { id: "legacy-answer", answeredAt: "2026-01-01T11:00:00.000Z" }
+    );
+    assert.ok(answer);
+    const clue = answer.clues[0];
+    assert.equal(clue.kind, "thermometer");
+    if (clue.kind !== "thermometer") return;
+    const expected = thermometerQuestion(THERMOMETER_START, THERMOMETER_FINISH, 1);
+    assert.ok(expected?.kind === "thermometer");
+    assert.deepEqual(clue.area, expected.area);
+    assert.equal(
+        clue.thermometer?.geometryVersion,
+        CURRENT_THERMOMETER_GEOMETRY_VERSION
+    );
+    assert.equal(areaContains(clue.area, BETWEEN_DIVIDERS), true);
 });

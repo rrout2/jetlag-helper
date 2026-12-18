@@ -7,8 +7,14 @@ import type { MatchingMetadata } from "./matchingMetadata.ts";
 import type { ConfiguredQuestion } from "./questionOutcome.ts";
 import {
     DEFAULT_THERMOMETER_TARGET,
+    sameThermometerPoint,
     type ThermometerDraft,
 } from "./thermometerQuestion.ts";
+import {
+    CURRENT_THERMOMETER_GEOMETRY_VERSION,
+    thermometerGeometryVersion,
+    type ThermometerMetadata,
+} from "./thermometerMetadata.ts";
 
 type AreaClue = Extract<Clue, { area: Area }>;
 type MatchingClue = AreaClue & { kind: "matching" };
@@ -110,6 +116,19 @@ export function thermometerEditState(clue: ThermometerClue): ThermometerDraft {
     };
 }
 
+function thermometerMetadataForEdit(
+    metadata: ThermometerMetadata,
+    geometryVersion: ReturnType<typeof thermometerGeometryVersion>,
+    preserveAbsentVersion: boolean
+): ThermometerMetadata {
+    return {
+        start: clonePoint(metadata.start),
+        finish: clonePoint(metadata.finish),
+        target: metadata.target,
+        ...(preserveAbsentVersion ? {} : { geometryVersion }),
+    };
+}
+
 /**
  * Merge a corrected configuration into the clue it came from. The clue keeps
  * its id, answer, enabled state and answer timestamp, so saving cannot create a
@@ -144,14 +163,34 @@ export function applyQuestionEdit(
     }
 
     if (clue.kind === "thermometer" && question.kind === "thermometer") {
+        const previous = clue.thermometer;
+        const next = question.thermometer;
+        const sameEndpoints = Boolean(
+            previous &&
+            next &&
+            sameThermometerPoint(previous.start, next.start) &&
+            sameThermometerPoint(previous.finish, next.finish)
+        );
+        const geometryVersion = sameEndpoints
+            ? thermometerGeometryVersion(previous)
+            : CURRENT_THERMOMETER_GEOMETRY_VERSION;
+        const metadata = next
+            ? thermometerMetadataForEdit(
+                next,
+                geometryVersion,
+                sameEndpoints && previous?.geometryVersion === undefined
+            )
+            : undefined;
         return {
             ...base,
             kind: "thermometer",
             label: question.label?.trim() || clue.label,
-            area: question.area,
+            // Changing only the answer or target keeps a legacy clue's
+            // original divider; correcting an endpoint rebuilds the clue.
+            area: sameEndpoints ? clue.area : question.area,
             sourceKey: question.sourceKey,
             location: question.location,
-            thermometer: question.thermometer,
+            thermometer: metadata,
         };
     }
 

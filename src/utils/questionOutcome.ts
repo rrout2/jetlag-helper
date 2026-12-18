@@ -9,6 +9,7 @@ import {
 import type { MatchingMetadata } from "./matchingMetadata.ts";
 import { QUESTION_KIND_LABELS } from "./questionLabels.ts";
 import type { ThermometerMetadata } from "./thermometerMetadata.ts";
+import { upgradeThermometerQuestion } from "./thermometerQuestion.ts";
 
 /**
  * A question before it becomes a clue. Radar keeps its center and radius so a
@@ -182,7 +183,7 @@ export function previewQuestionOutcomes(
  * impact without recomputing the previous game state.
  */
 export function recordQuestionAnswer(
-    question: ConfiguredQuestion,
+    inputQuestion: ConfiguredQuestion,
     clues: readonly Clue[],
     playableArea: Area,
     answer: QuestionAnswer,
@@ -192,6 +193,7 @@ export function recordQuestionAnswer(
         reference,
     }: { id?: string; answeredAt?: string; reference?: string } = {}
 ): { clues: Clue[]; record: AnswerRecord } {
+    const question = upgradeThermometerQuestion(inputQuestion);
     const preview = previewQuestionOutcomes(question, clues, playableArea);
     const outcome = preview[answer];
     const baseClue = clueFromQuestion(question, id, answeredAt, answer);
