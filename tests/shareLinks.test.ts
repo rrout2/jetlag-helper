@@ -56,6 +56,26 @@ function radarQuestion(): FinalizedQuestion {
     };
 }
 
+function withBrowserLocation(
+    location: { protocol: string; origin: string },
+    run: () => void
+): void {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
+    Object.defineProperty(globalThis, "window", {
+        configurable: true,
+        value: { location },
+    });
+    try {
+        run();
+    } finally {
+        if (previous) {
+            Object.defineProperty(globalThis, "window", previous);
+        } else {
+            Reflect.deleteProperty(globalThis, "window");
+        }
+    }
+}
+
 function matchingQuestion(): FinalizedQuestion {
     return {
         reference: "question-ref-2",
@@ -150,6 +170,55 @@ test("links use the deployed base URL and normalize a missing trailing slash", (
 
     const defaulted = buildQuestionLink(radarQuestion());
     assert.equal(defaulted.startsWith(`${DEFAULT_SHARE_BASE_URL}#question=`), true);
+});
+
+test("default browser links and messages resolve the deployed subpath against the app origin", () => {
+    for (const origin of ["https://seeker.example", "http://127.0.0.1:5190"]) {
+        const protocol = new URL(origin).protocol;
+        withBrowserLocation({ protocol, origin }, () => {
+            const questionLink = buildQuestionLink(radarQuestion());
+            assert.equal(questionLink.startsWith(`${origin}/jetlag-helper/#question=`), true);
+            assert.equal(parseQuestionLink(questionLink).ok, true);
+
+            const answerLink = buildAnswerLink({
+                reference: "answer-ref",
+                answer: "keep",
+            });
+            assert.equal(answerLink.startsWith(`${origin}/jetlag-helper/#answer=`), true);
+            assert.deepEqual(parseAnswerLink(answerLink), {
+                ok: true,
+                link: { type: "answer", reference: "answer-ref", answer: "keep" },
+            });
+
+            const questionMessage = buildQuestionMessage(radarQuestion());
+            assert.equal(
+                questionMessage.includes(`Open in Jet Lag Helper: ${questionLink}`),
+                true
+            );
+            const answerMessage = buildAnswerMessage(radarQuestion(), "keep");
+            const messageAnswerLink = buildAnswerLink({
+                reference: radarQuestion().reference,
+                answer: "keep",
+            });
+            assert.equal(
+                answerMessage.includes(`Open in Jet Lag Helper: ${messageAnswerLink}`),
+                true
+            );
+
+            const explicitRelative = buildQuestionLink(radarQuestion(), {
+                baseUrl: "/custom-app/",
+            });
+            assert.equal(explicitRelative.startsWith("/custom-app/#question="), true);
+            const explicitAbsolute = buildAnswerLink(
+                { reference: "answer-ref", answer: "exclude" },
+                { baseUrl: "https://other.test/app" }
+            );
+            assert.equal(explicitAbsolute.startsWith("https://other.test/app/#answer="), true);
+        });
+    }
+
+    const relativeFallback = buildQuestionLink(radarQuestion());
+    assert.equal(relativeFallback.startsWith(`${DEFAULT_SHARE_BASE_URL}#question=`), true);
 });
 
 test("answer links carry only the shared reference and confirmed answer", () => {
