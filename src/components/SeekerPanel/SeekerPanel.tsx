@@ -21,6 +21,8 @@ export type SeekerPanelProps = {
     onClose: () => void;
     /** On phones the sheet collapses to just these placement controls. */
     placement?: PanelPlacement | null;
+    /** Hider panels sit above the phone safe area without the Seeker nav gap. */
+    variant?: "seeker" | "hider";
     children: ReactNode;
 };
 
@@ -38,6 +40,7 @@ export default function SeekerPanel({
     onBack,
     onClose,
     placement = null,
+    variant = "seeker",
     children,
 }: SeekerPanelProps) {
     const [collapsed, setCollapsed] = useState(false);
@@ -70,6 +73,7 @@ export default function SeekerPanel({
             aria-label={title}
             data-testid="clue-panel-body"
             data-panel-view={view}
+            data-variant={variant}
             data-collapsed={collapsed && !placement ? "true" : "false"}
             data-placing={placement ? "true" : undefined}
         >

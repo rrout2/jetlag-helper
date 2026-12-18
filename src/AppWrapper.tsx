@@ -1,10 +1,16 @@
-import { useState, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import App from "./App";
+import HiderRoot from "./components/Hider/HiderRoot";
 import { darkTheme, lightTheme } from "./theme";
 import { CssBaseline, ThemeProvider } from "@mui/material";
+import { parseAppRoute } from "./utils/hiderRoute";
 import { loadDarkModeFromStorage } from "./utils/saveState";
 
-export default function AppWrapper() {
+function currentRoute() {
+    return parseAppRoute(typeof window === "undefined" ? "" : window.location.hash);
+}
+
+function SeekerApp() {
     const [isDarkMode, setIsDarkMode] = useState<boolean>(
         loadDarkModeFromStorage
     );
@@ -22,4 +28,17 @@ export default function AppWrapper() {
             />
         </ThemeProvider>
     );
+}
+
+export default function AppWrapper() {
+    const [route, setRoute] = useState(currentRoute);
+
+    useEffect(() => {
+        const update = () => setRoute(currentRoute());
+        window.addEventListener("hashchange", update);
+        return () => window.removeEventListener("hashchange", update);
+    }, []);
+
+    if (route.kind === "seeker") return <SeekerApp />;
+    return <HiderRoot route={route} />;
 }
