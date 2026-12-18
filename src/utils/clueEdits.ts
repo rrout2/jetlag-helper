@@ -3,7 +3,10 @@ import type { Area, Clue, CluePoint } from "./clues.ts";
 import { districtNumberFromKey } from "./districtMatching.ts";
 import { isGeoPoint } from "./geoPoint.ts";
 import { isLandmarkLayer } from "./landmarkLayers.ts";
-import type { MatchingMetadata } from "./matchingMetadata.ts";
+import {
+    matchingMetadataForClue,
+    type MatchingMetadata,
+} from "./matchingMetadata.ts";
 import type { ConfiguredQuestion } from "./questionOutcome.ts";
 import {
     DEFAULT_THERMOMETER_TARGET,
@@ -158,7 +161,9 @@ export function applyQuestionEdit(
             area: question.area,
             sourceKey: question.sourceKey,
             location: question.location,
-            matching: question.matching,
+            matching: question.matching
+                ? matchingMetadataForClue(question.matching)
+                : undefined,
         };
     }
 

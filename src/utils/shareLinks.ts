@@ -352,10 +352,43 @@ function deployedBaseUrl(): string {
     }
 }
 
+function browserOrigin(): string | null {
+    try {
+        if (typeof window === "undefined") return null;
+        const { protocol, origin } = window.location;
+        if (protocol !== "http:" && protocol !== "https:") return null;
+        if (typeof origin !== "string" || origin === "" || origin === "null") return null;
+        return origin;
+    } catch {
+        return null;
+    }
+}
+
+function resolveDeployedBaseUrl(baseUrl: string): string {
+    const origin = browserOrigin();
+    if (origin === null) return baseUrl;
+    try {
+        const resolved = new URL(baseUrl, `${origin}/`);
+        if (resolved.protocol !== "http:" && resolved.protocol !== "https:") {
+            return baseUrl;
+        }
+        return resolved.href;
+    } catch {
+        return baseUrl;
+    }
+}
+
 function normalizeBaseUrl(baseUrl: string | undefined): string {
+    const explicit = baseUrl !== undefined;
     const chosen = (baseUrl ?? deployedBaseUrl()).trim();
-    if (chosen === "") return "/";
-    return chosen.endsWith("/") ? chosen : `${chosen}/`;
+    const normalized = chosen === ""
+        ? "/"
+        : chosen.endsWith("/")
+            ? chosen
+            : `${chosen}/`;
+    // Copied links must work on another device; only the default path
+    // resolves against the running HTTP(S) app origin.
+    return explicit ? normalized : resolveDeployedBaseUrl(normalized);
 }
 
 function linkFor(
@@ -389,6 +422,20 @@ export function buildAnswerLink(
     const checked = parseAnswerPayload(payload);
     if (!checked.ok) throw invalidBuilderInput("answer");
     return linkFor(ANSWER_FRAGMENT_KEY, payload, options);
+}
+
+/** Validate a frozen finalized question (used for stored pending payloads). */
+export function isFinalizedQuestion(value: unknown): value is FinalizedQuestion {
+    if (
+        !isRecord(value) ||
+        !hasOnlyKeys(value, ["reference", "question"]) ||
+        !isQuestionReference(value.reference) ||
+        !isRecord(value.question)
+    ) {
+        return false;
+    }
+    const payload = questionPayload(value as FinalizedQuestion);
+    return parseQuestionPayload(payload).ok;
 }
 
 type PayloadResult<T> =

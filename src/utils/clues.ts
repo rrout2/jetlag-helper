@@ -33,6 +33,8 @@ type ClueBase = {
     enabled: boolean;
     /** When the answer was recorded. Legacy migrated clues may predate timestamps. */
     answeredAt?: string;
+    /** Reference of the awaiting question this answer resolved, when imported. */
+    reference?: string;
 };
 
 export type Clue = ClueBase &
