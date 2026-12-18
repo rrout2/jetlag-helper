@@ -1,0 +1,102 @@
+/* Shared share/copy fallback used inside Seeker and Hider panels. */
+
+.handoff {
+    display: flex;
+    flex-direction: column;
+    margin-top: var(--space-2);
+}
+
+.actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: var(--space-2);
+}
+
+.handoff .primary,
+.handoff .secondary {
+    flex: 1 1 140px;
+    min-height: var(--seeker-touch);
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--seeker-radius);
+    font: 700 var(--type-sm)/1.3 var(--seeker-font);
+    overflow-wrap: anywhere;
+    box-shadow: none;
+}
+
+.handoff .primary {
+    border: 1px solid var(--seeker-accent);
+    background: var(--seeker-accent);
+    color: var(--seeker-solid);
+}
+
+.handoff .primary:hover:enabled {
+    border-color: var(--seeker-ink);
+    background: var(--seeker-ink);
+    filter: none;
+}
+
+.handoff .secondary {
+    border: 1px solid var(--seeker-strong);
+    background: transparent;
+    color: var(--seeker-ink);
+    font-weight: 600;
+}
+
+.handoff .secondary:hover:enabled {
+    background: var(--seeker-hover);
+    filter: none;
+}
+
+.status {
+    margin-top: var(--space-1);
+    color: var(--seeker-accent);
+    font-size: var(--type-xs);
+    font-weight: 700;
+    letter-spacing: 0.04em;
+}
+
+.status:empty {
+    margin-top: 0;
+}
+
+.explanation {
+    margin: 0;
+    color: var(--seeker-ink);
+    font-size: var(--type-xs);
+    line-height: 1.45;
+}
+
+.fallback {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    margin-top: var(--space-2);
+    padding: var(--space-2);
+    border: 1px solid var(--seeker-strong);
+    border-radius: var(--seeker-radius);
+    background: rgba(0, 0, 0, 0.24);
+}
+
+.message {
+    box-sizing: border-box;
+    max-width: 100%;
+    margin: 0;
+    padding: var(--space-2);
+    border: 1px solid var(--seeker-line);
+    border-radius: var(--seeker-radius);
+    background: rgba(0, 0, 0, 0.28);
+    color: var(--seeker-ink);
+    font: var(--type-xs) / 1.5 var(--seeker-font);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    user-select: text;
+    -webkit-user-select: text;
+    cursor: text;
+}
+
+.message:focus {
+    outline: 2px solid var(--seeker-focus);
+    outline-offset: 2px;
+}
