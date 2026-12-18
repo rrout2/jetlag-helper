@@ -52,6 +52,19 @@ export function isMatchingMetadata(value: unknown): value is MatchingMetadata {
             (typeof metadata.revision === "string" && metadata.revision.trim().length > 0));
 }
 
+/**
+ * Recorded clues keep their original metadata shape; the map revision is for
+ * finalizing awaiting questions and their frozen link payloads.
+ */
+export function matchingMetadataForClue(metadata: MatchingMetadata): MatchingMetadata {
+    return {
+        category: metadata.category,
+        sourceKey: metadata.sourceKey,
+        label: metadata.label,
+        anchor: metadata.anchor,
+    };
+}
+
 /** Capture the configuration so later edits to the panel cannot change it. */
 export function createMatchingMetadata({
     category,

@@ -6,7 +6,10 @@ import {
     type Clue,
     type CluePoint,
 } from "./clues.ts";
-import type { MatchingMetadata } from "./matchingMetadata.ts";
+import {
+    matchingMetadataForClue,
+    type MatchingMetadata,
+} from "./matchingMetadata.ts";
 import { QUESTION_KIND_LABELS } from "./questionLabels.ts";
 import type { ThermometerMetadata } from "./thermometerMetadata.ts";
 import { upgradeThermometerQuestion } from "./thermometerQuestion.ts";
@@ -108,7 +111,9 @@ export function clueFromQuestion(
             area: question.area,
             sourceKey: question.sourceKey,
             location: question.location,
-            matching: question.matching,
+            matching: question.matching
+                ? matchingMetadataForClue(question.matching)
+                : undefined,
         };
     }
 
