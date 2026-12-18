@@ -65,7 +65,7 @@ export default function AnswerReviewPanel({
                         onClick={onRecord}
                         data-testid="answer-review-record"
                     >
-                        <span>Record</span>
+                        <span aria-hidden="true">Record</span>
                         <strong>Record answer</strong>
                     </button>
                 </div>
