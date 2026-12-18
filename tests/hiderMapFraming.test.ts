@@ -77,12 +77,18 @@ async function openHiderRoute({
     pin,
     viewport,
     geolocation = { mode: "fixed", point: pin ?? undefined },
+    emulation = {},
 }: {
     link: string;
     pin?: { latitude: number; longitude: number };
     viewport: { width: number; height: number };
     geolocation?:
         | { mode: "fixed" | "denied" | "delayed"; point?: { latitude: number; longitude: number } };
+    emulation?: {
+        isMobile?: boolean;
+        hasTouch?: boolean;
+        reducedMotion?: "reduce" | "no-preference";
+    };
 }): Promise<RenderedDevice> {
     const device = await launchPage({
         url: MAP_URL.href,
@@ -90,6 +96,7 @@ async function openHiderRoute({
         geolocation: pin && geolocation.mode !== "denied"
             ? { ...geolocation, point: pin }
             : geolocation,
+        ...emulation,
     });
     const { page } = device;
     if (pin) {
@@ -201,6 +208,45 @@ test("phone Matching framing shows both aquariums and the confirmed pin above th
     });
     const { page } = device;
     try {
+        await waitForFramed(page, MATCHING_MARKERS, "above");
+    } finally {
+        await device.context.close();
+        await device.browser.close();
+    }
+});
+
+test("phone framing survives mobile touch reduced-motion emulation and reload", {
+    timeout: 45_000,
+}, async () => {
+    const emulation = {
+        isMobile: true,
+        hasTouch: true,
+        reducedMotion: "reduce" as const,
+    };
+    const device = await openHiderRoute({
+        link: thermometerLink("thermometer-reduced-motion"),
+        pin: THERMOMETER_PIN,
+        viewport: { width: 390, height: 844 },
+        emulation,
+    });
+    const { page } = device;
+    try {
+        await waitForFramed(page, THERMOMETER_MARKERS, "above");
+        await page.reload();
+        await page.locator('[data-testid="hider-question-view"]').waitFor();
+        await waitForFramed(page, THERMOMETER_MARKERS, "above");
+
+        await device.openUrl(MAP_URL.href);
+        await page.evaluate(
+            ([key, value]) => localStorage.setItem(key, JSON.stringify(value)),
+            [HIDER_LOCATION_STORAGE_KEY, CAL_ACADEMY_AQUARIUM]
+        );
+        await device.openUrl(matchingLink("matching-reduced-motion"));
+        await page.locator('[data-testid="hider-pin"]').waitFor();
+        await waitForFramed(page, MATCHING_MARKERS, "above");
+        await page.reload();
+        await page.locator('[data-testid="hider-question-view"]').waitFor();
+        await page.locator('[data-testid="hider-pin"]').waitFor();
         await waitForFramed(page, MATCHING_MARKERS, "above");
     } finally {
         await device.context.close();

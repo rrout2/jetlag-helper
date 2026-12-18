@@ -255,6 +255,9 @@ export default function HiderQuestionPage({ link }: HiderQuestionPageProps) {
                 padding,
                 maxZoom: 15,
                 duration: 0,
+                // Instant framing has no motion; essential keeps Mapbox's
+                // reduced-motion jumpTo path from dropping the fitted camera.
+                essential: true,
             });
             lastFitRef.current = { target: fitKey, layout };
         });
