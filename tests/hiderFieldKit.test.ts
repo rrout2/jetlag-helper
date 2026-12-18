@@ -7,6 +7,8 @@ import {
     HANDOFF_UNAVAILABLE,
 } from "../src/utils/textHandoff.ts";
 import {
+    DEPLOYED_BASE_PATH,
+    MAP_URL,
     findDeployedLinks,
     readExchange,
     resolveGeolocation,
@@ -179,7 +181,11 @@ test("phone question view keeps map space while placing, wraps long details and 
         assert.equal(messageText.includes("Extremely Long Community Health Campus Name"), true);
         const links = findDeployedLinks(messageText);
         assert.equal(links.length, 1);
-        assert.ok(links[0].startsWith("/jetlag-helper/#answer="));
+        assert.equal(
+            links[0].startsWith(`${MAP_URL.origin}${DEPLOYED_BASE_PATH}#answer=`),
+            true,
+            "Hider fallback reply uses an absolute deployed-base link"
+        );
         const messageBox = await message.boundingBox();
         assert.ok(messageBox, "selectable fallback message has bounds");
         assert.ok(messageBox.x >= 0 && messageBox.x + messageBox.width <= 390);
@@ -335,7 +341,11 @@ test("wide question view keeps the panel beside usable map space, supports keybo
         assert.ok(messageText);
         const links = findDeployedLinks(messageText);
         assert.equal(links.length, 1);
-        assert.ok(links[0].startsWith("/jetlag-helper/#answer="));
+        assert.equal(
+            links[0].startsWith(`${MAP_URL.origin}${DEPLOYED_BASE_PATH}#answer=`),
+            true,
+            "Hider fallback reply uses an absolute deployed-base link"
+        );
         const messageBox = await message.boundingBox();
         const panelBox = await page.locator('[data-panel-view="hider"]').boundingBox();
         assert.ok(messageBox && panelBox);

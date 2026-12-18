@@ -146,7 +146,7 @@ export function createThermometerQuestion(
 }
 
 export function questionLink(finalized: FinalizedQuestion): string {
-    return buildQuestionLink(finalized, { baseUrl: DEPLOYED_BASE_PATH });
+    return buildQuestionLink(finalized, { baseUrl: MAP_URL.href });
 }
 
 export async function openQuestion(
@@ -220,6 +220,11 @@ export function decodeAnswerMessage(message: string): {
     const links = findDeployedLinks(message);
     assert.equal(links.length, 1, "message contains one deployed-base link");
     const link = links[0];
+    assert.equal(
+        link.startsWith(`${MAP_URL.origin}${DEPLOYED_BASE_PATH}#answer=`),
+        true,
+        "default outgoing answer links are absolute under the deployed base"
+    );
     const parsed = parseAnswerLink(link);
     assert.equal(parsed.ok, true, "answer link parses");
     if (!parsed.ok) throw new Error("unreachable");
