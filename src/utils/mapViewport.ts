@@ -129,6 +129,58 @@ export function revealOffset({
 
 const RETICLE_TOP_INSET = 28;
 
+export type FitPadding = {
+    top: number;
+    right: number;
+    bottom: number;
+    left: number;
+};
+
+const WIDE_LAYOUT_MIN_WIDTH = 720;
+const FRAME_TOP_MARGIN = 64;
+const FRAME_BOTTOM_MARGIN = 64;
+const FRAME_LEFT_MARGIN = 24;
+// Marker labels are anchored to the right of their point and are not part of
+// the geographic bounds, so reserve room for the longest visible label.
+const FRAME_RIGHT_LABEL_SPACE = 160;
+const FRAME_PANEL_GAP = 16;
+const MAX_PANEL_WIDTH_FRACTION = 0.55;
+const MAX_PANEL_HEIGHT_FRACTION = 0.7;
+
+/**
+ * Mapbox fitBounds padding that keeps the question's geographic features and
+ * pin in the map area left uncovered by the open Hider panel.
+ */
+export function framingPadding({
+    viewport,
+    panel = null,
+}: {
+    viewport: { width: number; height: number };
+    panel?: ScreenRect | null;
+}): FitPadding {
+    const padding: FitPadding = {
+        top: FRAME_TOP_MARGIN,
+        right: FRAME_RIGHT_LABEL_SPACE,
+        bottom: FRAME_BOTTOM_MARGIN,
+        left: FRAME_LEFT_MARGIN,
+    };
+    if (!panel || panel.right <= panel.left || panel.bottom <= panel.top) {
+        return padding;
+    }
+    if (viewport.width >= WIDE_LAYOUT_MIN_WIDTH) {
+        padding.left = Math.min(
+            Math.max(FRAME_LEFT_MARGIN, panel.right + FRAME_PANEL_GAP),
+            Math.floor(viewport.width * MAX_PANEL_WIDTH_FRACTION)
+        );
+        return padding;
+    }
+    padding.bottom = Math.min(
+        Math.max(FRAME_LEFT_MARGIN, viewport.height - panel.top + FRAME_PANEL_GAP),
+        Math.floor(viewport.height * MAX_PANEL_HEIGHT_FRACTION)
+    );
+    return padding;
+}
+
 export type ReticleViewport = {
     viewport: ScreenRect;
     /** The open sheet, or null when no sheet covers the map. */

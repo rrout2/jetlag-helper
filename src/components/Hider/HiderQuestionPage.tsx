@@ -32,7 +32,7 @@ import {
 } from "../../utils/hiderAssistance";
 import { landmarkCoordinates } from "../../utils/landmarkLayers";
 import { DEFAULT_MAP_STYLE, mapStyleUrl, type MapStyleId } from "../../utils/mapStyles";
-import { placementReticleCenter } from "../../utils/mapViewport";
+import { framingPadding, placementReticleCenter } from "../../utils/mapViewport";
 import {
     readMapPoint,
     readMapCenter,
@@ -131,7 +131,8 @@ export type HiderQuestionPageProps = {
 export default function HiderQuestionPage({ link }: HiderQuestionPageProps) {
     const mapRef = useRef<MapRef>(null);
     const panelRef = useRef<HTMLElement>(null);
-    const lastFitKey = useRef("");
+    const lastFitRef = useRef({ target: "", layout: "" });
+    const userMovedMap = useRef(false);
     const autoPlacementAttempted = useRef(false);
 
     const finalized = useMemo(
@@ -143,6 +144,8 @@ export default function HiderQuestionPage({ link }: HiderQuestionPageProps) {
 
     const [viewState, setViewState] = useState(DEFAULT_VIEW_STATE);
     const [mapStyle, setMapStyle] = useState<MapStyleId>(DEFAULT_MAP_STYLE);
+    const [mapReady, setMapReady] = useState(false);
+    const [layoutVersion, setLayoutVersion] = useState(0);
     const [panelOpen, setPanelOpen] = useState(true);
     const [adjustingPin, setAdjustingPin] = useState(false);
     const [reticleCenter, setReticleCenter] = useState<{ x: number; y: number } | null>(
@@ -215,39 +218,52 @@ export default function HiderQuestionPage({ link }: HiderQuestionPageProps) {
         : "";
 
     useEffect(() => {
-        if (!fitBounds || fitKey === "" || fitKey === lastFitKey.current) return;
-        lastFitKey.current = fitKey;
+        const bumpLayout = () => setLayoutVersion((version) => version + 1);
+        window.addEventListener("resize", bumpLayout);
+        const panel = panelRef.current;
+        const observer = panel ? new ResizeObserver(bumpLayout) : null;
+        if (panel && observer) observer.observe(panel);
+        return () => {
+            window.removeEventListener("resize", bumpLayout);
+            observer?.disconnect();
+        };
+    }, [panelOpen]);
+
+    useEffect(() => {
+        if (!mapReady || !fitBounds || fitKey === "" || !mapRef.current) return;
+        const targetChanged = fitKey !== lastFitRef.current.target;
+        if (targetChanged) userMovedMap.current = false;
+        if (userMovedMap.current) return;
+        const layout = `${panelOpen}:${layoutVersion}:${window.innerWidth}x${window.innerHeight}`;
+        if (!targetChanged && layout === lastFitRef.current.layout) return;
         const frame = requestAnimationFrame(() => {
             const map = mapRef.current;
             if (!map) return;
-            const width = window.innerWidth;
-            const height = window.innerHeight;
             const rect = panelOpen ? panelRef.current?.getBoundingClientRect() : null;
-            let top = 64;
-            let right = 48;
-            let bottom = 64;
-            let left = 48;
-            if (rect && rect.width > 0 && rect.height > 0) {
-                if (width >= 720) {
-                    left = Math.min(
-                        Math.max(24, rect.right + 16),
-                        Math.floor(width * 0.55)
-                    );
-                } else {
-                    bottom = Math.min(
-                        Math.max(24, height - rect.top + 16),
-                        Math.floor(height * 0.7)
-                    );
-                }
-            }
+            const padding = framingPadding({
+                viewport: { width: window.innerWidth, height: window.innerHeight },
+                panel: rect && rect.width > 0 && rect.height > 0
+                    ? {
+                          left: rect.left,
+                          top: rect.top,
+                          right: rect.right,
+                          bottom: rect.bottom,
+                      }
+                    : null,
+            });
             map.fitBounds(fitBounds, {
-                padding: { top, right, bottom, left },
+                padding,
                 maxZoom: 15,
                 duration: 0,
             });
+            lastFitRef.current = { target: fitKey, layout };
         });
         return () => cancelAnimationFrame(frame);
-    }, [fitBounds, fitKey, panelOpen]);
+    }, [mapReady, fitBounds, fitKey, panelOpen, layoutVersion]);
+
+    const markUserMapInteraction = useCallback(() => {
+        userMovedMap.current = true;
+    }, []);
 
     const showCrosshair = panelOpen && isPlacing && crosshairMode &&
         (candidate === null || adjustingPin);
@@ -410,6 +426,10 @@ export default function HiderQuestionPage({ link }: HiderQuestionPageProps) {
                     onMove={(event: ViewStateChangeEvent) =>
                         setViewState(event.viewState)
                     }
+                    onMouseDown={markUserMapInteraction}
+                    onTouchStart={markUserMapInteraction}
+                    onWheel={markUserMapInteraction}
+                    onLoad={() => setMapReady(true)}
                     mapboxAccessToken={MAPBOX_TOKEN}
                     style={{ width: "100%", height: "100%" }}
                     mapStyle={mapStyleUrl(mapStyle)}
