@@ -13,6 +13,7 @@ import { voronoiCells } from "./voronoi.ts";
 import { DEFAULT_MAP_STYLE, isMapStyleId, type MapStyleId } from "./mapStyles.ts";
 import { isMatchingMetadata } from "./matchingMetadata.ts";
 import { isPendingQuestion, type PendingQuestion } from "./pendingQuestions.ts";
+import { isQuestionReference } from "./shareLinks.ts";
 import { isThermometerMetadata } from "./thermometerMetadata.ts";
 
 export const GAME_STORAGE_KEY = "jetlag-helper-state";
@@ -32,6 +33,8 @@ export type SavedState = {
     clues: Clue[];
     /** Configured questions waiting for a reply; they never constrain the search. */
     pendingQuestions?: PendingQuestion[];
+    /** References retired by replacement so old answer links cannot apply. */
+    retiredQuestionRefs?: string[];
 };
 
 export type DisplayPreferences = {
@@ -64,6 +67,9 @@ function isSavedClue(value: unknown): value is Clue {
     if (!clue || typeof clue.id !== "string" || typeof clue.label !== "string" ||
         typeof clue.enabled !== "boolean" || (clue.answer !== "keep" && clue.answer !== "exclude") ||
         !isAnswerTimestamp(clue.answeredAt)) {
+        return false;
+    }
+    if (clue.reference !== undefined && !isQuestionReference(clue.reference)) {
         return false;
     }
     if (clue.kind === "radar") {
@@ -129,10 +135,14 @@ export function loadSavedState(): SavedState | null {
         }
         clues.forEach(restoreLandmarkBounds);
         pendingQuestions.forEach(({ question }) => restoreLandmarkBounds(question));
+        const retiredQuestionRefs: string[] = Array.isArray(data.retiredQuestionRefs)
+            ? data.retiredQuestionRefs.filter(isQuestionReference)
+            : [];
         return {
             version: CURRENT_SAVE_VERSION,
             clues,
             pendingQuestions,
+            ...(retiredQuestionRefs.length > 0 ? { retiredQuestionRefs } : {}),
         };
     } catch (error) {
         console.error("Failed to load state:", error);
@@ -140,7 +150,7 @@ export function loadSavedState(): SavedState | null {
     }
 }
 
-export function saveState(state: Omit<SavedState, "version">) {
+export function saveState(state: Omit<SavedState, "version">): boolean {
     try {
         const stored = loadSavedGameRecord();
         localStorage.setItem(GAME_STORAGE_KEY, JSON.stringify({
@@ -148,8 +158,10 @@ export function saveState(state: Omit<SavedState, "version">) {
             ...state,
             version: stored?.version ?? CURRENT_SAVE_VERSION,
         }));
+        return true;
     } catch (e) {
         console.error("Failed to save state:", e);
+        return false;
     }
 }
 
@@ -211,11 +223,13 @@ export function loadDisplayPreferences(): DisplayPreferences | null {
     }
 }
 
-export function saveDisplayPreferences(preferences: DisplayPreferences) {
+export function saveDisplayPreferences(preferences: DisplayPreferences): boolean {
     try {
         localStorage.setItem(PREFERENCES_STORAGE_KEY, JSON.stringify(preferences));
+        return true;
     } catch (e) {
         console.error("Failed to save display preferences:", e);
+        return false;
     }
 }
 

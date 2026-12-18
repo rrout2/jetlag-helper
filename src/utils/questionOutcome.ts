@@ -189,11 +189,15 @@ export function recordQuestionAnswer(
     {
         id = crypto.randomUUID(),
         answeredAt = new Date().toISOString(),
-    }: { id?: string; answeredAt?: string } = {}
+        reference,
+    }: { id?: string; answeredAt?: string; reference?: string } = {}
 ): { clues: Clue[]; record: AnswerRecord } {
     const preview = previewQuestionOutcomes(question, clues, playableArea);
     const outcome = preview[answer];
-    const clue = clueFromQuestion(question, id, answeredAt, answer);
+    const baseClue = clueFromQuestion(question, id, answeredAt, answer);
+    const clue: Clue = reference === undefined
+        ? baseClue
+        : { ...baseClue, reference };
 
     return {
         clues: [...clues, clue],

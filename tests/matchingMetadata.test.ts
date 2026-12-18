@@ -39,6 +39,30 @@ test("a matching question with no captured point still keeps its selection", () 
     assert.equal(isMatchingMetadata(metadata), true);
 });
 
+test("matching metadata records a captured revision without claiming one for legacy saves", () => {
+    const withRevision = createMatchingMetadata({
+        category: MapStatus.HOSPITALS,
+        sourceKey: "landmark:6:-122.4:37.7",
+        label: "General Hospital",
+        anchor: null,
+        revision: "hospitals-r2",
+    });
+    assert.equal(withRevision.revision, "hospitals-r2");
+    assert.equal(isMatchingMetadata(withRevision), true);
+
+    const unknown = createMatchingMetadata({
+        category: MapStatus.HOSPITALS,
+        sourceKey: "landmark:6:-122.4:37.7",
+        label: "General Hospital",
+        anchor: null,
+        revision: null,
+    });
+    assert.equal(unknown.revision, null);
+    assert.equal(isMatchingMetadata(unknown), true);
+    assert.equal(isMatchingMetadata({ ...withRevision, revision: "  " }), false);
+    assert.equal(isMatchingMetadata({ ...withRevision, revision: 4 }), false);
+});
+
 test("malformed matching metadata is rejected instead of half-restoring", () => {
     const valid = {
         category: MapStatus.SUPERVISOR_DISTRICTS,

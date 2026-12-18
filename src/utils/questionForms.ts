@@ -1,9 +1,10 @@
-import type { MapStatusType } from "../consts/mapLayers.ts";
+import { MapStatus, type MapStatusType } from "../consts/mapLayers.ts";
 import { matchingEditState, thermometerEditState } from "./clueEdits.ts";
 import type { Clue, CluePoint } from "./clues.ts";
+import { isGeoPoint } from "./geoPoint.ts";
 import { isLandmarkLayer } from "./landmarkLayers.ts";
 import type { MatchingDraft, QuestionDraft, RadarDraft } from "./questionDraft.ts";
-import type { QuestionAnswer } from "./questionOutcome.ts";
+import type { ConfiguredQuestion, QuestionAnswer } from "./questionOutcome.ts";
 import {
     DEFAULT_THERMOMETER_TARGET,
     type ThermometerDraft,
@@ -230,6 +231,93 @@ export function questionFormsForNewQuestion(
         thermometerStart: saved?.start ?? null,
         thermometerFinish: saved?.finish ?? null,
         thermometerTarget: saved?.target ?? DEFAULT_THERMOMETER_TARGET,
+        thermometerPlacing: null,
+        thermometerError: null,
+        thermometerPreviewAnswer: "keep",
+    };
+}
+
+function categoryFromKey(sourceKey: string | null): MapStatusType | null {
+    if (!sourceKey) return null;
+    if (/^district-/.test(sourceKey)) return MapStatus.SUPERVISOR_DISTRICTS;
+    const match = /^landmark:(\d+):/.exec(sourceKey);
+    if (!match) return null;
+    const category = Number(match[1]);
+    return isLandmarkLayer(category) ? category : null;
+}
+
+function pointFromLandmarkKey(sourceKey: string | undefined): CluePoint | null {
+    const match = /^landmark:\d+:(-?[\d.]+):(-?[\d.]+)$/.exec(sourceKey ?? "");
+    if (!match) return null;
+    const point = { longitude: Number(match[1]), latitude: Number(match[2]) };
+    return isGeoPoint(point) ? point : null;
+}
+
+/**
+ * Load an awaiting question into the matching form for correction. The
+ * original pending question stays untouched until an explicit replacement.
+ */
+export function questionFormsForPendingQuestion(
+    state: QuestionFormsState,
+    question: ConfiguredQuestion
+): QuestionFormsState {
+    if (question.kind === "radar") {
+        return {
+            ...state,
+            radarCenter: { ...question.center },
+            radarRadius: String(question.radiusMiles),
+            isPlacingRadar: false,
+            matchingCategory: null,
+            matchingChosenKey: null,
+            isPlacingMatching: false,
+            thermometerPlacing: null,
+            radarPreviewAnswer: "keep",
+        };
+    }
+    if (question.kind === "matching") {
+        const metadata = question.matching;
+        const sourceKey = metadata?.sourceKey ?? question.sourceKey ?? null;
+        const category = metadata?.category ?? categoryFromKey(sourceKey);
+        const anchor = metadata?.anchor
+            ? { ...metadata.anchor }
+            : question.location
+                ? { ...question.location.point }
+                : pointFromLandmarkKey(sourceKey ?? undefined);
+        return {
+            ...state,
+            radarCenter: null,
+            radarRadius: DEFAULT_RADAR_RADIUS,
+            isPlacingRadar: false,
+            matchingCategory: category !== null && isLandmarkLayer(category)
+                ? category
+                : null,
+            matchingAnchor: anchor,
+            matchingChosenKey: sourceKey,
+            isPlacingMatching: false,
+            matchingPreviewAnswer: "keep",
+            thermometerPlacing: null,
+        };
+    }
+    const metadata = question.thermometer;
+    return {
+        ...state,
+        radarCenter: null,
+        radarRadius: DEFAULT_RADAR_RADIUS,
+        isPlacingRadar: false,
+        matchingCategory: null,
+        matchingChosenKey: null,
+        isPlacingMatching: false,
+        thermometerStart: metadata
+            ? { ...metadata.start }
+            : null,
+        thermometerFinish: metadata
+            ? { ...metadata.finish }
+            : question.location
+                ? { ...question.location.point }
+                : null,
+        thermometerTarget: metadata
+            ? String(metadata.target)
+            : DEFAULT_THERMOMETER_TARGET,
         thermometerPlacing: null,
         thermometerError: null,
         thermometerPreviewAnswer: "keep",

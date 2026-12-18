@@ -1,9 +1,11 @@
 import { useCallback, useState } from "react";
 import type { Clue } from "../utils/clues.ts";
+import type { ConfiguredQuestion } from "../utils/questionOutcome.ts";
 import type { QuestionDraft } from "../utils/questionDraft.ts";
 import {
     questionFormsForClue,
     questionFormsForNewQuestion,
+    questionFormsForPendingQuestion,
     questionFormsFromDraft,
     resetMatchingForm,
     resetQuestionForms,
@@ -83,6 +85,10 @@ export function useQuestionForms(initialDraft: QuestionDraft | null) {
         setForms((current) => questionFormsForClue(current, clue));
     }, []);
 
+    const loadPendingQuestion = useCallback((question: ConfiguredQuestion) => {
+        setForms((current) => questionFormsForPendingQuestion(current, question));
+    }, []);
+
     return {
         forms,
         patch,
@@ -97,5 +103,6 @@ export function useQuestionForms(initialDraft: QuestionDraft | null) {
         setThermometerPointPlacement,
         loadNewQuestion,
         loadClue,
+        loadPendingQuestion,
     };
 }

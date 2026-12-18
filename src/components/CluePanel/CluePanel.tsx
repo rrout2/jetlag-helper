@@ -42,6 +42,11 @@ export type CluePanelProps = {
     onSaveRadar: (answer: Clue["answer"]) => void;
     onSetAsideRadar: () => void;
     onDiscardDraft: () => void;
+    /** Correct an awaiting question; the original stays open until replaced. */
+    correctingPending?: boolean;
+    replaceError?: string | null;
+    onReplacePending?: () => void;
+    onCancelCorrection?: () => void;
     /** Leave an edit without changing the recorded clue. */
     onCancelEdit: () => void;
     editedRadar: RadarClue | null;
@@ -175,12 +180,18 @@ function RadarForm(props: CluePanelProps) {
     return (
         <div data-testid="radar-form">
             <p className={styles.direction} data-testid="radar-directions">
-                {props.isPlacingRadar
-                    ? props.crosshairMode
-                        ? "Move the map under the crosshair, then confirm."
-                        : "Click the map to pin the center."
-                    : props.radarCenter ? "Center pinned. Check the radius before saving."
-                        : "Pick a center on the map or use your location."}
+                {props.correctingPending
+                    ? props.isPlacingRadar
+                        ? props.crosshairMode
+                            ? "Move the map under the crosshair, then confirm."
+                            : "Click the map to pin the corrected center."
+                        : "Correct the awaiting question. The original stays open until you replace it."
+                    : props.isPlacingRadar
+                        ? props.crosshairMode
+                            ? "Move the map under the crosshair, then confirm."
+                            : "Click the map to pin the center."
+                        : props.radarCenter ? "Center pinned. Check the radius before saving."
+                            : "Pick a center on the map or use your location."}
             </p>
             <div className={styles.center} data-testid="radar-center-status">
                 <span>Center</span>
@@ -291,6 +302,22 @@ function RadarForm(props: CluePanelProps) {
                                 onClick={() => props.editedRadar && save(props.editedRadar.answer)}
                                 data-testid="radar-save-edits">Save changes</button>
                         </div>
+                    ) : props.correctingPending ? (
+                        <>
+                            {props.replaceError && (
+                                <p className={styles.error} role="alert"
+                                    data-testid="radar-replace-error">
+                                    {props.replaceError}
+                                </p>
+                            )}
+                            <div className={styles.answers}>
+                                <button type="button" disabled={!canSave}
+                                    onClick={() => canSave && props.onReplacePending?.()}
+                                    data-testid="radar-replace-pending">
+                                    <span>Replace</span><strong>Replace question</strong>
+                                </button>
+                            </div>
+                        </>
                     ) : (
                         <>
                             <div className={styles.setAside}>
@@ -319,6 +346,10 @@ function RadarForm(props: CluePanelProps) {
                 {props.editedRadar ? (
                     <button type="button" className={styles.text} onClick={props.onCancelEdit}
                         data-testid="radar-cancel">Cancel edit</button>
+                ) : props.correctingPending ? (
+                    <button type="button" className={styles.text}
+                        onClick={props.onCancelCorrection}
+                        data-testid="radar-cancel-correction">Cancel correction</button>
                 ) : (
                     <button type="button" className={styles.text} onClick={props.onDiscardDraft}
                         data-testid="radar-discard-draft">Discard draft</button>

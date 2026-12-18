@@ -81,11 +81,23 @@ import {
 import {
     addPendingQuestion,
     answerPendingQuestion,
+    findPendingQuestion,
+    finalizeConfiguredQuestion,
+    pendingFinalizedQuestion,
     pendingQuestionTitle,
     removePendingQuestion,
+    replacePendingQuestion,
     restorePendingQuestion,
     type PendingQuestion,
 } from "./utils/pendingQuestions";
+import {
+    createQuestionReference,
+    buildQuestionMessage,
+} from "./utils/shareLinks";
+import {
+    isAnswerLinkHash,
+    resolveAnswerReview,
+} from "./utils/answerReview";
 import {
     readMapCenter,
     readMapPoint,
@@ -119,6 +131,9 @@ import { useMatchingSelection } from "./hooks/useMatchingSelection";
 
 import AnswerSummary from "./components/AnswerSummary/AnswerSummary";
 import CluePanel from "./components/CluePanel/CluePanel";
+import AnswerReviewPanel from "./components/SeekerPanel/AnswerReviewPanel";
+import TextHandoff from "./components/TextHandoff/TextHandoff";
+import panelStyles from "./components/SeekerPanel/panel.module.css";
 import MapCrosshair from "./components/MapCrosshair/MapCrosshair";
 import SeekerNav from "./components/SeekerNav/SeekerNav";
 import SeekerPanel, { type PanelPlacement } from "./components/SeekerPanel/SeekerPanel";
@@ -138,9 +153,20 @@ const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN as string;
 
 const ANSWER_SUMMARY_MS = 12_000;
 
-type PanelView = "ask" | "radar" | "clues" | "layers" | "matching" | "thermometer" | "pending";
+type PanelView =
+    | "ask"
+    | "radar"
+    | "clues"
+    | "layers"
+    | "matching"
+    | "thermometer"
+    | "pending"
+    | "answer-review";
 
-const PANEL_TITLES: Record<Exclude<PanelView, "clues" | "pending">, { kicker: string; title: string }> = {
+const PANEL_TITLES: Record<
+    Exclude<PanelView, "clues" | "pending" | "answer-review">,
+    { kicker: string; title: string }
+> = {
     ask: { kicker: "Ask", title: "New question" },
     radar: { kicker: "Ask · Radar", title: "Center & radius" },
     matching: { kicker: "Ask · Matching", title: "Landmark" },
@@ -148,6 +174,29 @@ const PANEL_TITLES: Record<Exclude<PanelView, "clues" | "pending">, { kicker: st
     layers: { kicker: "Map", title: "Layers" },
 };
 const QUESTION_VIEWS: ReadonlySet<PanelView> = new Set(["radar", "matching", "thermometer"]);
+
+type AppGameState = {
+    clues: Clue[];
+    pendingQuestions: PendingQuestion[];
+    retiredQuestionRefs?: string[];
+};
+
+function gameStateFor(
+    clues: Clue[],
+    pendingQuestions: PendingQuestion[],
+    retiredQuestionRefs: string[]
+): AppGameState {
+    return {
+        clues,
+        pendingQuestions,
+        ...(retiredQuestionRefs.length > 0 ? { retiredQuestionRefs } : {}),
+    };
+}
+
+const STORAGE_FAILURE_MESSAGE =
+    "Couldn’t save the question. Nothing was shared and the link is unavailable.";
+const REPLACEMENT_REMINDER =
+    "Question replaced. Tell the Hider to use the new link; the previous link can no longer be answered.";
 
 type AppProps = {
     toggleDarkMode: () => void;
@@ -196,6 +245,7 @@ function App({ toggleDarkMode }: AppProps) {
         setThermometerPointPlacement,
         loadNewQuestion,
         loadClue,
+        loadPendingQuestion,
     } = useQuestionForms(initialDraft);
     const {
         radarCenter,
@@ -232,6 +282,26 @@ function App({ toggleDarkMode }: AppProps) {
     // Questions waiting for a reply live beside the clues. They are part of the
     // saved game but never constrain the search until answered.
     const [pendingQuestions, setPendingQuestions] = useState<PendingQuestion[]>([]);
+    const [retiredQuestionRefs, setRetiredQuestionRefs] = useState<string[]>([]);
+    // One reference is reserved per finalized question so Ask and the saved
+    // awaiting-question screen keep the same handoff subject across the move.
+    const [activeQuestionRef, setActiveQuestionRef] = useState(
+        createQuestionReference
+    );
+    const [savedPendingView, setSavedPendingView] = useState<string | null>(null);
+    const [editingPendingId, setEditingPendingId] = useState<string | null>(null);
+    const [editingPendingKind, setEditingPendingKind] =
+        useState<QuestionKind | null>(null);
+    const [correctionReference, setCorrectionReference] = useState<string | null>(
+        null
+    );
+    const [correctionError, setCorrectionError] = useState<string | null>(null);
+    const [replacementNotice, setReplacementNotice] = useState<string | null>(null);
+    const [panelNotice, setPanelNotice] = useState<string | null>(null);
+    const [answerReviewInput, setAnswerReviewInput] = useState<string | null>(null);
+    const [answerReviewRecordError, setAnswerReviewRecordError] =
+        useState<string | null>(null);
+    const [gameLoaded, setGameLoaded] = useState(false);
 
     useLayoutEffect(() => {
         if (!placementActive || !crosshairMode) return;
@@ -372,13 +442,15 @@ function App({ toggleDarkMode }: AppProps) {
     // Correcting a recorded clue borrows the same fields without touching the
     // walk or any open draft.
     const editingThermometer = editingClue?.kind === "thermometer" ? editingClue : null;
-    const thermometerStartPoint = editingThermometer
+    const borrowingThermometerForm =
+        editingThermometer !== null || editingPendingId !== null;
+    const thermometerStartPoint = borrowingThermometerForm
         ? thermometerStart
         : activeWalk ? activeWalk.start : thermometerStart;
-    const thermometerFinishPoint = editingThermometer
+    const thermometerFinishPoint = borrowingThermometerForm
         ? thermometerFinish
         : activeWalk ? activeWalk.finish : thermometerFinish;
-    const thermometerTargetValue = editingThermometer
+    const thermometerTargetValue = borrowingThermometerForm
         ? thermometerTarget
         : activeWalk ? activeWalk.target : thermometerTarget;
     const thermometerTargetMiles = parseThermometerTarget(thermometerTargetValue);
@@ -420,6 +492,7 @@ function App({ toggleDarkMode }: AppProps) {
     const liveWalkReachedTarget = activeWalk ? walkReachedTarget(activeWalk) : false;
     const canStartWalk = activeWalk === null &&
         editingClueId === null &&
+        editingPendingId === null &&
         thermometerStart !== null &&
         thermometerTargetMiles !== null;
     const canConfirmWalkFinish = activeWalk !== null &&
@@ -431,7 +504,7 @@ function App({ toggleDarkMode }: AppProps) {
         !thermometerCoincident &&
         thermometerPlacing === null &&
         thermometerPanelError === null &&
-        (activeWalk === null || activeWalk.finishConfirmed);
+        (activeWalk === null || activeWalk.finishConfirmed || editingPendingId !== null);
 
     // A live walk reacquires location whenever it is active, including after a
     // reload, and keeps tracking while other panels are in use.
@@ -440,7 +513,7 @@ function App({ toggleDarkMode }: AppProps) {
     const trackedWalkLocation = walkLocation ?? currentLocation;
 
     const { status: locationStatus } = useOpeningLocation({
-        active: panelView === "radar" && editingRadarId === null,
+        active: panelView === "radar" && editingRadarId === null && editingPendingId === null,
         session: questionSession,
         hasPoint: radarCenter !== null,
         knownPoint: currentLocation,
@@ -454,7 +527,7 @@ function App({ toggleDarkMode }: AppProps) {
     });
 
     const { status: thermometerLocationStatus } = useOpeningLocation({
-        active: panelView === "thermometer" && editingClueId === null,
+        active: panelView === "thermometer" && editingClueId === null && editingPendingId === null,
         session: questionSession,
         hasPoint: activeWalk !== null || thermometerStart !== null,
         knownPoint: currentLocation,
@@ -468,7 +541,7 @@ function App({ toggleDarkMode }: AppProps) {
     });
 
     const { status: matchingLocationStatus } = useOpeningLocation({
-        active: panelView === "matching" && editingClueId === null,
+        active: panelView === "matching" && editingClueId === null && editingPendingId === null,
         session: questionSession,
         hasPoint: matchingAnchor !== null,
         knownPoint: currentLocation,
@@ -481,14 +554,35 @@ function App({ toggleDarkMode }: AppProps) {
     });
 
     useEffect(() => {
-        // Only the new-question form writes the draft. Editing an existing clue
-        // borrows the same fields but must never replace saved work.
-        if (panelView !== "radar" || editingClueId !== null) return;
+        // Only the new-question form writes the draft. Editing a clue or
+        // correcting an awaiting question borrows the same fields and must
+        // never replace saved work.
+        if (
+            panelView !== "radar" ||
+            editingClueId !== null ||
+            editingPendingId !== null
+        ) {
+            return;
+        }
         draftSlot.sync(radarDraft(radarCenter, radarRadius), "radar");
-    }, [panelView, editingClueId, radarCenter, radarRadius, draftSlot.sync]);
+    }, [
+        panelView,
+        editingClueId,
+        editingPendingId,
+        radarCenter,
+        radarRadius,
+        draftSlot.sync,
+    ]);
 
     useEffect(() => {
-        if (panelView !== "thermometer" || activeWalk || editingClueId !== null) return;
+        if (
+            panelView !== "thermometer" ||
+            activeWalk ||
+            editingClueId !== null ||
+            editingPendingId !== null
+        ) {
+            return;
+        }
         draftSlot.sync(
             thermometerDraft(thermometerStart, thermometerFinish, thermometerTarget),
             "thermometer"
@@ -497,6 +591,7 @@ function App({ toggleDarkMode }: AppProps) {
         panelView,
         activeWalk,
         editingClueId,
+        editingPendingId,
         thermometerStart,
         thermometerFinish,
         thermometerTarget,
@@ -504,7 +599,13 @@ function App({ toggleDarkMode }: AppProps) {
     ]);
 
     useEffect(() => {
-        if (panelView !== "matching" || editingClueId !== null) return;
+        if (
+            panelView !== "matching" ||
+            editingClueId !== null ||
+            editingPendingId !== null
+        ) {
+            return;
+        }
         const selection = matching.selection
             ? {
                 sourceKey: matching.selection.sourceKey,
@@ -519,6 +620,7 @@ function App({ toggleDarkMode }: AppProps) {
     }, [
         panelView,
         editingClueId,
+        editingPendingId,
         matchingCategory,
         matchingAnchor,
         matching.selection,
@@ -580,8 +682,8 @@ function App({ toggleDarkMode }: AppProps) {
             setViewState(preferences.viewState);
             setMapStyle(preferences.mapStyle);
         }
-        if (!saved) return;
-        applySavedGame(saved);
+        if (saved) applySavedGame(saved);
+        setGameLoaded(true);
     }, []);
 
     useEffect(() => {
@@ -589,9 +691,9 @@ function App({ toggleDarkMode }: AppProps) {
         geoControlRef.current?.trigger();
     }, [geoControlRef.current]);
 
-    const gameState = useMemo(
-        () => ({ clues, pendingQuestions }),
-        [clues, pendingQuestions]
+    const gameState = useMemo<AppGameState>(
+        () => gameStateFor(clues, pendingQuestions, retiredQuestionRefs),
+        [clues, pendingQuestions, retiredQuestionRefs]
     );
     const preferences = useMemo(() => ({
         isDarkMode,
@@ -617,7 +719,7 @@ function App({ toggleDarkMode }: AppProps) {
         () => saveGate.guard(saveDisplayPreferences),
         [saveGate]
     );
-    useDelayedSave(gameState, persistGame);
+    const commitGame = useDelayedSave(gameState, persistGame);
     useDelayedSave(preferences, persistPreferences);
 
     useEffect(() => {
@@ -648,6 +750,274 @@ function App({ toggleDarkMode }: AppProps) {
 
     function removeClue(id: string) {
         setClues((current) => current.filter((clue) => clue.id !== id));
+    }
+
+    /** Persist the next game snapshot synchronously before exposing its UI. */
+    function persistGameSnapshot(
+        nextClues: Clue[],
+        nextPending: PendingQuestion[],
+        nextRetired: string[] = retiredQuestionRefs
+    ): boolean {
+        return commitGame(gameStateFor(nextClues, nextPending, nextRetired));
+    }
+
+    function clearFinalizedQuestionForms(kind: QuestionKind) {
+        if (kind === "radar") {
+            draftSlot.clear();
+            resetRadar();
+            patch({ matchingCategory: null });
+            return;
+        }
+        if (kind === "matching") {
+            draftSlot.clear();
+            resetMatching();
+            return;
+        }
+        // The walk never owned the draft slot, so keep a separate draft.
+        if (activeWalk === null) draftSlot.clear();
+        setActiveWalk(null);
+        resetThermometer();
+        patch({ matchingCategory: null });
+    }
+
+    /**
+     * Persist an Ask question as Awaiting answer synchronously before the
+     * handoff/copy exposes its link. On failure nothing is saved or exposed.
+     */
+    function prepareNewQuestionShare(
+        kind: QuestionKind,
+        question: ConfiguredQuestion
+    ): string {
+        const id = activeQuestionRef;
+        const existing = findPendingQuestion(pendingQuestions, id);
+        const nextPending = existing
+            ? pendingQuestions
+            : addPendingQuestion(pendingQuestions, question, { id });
+        const saved = findPendingQuestion(nextPending, id);
+        const finalized = saved ? pendingFinalizedQuestion(saved) : null;
+        if (!saved || !finalized) {
+            throw new Error("Couldn’t prepare the question link. Nothing was shared.");
+        }
+        if (!existing && !persistGameSnapshot(clues, nextPending)) {
+            throw new Error(STORAGE_FAILURE_MESSAGE);
+        }
+        if (!existing) setPendingQuestions(nextPending);
+        clearFinalizedQuestionForms(kind);
+        setSavedPendingView(id);
+        setViewingPendingId(id);
+        setEditingPendingId(null);
+        setEditingPendingKind(null);
+        setCorrectionReference(null);
+        setCorrectionError(null);
+        setReplacementNotice(null);
+        setPanelNotice(null);
+        return buildQuestionMessage(finalized);
+    }
+
+    /** Reuse the frozen payload/reference of an already-saved awaiting question. */
+    function preparePendingShare(id: string): string {
+        const pending = findPendingQuestion(pendingQuestions, id);
+        if (!pending) {
+            throw new Error("This question is no longer awaiting an answer.");
+        }
+        const finalized = pendingFinalizedQuestion(pending);
+        if (!finalized) {
+            throw new Error("Couldn’t prepare this question link. Nothing was shared.");
+        }
+        return buildQuestionMessage(finalized);
+    }
+
+    function startPendingCorrection(pending: PendingQuestion) {
+        if (!findPendingQuestion(pendingQuestions, pending.id)) return;
+        setEditingClueId(null);
+        setEditingPendingId(pending.id);
+        setEditingPendingKind(pending.question.kind);
+        setCorrectionReference(createQuestionReference());
+        setCorrectionError(null);
+        setSavedPendingView(null);
+        setViewingPendingId(null);
+        setReplacementNotice(null);
+        setPanelNotice(null);
+        setReplacingKind(null);
+        loadPendingQuestion(pending.question);
+        setPanelView(pending.question.kind);
+    }
+
+    function cancelPendingCorrection() {
+        const originalId = editingPendingId;
+        setEditingPendingId(null);
+        setEditingPendingKind(null);
+        setCorrectionReference(null);
+        setCorrectionError(null);
+        resetAll();
+        if (originalId && findPendingQuestion(pendingQuestions, originalId)) {
+            setSavedPendingView(originalId);
+            setViewingPendingId(originalId);
+            if (!panelView || !QUESTION_VIEWS.has(panelView)) {
+                setPanelView("pending");
+            }
+            return;
+        }
+        setSavedPendingView(null);
+        setViewingPendingId(null);
+        setPanelView(null);
+    }
+
+    /**
+     * Replace an awaiting question atomically: the corrected question enters,
+     * the original reference retires, and one synchronous write commits both.
+     */
+    function replacePendingFromForm(
+        kind: QuestionKind,
+        question: ConfiguredQuestion | null
+    ) {
+        if (!editingPendingId) return;
+        if (!question) {
+            setCorrectionError("Finish the question before replacing it.");
+            return;
+        }
+        const oldId = editingPendingId;
+        const oldPending = findPendingQuestion(pendingQuestions, oldId);
+        if (!oldPending) {
+            const answeredClue = clues.find((clue) => clue.reference === oldId);
+            if (answeredClue) {
+                // The answer arrived while editing: keep the clue and continue
+                // in the existing clue-edit flow instead of replacing it.
+                setEditingPendingId(null);
+                setEditingPendingKind(null);
+                setCorrectionReference(null);
+                setCorrectionError(null);
+                setSavedPendingView(null);
+                setViewingPendingId(null);
+                setReplacementNotice(null);
+                editClue(answeredClue);
+                setPanelNotice(
+                    "This question was already answered. The recorded clue was kept; correct it with the clue editor."
+                );
+                return;
+            }
+        }
+        const newRef = correctionReference ?? createQuestionReference();
+        const replacement = replacePendingQuestion(
+            pendingQuestions,
+            oldId,
+            question,
+            { id: newRef }
+        );
+        const nextPending = replacement
+            ? replacement.pending
+            : addPendingQuestion(pendingQuestions, question, { id: newRef });
+        const nextRetired = replacement && !retiredQuestionRefs.includes(oldId)
+            ? [...retiredQuestionRefs, oldId]
+            : retiredQuestionRefs;
+        if (!persistGameSnapshot(clues, nextPending, nextRetired)) {
+            setCorrectionError(STORAGE_FAILURE_MESSAGE);
+            return;
+        }
+        setPendingQuestions(nextPending);
+        setRetiredQuestionRefs(nextRetired);
+        setEditingPendingId(null);
+        setEditingPendingKind(null);
+        setCorrectionReference(null);
+        setCorrectionError(null);
+        resetAll();
+        setSavedPendingView(newRef);
+        setViewingPendingId(newRef);
+        setReplacementNotice(REPLACEMENT_REMINDER);
+        setPanelNotice(null);
+        setPanelView(kind);
+    }
+
+    const openAnswerRouteRef = useRef<(input: string) => void>(() => {});
+    openAnswerRouteRef.current = (input: string) => {
+        setAnswerReviewInput(input);
+        setAnswerReviewRecordError(null);
+        setPanelView("answer-review");
+        setReplacingKind(null);
+        setInspectedClueId(null);
+        if (editingPendingId === null) {
+            setViewingPendingId(null);
+            setSavedPendingView(null);
+        }
+        if (editingClueId !== null) {
+            setEditingClueId(null);
+            resetAll();
+        }
+    };
+
+    useEffect(() => {
+        const handleHashChange = () => {
+            if (!isAnswerLinkHash(window.location.hash)) return;
+            openAnswerRouteRef.current(window.location.href);
+        };
+        window.addEventListener("hashchange", handleHashChange);
+        if (gameLoaded) handleHashChange();
+        return () => window.removeEventListener("hashchange", handleHashChange);
+    }, [gameLoaded]);
+
+    function dismissAnswerReview() {
+        setAnswerReviewInput(null);
+        setAnswerReviewRecordError(null);
+        if (editingPendingId !== null) {
+            setPanelView(editingPendingKind ?? "pending");
+            return;
+        }
+        setPanelView(null);
+    }
+
+    function recordReviewedAnswer() {
+        if (answerReviewInput === null) return;
+        if (!playableArea) {
+            setAnswerReviewRecordError("The map isn’t ready yet. Nothing was recorded.");
+            return;
+        }
+        const current = resolveAnswerReview(
+            answerReviewInput,
+            { pendingQuestions, clues, retiredQuestionRefs },
+            archives
+        );
+        if (current.status !== "ready") {
+            setAnswerReviewRecordError(
+                "This question is no longer awaiting an answer. Nothing was recorded."
+            );
+            return;
+        }
+        const result = answerPendingQuestion(
+            pendingQuestions,
+            current.pending.id,
+            clues,
+            playableArea,
+            current.answer
+        );
+        if (!result) {
+            setAnswerReviewRecordError(
+                "This question is no longer awaiting an answer. Nothing was recorded."
+            );
+            return;
+        }
+        if (!persistGameSnapshot(result.clues, result.pending)) {
+            setAnswerReviewRecordError(
+                "Couldn’t save the recorded answer. Nothing was changed."
+            );
+            return;
+        }
+        const correctingThis = editingPendingId === current.pending.id;
+        setClues(result.clues);
+        setPendingQuestions(result.pending);
+        setAnswerSummary(result.record);
+        setUndoRestoresPending(current.pending);
+        setAnswerReviewInput(null);
+        setAnswerReviewRecordError(null);
+        if (savedPendingView === current.pending.id) setSavedPendingView(null);
+        if (viewingPendingId === current.pending.id) setViewingPendingId(null);
+        patch({ matchingCategory: null });
+        if (correctingThis) {
+            setPanelView(editingPendingKind ?? "pending");
+        } else if (editingPendingId !== null) {
+            setPanelView(editingPendingKind ?? "pending");
+        } else {
+            setPanelView(null);
+        }
     }
 
     /** Hand the answer to the map with a brief result and Undo. */
@@ -692,11 +1062,22 @@ function App({ toggleDarkMode }: AppProps) {
         draftSlot.clear();
         resetRadar();
         patch({ matchingCategory: null });
+        setSavedPendingView(null);
+        setReplacementNotice(null);
+        setPanelNotice(null);
+        setActiveQuestionRef(createQuestionReference());
         setPanelView(null);
     }
 
     function openPending(id: string) {
         if (!pendingQuestions.some((question) => question.id === id)) return;
+        setEditingPendingId(null);
+        setEditingPendingKind(null);
+        setCorrectionReference(null);
+        setCorrectionError(null);
+        setSavedPendingView(null);
+        setReplacementNotice(null);
+        setPanelNotice(null);
         setViewingPendingId(id);
         patch({ matchingCategory: null });
         setPanelView("pending");
@@ -704,6 +1085,17 @@ function App({ toggleDarkMode }: AppProps) {
 
     function discardPending(id: string) {
         setPendingQuestions((current) => removePendingQuestion(current, id));
+        if (savedPendingView === id) {
+            setSavedPendingView(null);
+            setReplacementNotice(null);
+        }
+        if (editingPendingId === id) {
+            setEditingPendingId(null);
+            setEditingPendingKind(null);
+            setCorrectionReference(null);
+            setCorrectionError(null);
+            resetAll();
+        }
         if (viewingPendingId === id) {
             setViewingPendingId(null);
             setPanelView(null);
@@ -726,6 +1118,15 @@ function App({ toggleDarkMode }: AppProps) {
         setAnswerSummary(result.record);
         setUndoRestoresPending(answered);
         setViewingPendingId(null);
+        if (savedPendingView === id) setSavedPendingView(null);
+        if (editingPendingId === id) {
+            setEditingPendingId(null);
+            setEditingPendingKind(null);
+            setCorrectionReference(null);
+            setCorrectionError(null);
+        }
+        setReplacementNotice(null);
+        setPanelNotice(null);
         patch({ matchingCategory: null });
         setPanelView(null);
     }
@@ -759,6 +1160,10 @@ function App({ toggleDarkMode }: AppProps) {
         setPendingQuestions((current) => addPendingQuestion(current, question));
         draftSlot.clear();
         resetMatching();
+        setSavedPendingView(null);
+        setReplacementNotice(null);
+        setPanelNotice(null);
+        setActiveQuestionRef(createQuestionReference());
         setPanelView(null);
     }
 
@@ -839,7 +1244,11 @@ function App({ toggleDarkMode }: AppProps) {
     function placeThermometerEndpoint(point: CluePoint) {
         const endpoint = thermometerPlacing;
         if (!endpoint) return;
-        if (activeWalk && editingClue?.kind !== "thermometer") {
+        if (
+            activeWalk &&
+            editingClue?.kind !== "thermometer" &&
+            editingPendingId === null
+        ) {
             // A live walk keeps its start fixed; only the finish may be
             // corrected, and a manual correction still needs confirming.
             if (endpoint !== "finish") return;
@@ -895,6 +1304,10 @@ function App({ toggleDarkMode }: AppProps) {
         setActiveWalk(null);
         resetThermometer();
         patch({ matchingCategory: null });
+        setSavedPendingView(null);
+        setReplacementNotice(null);
+        setPanelNotice(null);
+        setActiveQuestionRef(createQuestionReference());
         setPanelView(null);
     }
 
@@ -906,6 +1319,10 @@ function App({ toggleDarkMode }: AppProps) {
         draftSlot.clear();
         setReplacingKind(null);
         setCapturedLocation(null);
+        setSavedPendingView(null);
+        setCorrectionError(null);
+        setPanelNotice(null);
+        setActiveQuestionRef(createQuestionReference());
         resetAll();
         if (closePanelAfter) setPanelView(null);
     }
@@ -951,6 +1368,14 @@ function App({ toggleDarkMode }: AppProps) {
      */
     function editClue(clue: Clue) {
         setEditingClueId(clue.id);
+        setEditingPendingId(null);
+        setEditingPendingKind(null);
+        setCorrectionReference(null);
+        setCorrectionError(null);
+        setSavedPendingView(null);
+        setViewingPendingId(null);
+        setReplacementNotice(null);
+        setPanelNotice(null);
         setInspectedClueId(clue.id);
         setReplacingKind(null);
         loadClue(clue);
@@ -1056,12 +1481,22 @@ function App({ toggleDarkMode }: AppProps) {
     function applySavedGame(saved: SavedState) {
         setClues(saved.clues);
         setPendingQuestions(saved.pendingQuestions ?? []);
+        setRetiredQuestionRefs(saved.retiredQuestionRefs ?? []);
     }
 
     /** Leave every question surface without touching the active game. */
     function resetTransientQuestionState() {
         resetAll();
         setEditingClueId(null);
+        setEditingPendingId(null);
+        setEditingPendingKind(null);
+        setCorrectionReference(null);
+        setCorrectionError(null);
+        setSavedPendingView(null);
+        setReplacementNotice(null);
+        setPanelNotice(null);
+        setAnswerReviewInput(null);
+        setAnswerReviewRecordError(null);
         setPanelView(null);
         setViewedArchiveId(null);
         setReplacingKind(null);
@@ -1076,6 +1511,7 @@ function App({ toggleDarkMode }: AppProps) {
         setActiveWalk(null);
         setClues([]);
         setPendingQuestions([]);
+        setRetiredQuestionRefs([]);
         resetTransientQuestionState();
     }
 
@@ -1142,6 +1578,18 @@ function App({ toggleDarkMode }: AppProps) {
             setPanelView(null);
             return;
         }
+        if (editingPendingId !== null) {
+            setEditingPendingId(null);
+            setEditingPendingKind(null);
+            setCorrectionReference(null);
+            setCorrectionError(null);
+            resetAll();
+            setSavedPendingView(null);
+            setViewingPendingId(null);
+            setPanelNotice(null);
+            setPanelView(null);
+            return;
+        }
         if (panelView === "radar") setRadarPointPlacement(false);
         if (panelView === "thermometer") patch({ thermometerPlacing: null });
         if (panelView === "matching") {
@@ -1150,9 +1598,16 @@ function App({ toggleDarkMode }: AppProps) {
             // disappear; the saved draft restores them on resume.
             patch({ matchingChosenKey: null });
         }
+        if (panelView === "answer-review") {
+            setAnswerReviewInput(null);
+            setAnswerReviewRecordError(null);
+        }
         setReplacingKind(null);
         setInspectedClueId(null);
         setViewingPendingId(null);
+        setSavedPendingView(null);
+        setReplacementNotice(null);
+        setPanelNotice(null);
         // Closing exits the question, so a temporary question layer is dismissed.
         patch({ matchingCategory: null });
         setPanelView(null);
@@ -1167,10 +1622,24 @@ function App({ toggleDarkMode }: AppProps) {
         // leaves the question itself and restores the chosen layers. Leaving an
         // editor abandons the correction, never the saved draft.
         if (editingClueId !== null) resetClueEditFields();
+        if (editingPendingId !== null) {
+            setEditingPendingId(null);
+            setEditingPendingKind(null);
+            setCorrectionReference(null);
+            setCorrectionError(null);
+            resetAll();
+        }
+        if (panelView === "answer-review") {
+            setAnswerReviewInput(null);
+            setAnswerReviewRecordError(null);
+        }
         resetPlacement();
         setReplacingKind(null);
         if (view !== "clues") setInspectedClueId(null);
         setViewingPendingId(null);
+        setSavedPendingView(null);
+        setReplacementNotice(null);
+        setPanelNotice(null);
         if (view === "ask") patch({ matchingCategory: null });
         setPanelView(view);
     }
@@ -1190,6 +1659,14 @@ function App({ toggleDarkMode }: AppProps) {
     function openQuestion(kind: QuestionKind, resumeSavedDraft: boolean) {
         setReplacingKind(null);
         setEditingClueId(null);
+        setEditingPendingId(null);
+        setEditingPendingKind(null);
+        setCorrectionReference(null);
+        setCorrectionError(null);
+        setSavedPendingView(null);
+        setReplacementNotice(null);
+        setPanelNotice(null);
+        setActiveQuestionRef(createQuestionReference());
         const saved = resumeSavedDraft && draftSlot.draft?.kind === kind
             ? draftSlot.draft
             : null;
@@ -1254,7 +1731,10 @@ function App({ toggleDarkMode }: AppProps) {
     }
 
     function changeThermometerTarget(value: string) {
-        if (editingClue?.kind === "thermometer") {
+        if (
+            editingClue?.kind === "thermometer" ||
+            editingPendingId !== null
+        ) {
             patch({ thermometerTarget: value });
         } else if (activeWalk) {
             setActiveWalk({ ...activeWalk, target: value });
@@ -1272,28 +1752,129 @@ function App({ toggleDarkMode }: AppProps) {
     const viewedPendingArea = viewedPending && playableArea
         ? questionArea(viewedPending.question, playableArea)
         : null;
+    const showingPendingDetail =
+        viewedPending !== null &&
+        editingPendingId === null &&
+        (panelView === "pending" ||
+            (panelView !== null &&
+                QUESTION_VIEWS.has(panelView) &&
+                savedPendingView === viewedPending.id));
+    const answerReview = answerReviewInput === null
+        ? null
+        : resolveAnswerReview(
+            answerReviewInput,
+            { pendingQuestions, clues, retiredQuestionRefs },
+            archives
+        );
+
+    const newQuestion =
+        panelView === "radar"
+            ? radarQuestion
+            : panelView === "matching"
+                ? matching.question
+                : panelView === "thermometer"
+                    ? thermometer
+                    : null;
+    const canShareNewQuestion =
+        panelView === "radar"
+            ? radarQuestion !== null && !isPlacingRadar && radarOutcomes !== null
+            : panelView === "matching"
+                ? matching.question !== null &&
+                  !isPlacingMatching &&
+                  matchingOutcomes !== null
+                : panelView === "thermometer"
+                    ? canAnswerThermometer
+                    : false;
+    const newQuestionFinalized = newQuestion
+        ? finalizeConfiguredQuestion(newQuestion, activeQuestionRef)
+        : null;
+    const correctionQuestion =
+        panelView === "radar"
+            ? radarQuestion !== null && !isPlacingRadar && radarOutcomes !== null
+                ? radarQuestion
+                : null
+            : panelView === "matching"
+                ? matching.question !== null &&
+                  !isPlacingMatching &&
+                  matchingOutcomes !== null
+                    ? matching.question
+                    : null
+                : panelView === "thermometer"
+                    ? canAnswerThermometer
+                        ? thermometer
+                        : null
+                    : null;
+
+    const pendingDetailProps = viewedPending
+        ? {
+              pending: viewedPending,
+              onAnswer: (answer: QuestionAnswer) =>
+                  answerPending(viewedPending.id, answer),
+              onDiscard: () => discardPending(viewedPending.id),
+              onClose: closePanel,
+              onStartCorrection: () => startPendingCorrection(viewedPending),
+              replacementNotice:
+                  savedPendingView === viewedPending.id
+                      ? replacementNotice
+                      : null,
+          }
+        : null;
+
+    const handoffConfig = showingPendingDetail && viewedPending
+        ? {
+              shareKey: viewedPending.id,
+              shareLabel: "Share again",
+              prepare: () => preparePendingShare(viewedPending.id),
+              disabled: false,
+          }
+        : panelView !== null &&
+              QUESTION_VIEWS.has(panelView) &&
+              editingClueId === null &&
+              editingPendingId === null &&
+              newQuestion
+            ? {
+                  shareKey: activeQuestionRef,
+                  shareLabel: "Share question",
+                  prepare: () =>
+                      prepareNewQuestionShare(panelView as QuestionKind, newQuestion),
+                  disabled: !canShareNewQuestion || newQuestionFinalized === null,
+              }
+            : null;
+
     const panelMeta = panelView === null
         ? null
-        : panelView === "clues"
+        : panelView === "answer-review"
             ? {
-                kicker: pendingQuestions.length > 0
-                    ? `${pendingQuestions.length} awaiting · ${clues.length} ${clues.length === 1 ? "clue" : "clues"}`
-                    : `${clues.length} ${clues.length === 1 ? "clue" : "clues"}`,
-                title: "Clue log",
+                kicker: "Answer link",
+                title: answerReview?.status === "ready"
+                    ? "Review answer"
+                    : "Can’t record answer",
             }
-            : panelView === "pending"
+            : showingPendingDetail && viewedPending
                 ? {
                     kicker: "Awaiting answer",
-                    title: viewedPending
-                        ? pendingQuestionTitle(viewedPending.question)
-                        : "Question",
+                    title: pendingQuestionTitle(viewedPending.question),
                 }
-                : panelView === "matching"
+                : panelView === "clues"
                     ? {
-                        kicker: "Ask · Matching",
-                        title: matching.isDistrict ? "District" : "Landmark",
+                        kicker: pendingQuestions.length > 0
+                            ? `${pendingQuestions.length} awaiting · ${clues.length} ${clues.length === 1 ? "clue" : "clues"}`
+                            : `${clues.length} ${clues.length === 1 ? "clue" : "clues"}`,
+                        title: "Clue log",
                     }
-                    : PANEL_TITLES[panelView];
+                    : panelView === "pending"
+                        ? {
+                            kicker: "Awaiting answer",
+                            title: viewedPending
+                                ? pendingQuestionTitle(viewedPending.question)
+                                : "Question",
+                        }
+                        : panelView === "matching"
+                            ? {
+                                kicker: "Ask · Matching",
+                                title: matching.isDistrict ? "District" : "Landmark",
+                            }
+                            : PANEL_TITLES[panelView];
     function fitRemainingArea() {
         const bounds = remainingBounds(searchArea);
         if (!bounds) return;
@@ -1345,7 +1926,7 @@ function App({ toggleDarkMode }: AppProps) {
                 data-active-walk={activeWalk ? "on" : "off"}
                 data-inspected-clue={inspectedClueId ?? undefined}
                 data-pending-question={
-                    panelView === "pending" ? viewedPending?.question.kind : undefined
+                    showingPendingDetail ? viewedPending?.question.kind : undefined
                 }
                 data-map-style={mapStyle}
                 data-has-pending={pendingQuestions.length > 0 ? "true" : undefined}
@@ -1372,7 +1953,7 @@ function App({ toggleDarkMode }: AppProps) {
                         clueBoundaryCells={clueBoundaryCells}
                     />
                     <QuestionOverlays
-                        panelView={panelView}
+                        panelView={showingPendingDetail ? "pending" : panelView}
                         radarPreview={radarPreview}
                         radarOutcomeArea={radarOutcomeArea}
                         matchingRegion={matching.selection?.area ?? null}
@@ -1480,161 +2061,256 @@ function App({ toggleDarkMode }: AppProps) {
                         view={panelView}
                         kicker={panelMeta.kicker}
                         title={panelMeta.title}
-                        onBack={QUESTION_VIEWS.has(panelView)
-                            ? backToAsk
-                            : undefined}
+                        onBack={
+                            QUESTION_VIEWS.has(panelView) &&
+                            editingPendingId === null &&
+                            !showingPendingDetail
+                                ? backToAsk
+                                : undefined
+                        }
                         onClose={closePanel}
                         placement={placement}
                     >
-                        {panelView === "ask" && (
-                            <AskPanel
-                                onPick={pickQuestion}
-                                draft={draftBannerSummary}
-                                replacingKind={replacingKind}
-                                onResumeDraft={resumeDraft}
-                                onDiscardDraft={() => discardDraft(false)}
-                                onDiscardAndStart={discardAndStart}
-                            />
+                        {panelNotice && (
+                            <p
+                                className={panelStyles.conflict}
+                                role="status"
+                                data-testid="panel-notice"
+                            >
+                                {panelNotice}
+                            </p>
                         )}
-                        {(panelView === "radar" || panelView === "clues") && (
-                            <CluePanel
-                                view={panelView}
-                                clues={clues}
-                                history={clueHistory?.newestFirst ?? []}
-                                inspectedClueId={inspectedClueId}
-                                onInspectClue={setInspectedClueId}
-                                pending={pendingQuestions}
-                                onOpenPending={openPending}
-                                onDiscardPending={discardPending}
-                                conflictClueId={conflictCauseId}
-                                conflictingClueIds={conflictingClueIds}
-                                onUndoLastAnswer={answerSummary ? undoAnswer : undefined}
-                                radarCenter={radarCenter}
-                                radarRadius={radarRadius}
-                                onRadarRadiusChange={(value) => patch({ radarRadius: value })}
-                                canUseLocation={capturedLocation !== null}
-                                onUseLocation={() => {
-                                    if (capturedLocation) {
-                                        patch({
-                                            radarCenter: { ...capturedLocation },
-                                            isPlacingRadar: false,
-                                        });
-                                    }
-                                }}
-                                onRadarPlacementChange={setRadarPointPlacement}
-                                onClose={closePanel}
-                                onSaveRadar={saveRadar}
-                                onSetAsideRadar={setAsideRadar}
-                                onDiscardDraft={() => discardDraft(true)}
-                                onCancelEdit={cancelClueEdit}
-                                editedRadar={editingRadarId === null ? null : editingClue as Extract<Clue, { kind: "radar" }>}
-                                onEditClue={editClue}
-                                onUpdateClue={updateClue}
-                                onRemoveClue={removeClue}
-                                isPlacingRadar={isPlacingRadar}
-                                locationStatus={locationStatus}
-                                crosshairMode={crosshairMode}
-                                onConfirmCrosshair={confirmCrosshair}
-                                preview={radarOutcomes}
-                                previewAnswer={radarPreviewAnswer}
-                                onPreviewAnswerChange={(answer) =>
-                                    patch({ radarPreviewAnswer: answer })}
-                            />
-                        )}
-                        {panelView === "matching" && (
-                            <MatchingPanel
-                                category={matchingCategory}
-                                onCategoryChange={chooseMatchingCategory}
-                                selection={matching.selection}
-                                anchor={matchingAnchor}
-                                isOverridden={matching.isOverridden}
-                                onUseNearest={() => patch({ matchingChosenKey: null })}
-                                locationStatus={matchingLocationStatus}
-                                isPlacing={isPlacingMatching}
-                                onPlacementChange={setMatchingPointPlacement}
-                                crosshairMode={crosshairMode}
-                                onConfirmCrosshair={confirmMatchingCrosshair}
-                                preview={matchingOutcomes}
-                                previewAnswer={matchingPreviewAnswer}
-                                onPreviewAnswerChange={(answer) =>
-                                    patch({ matchingPreviewAnswer: answer })}
-                                onSave={saveMatching}
-                                onSetAside={setAsideMatching}
-                                onDiscardDraft={() => discardDraft(true)}
-                                editing={editingClue?.kind === "matching"}
-                                canSaveEdits={
-                                    matching.selection !== null &&
-                                    matchingOutcomes !== null &&
-                                    !isPlacingMatching
-                                }
-                                onSaveEdits={saveMatchingEdits}
-                                onCancelEdit={cancelClueEdit}
-                            />
-                        )}
-                        {panelView === "thermometer" && (
-                            <ThermometerPanel
-                                start={thermometerStartPoint}
-                                finish={thermometerFinishPoint}
-                                target={thermometerTargetValue}
-                                onTargetChange={changeThermometerTarget}
-                                placing={thermometerPlacing}
-                                onPlace={setThermometerPointPlacement}
-                                onConfirmCrosshair={confirmThermometerCrosshair}
-                                crosshairMode={crosshairMode}
-                                locationStatus={thermometerLocationStatus}
-                                distanceMiles={thermometerMiles}
-                                targetMiles={thermometerTargetMiles}
-                                error={thermometerPanelError}
-                                preview={thermometerOutcomes}
-                                previewAnswer={thermometerPreviewAnswer}
-                                onPreviewAnswerChange={(answer) =>
-                                    patch({ thermometerPreviewAnswer: answer })}
-                                liveWalk={activeWalk !== null && editingClueId === null}
-                                walkConfirmed={activeWalk?.finishConfirmed ?? false}
-                                walkProgressMiles={liveWalkProgress}
-                                walkProgressFraction={liveWalkFraction}
-                                walkReachedTarget={liveWalkReachedTarget}
-                                walkLocationStatus={walkLocationStatus}
-                                canStartWalk={canStartWalk}
-                                onStartWalk={startThermometerWalk}
-                                canConfirmFinish={canConfirmWalkFinish}
-                                onConfirmFinish={confirmThermometerFinish}
-                                onAdjustFinish={adjustThermometerFinish}
-                                onCancelWalk={cancelThermometerWalk}
-                                canAnswer={canAnswerThermometer}
-                                onAnswer={saveThermometer}
-                                onSetAside={setAsideThermometer}
-                                onDiscard={() => discardDraft(true)}
-                                editing={editingClue?.kind === "thermometer"}
-                                canSaveEdits={
-                                    thermometer !== null &&
-                                    !thermometerCoincident &&
-                                    thermometerPlacing === null &&
-                                    thermometerPanelError === null
-                                }
-                                onSaveEdits={saveThermometerEdits}
-                                onCancelEdit={cancelClueEdit}
-                            />
-                        )}
-                        {panelView === "pending" && viewedPending && (
-                            <PendingQuestionPanel
-                                pending={viewedPending}
-                                onAnswer={(answer) => answerPending(viewedPending.id, answer)}
-                                onDiscard={() => discardPending(viewedPending.id)}
-                                onClose={closePanel}
-                            />
-                        )}
-                        {panelView === "layers" && (
-                            <LayersPanel
-                                overlayVisible={overlayVisible}
-                                onOverlayVisibleChange={setOverlayVisible}
-                                clueBoundariesVisible={clueBoundariesVisible}
-                                onClueBoundariesVisibleChange={setClueBoundariesVisible}
-                                landmarkLayers={landmarkLayers}
-                                onToggleLandmarkLayer={(layer) => setLandmarkLayers(
-                                    (current) => toggleLandmarkLayer(current, layer)
+                        {showingPendingDetail && pendingDetailProps ? (
+                            <PendingQuestionPanel {...pendingDetailProps} />
+                        ) : (
+                            <>
+                                {panelView === "ask" && (
+                                    <AskPanel
+                                        onPick={pickQuestion}
+                                        draft={draftBannerSummary}
+                                        replacingKind={replacingKind}
+                                        onResumeDraft={resumeDraft}
+                                        onDiscardDraft={() => discardDraft(false)}
+                                        onDiscardAndStart={discardAndStart}
+                                    />
                                 )}
-                                onClearLandmarkLayers={() => setLandmarkLayers([])}
+                                {(panelView === "radar" || panelView === "clues") && (
+                                    <CluePanel
+                                        view={panelView}
+                                        clues={clues}
+                                        history={clueHistory?.newestFirst ?? []}
+                                        inspectedClueId={inspectedClueId}
+                                        onInspectClue={setInspectedClueId}
+                                        pending={pendingQuestions}
+                                        onOpenPending={openPending}
+                                        onDiscardPending={discardPending}
+                                        conflictClueId={conflictCauseId}
+                                        conflictingClueIds={conflictingClueIds}
+                                        onUndoLastAnswer={answerSummary ? undoAnswer : undefined}
+                                        radarCenter={radarCenter}
+                                        radarRadius={radarRadius}
+                                        onRadarRadiusChange={(value) => patch({ radarRadius: value })}
+                                        canUseLocation={capturedLocation !== null}
+                                        onUseLocation={() => {
+                                            if (capturedLocation) {
+                                                patch({
+                                                    radarCenter: { ...capturedLocation },
+                                                    isPlacingRadar: false,
+                                                });
+                                            }
+                                        }}
+                                        onRadarPlacementChange={setRadarPointPlacement}
+                                        onClose={closePanel}
+                                        onSaveRadar={saveRadar}
+                                        onSetAsideRadar={setAsideRadar}
+                                        onDiscardDraft={() => discardDraft(true)}
+                                        correctingPending={
+                                            editingPendingId !== null &&
+                                            editingPendingKind === "radar"
+                                        }
+                                        replaceError={
+                                            editingPendingId !== null &&
+                                            editingPendingKind === "radar"
+                                                ? correctionError
+                                                : null
+                                        }
+                                        onReplacePending={() =>
+                                            replacePendingFromForm("radar", correctionQuestion)
+                                        }
+                                        onCancelCorrection={cancelPendingCorrection}
+                                        onCancelEdit={cancelClueEdit}
+                                        editedRadar={editingRadarId === null ? null : editingClue as Extract<Clue, { kind: "radar" }>}
+                                        onEditClue={editClue}
+                                        onUpdateClue={updateClue}
+                                        onRemoveClue={removeClue}
+                                        isPlacingRadar={isPlacingRadar}
+                                        locationStatus={locationStatus}
+                                        crosshairMode={crosshairMode}
+                                        onConfirmCrosshair={confirmCrosshair}
+                                        preview={radarOutcomes}
+                                        previewAnswer={radarPreviewAnswer}
+                                        onPreviewAnswerChange={(answer) =>
+                                            patch({ radarPreviewAnswer: answer })}
+                                    />
+                                )}
+                                {panelView === "matching" && (
+                                    <MatchingPanel
+                                        category={matchingCategory}
+                                        onCategoryChange={chooseMatchingCategory}
+                                        selection={matching.selection}
+                                        anchor={matchingAnchor}
+                                        isOverridden={matching.isOverridden}
+                                        onUseNearest={() => patch({ matchingChosenKey: null })}
+                                        locationStatus={matchingLocationStatus}
+                                        isPlacing={isPlacingMatching}
+                                        onPlacementChange={setMatchingPointPlacement}
+                                        crosshairMode={crosshairMode}
+                                        onConfirmCrosshair={confirmMatchingCrosshair}
+                                        preview={matchingOutcomes}
+                                        previewAnswer={matchingPreviewAnswer}
+                                        onPreviewAnswerChange={(answer) =>
+                                            patch({ matchingPreviewAnswer: answer })}
+                                        onSave={saveMatching}
+                                        onSetAside={setAsideMatching}
+                                        onDiscardDraft={() => discardDraft(true)}
+                                        correctingPending={
+                                            editingPendingId !== null &&
+                                            editingPendingKind === "matching"
+                                        }
+                                        replaceError={
+                                            editingPendingId !== null &&
+                                            editingPendingKind === "matching"
+                                                ? correctionError
+                                                : null
+                                        }
+                                        onReplacePending={() =>
+                                            replacePendingFromForm("matching", correctionQuestion)
+                                        }
+                                        onCancelCorrection={cancelPendingCorrection}
+                                        editing={editingClue?.kind === "matching"}
+                                        canSaveEdits={
+                                            matching.selection !== null &&
+                                            matchingOutcomes !== null &&
+                                            !isPlacingMatching
+                                        }
+                                        onSaveEdits={saveMatchingEdits}
+                                        onCancelEdit={cancelClueEdit}
+                                    />
+                                )}
+                                {panelView === "thermometer" && (
+                                    <ThermometerPanel
+                                        start={thermometerStartPoint}
+                                        finish={thermometerFinishPoint}
+                                        target={thermometerTargetValue}
+                                        onTargetChange={changeThermometerTarget}
+                                        placing={thermometerPlacing}
+                                        onPlace={setThermometerPointPlacement}
+                                        onConfirmCrosshair={confirmThermometerCrosshair}
+                                        crosshairMode={crosshairMode}
+                                        locationStatus={thermometerLocationStatus}
+                                        distanceMiles={thermometerMiles}
+                                        targetMiles={thermometerTargetMiles}
+                                        error={thermometerPanelError}
+                                        preview={thermometerOutcomes}
+                                        previewAnswer={thermometerPreviewAnswer}
+                                        onPreviewAnswerChange={(answer) =>
+                                            patch({ thermometerPreviewAnswer: answer })}
+                                        liveWalk={
+                                            activeWalk !== null &&
+                                            editingClueId === null &&
+                                            editingPendingId === null
+                                        }
+                                        walkConfirmed={activeWalk?.finishConfirmed ?? false}
+                                        walkProgressMiles={liveWalkProgress}
+                                        walkProgressFraction={liveWalkFraction}
+                                        walkReachedTarget={liveWalkReachedTarget}
+                                        walkLocationStatus={walkLocationStatus}
+                                        canStartWalk={canStartWalk}
+                                        onStartWalk={startThermometerWalk}
+                                        canConfirmFinish={canConfirmWalkFinish}
+                                        onConfirmFinish={confirmThermometerFinish}
+                                        onAdjustFinish={adjustThermometerFinish}
+                                        onCancelWalk={cancelThermometerWalk}
+                                        canAnswer={canAnswerThermometer}
+                                        onAnswer={saveThermometer}
+                                        onSetAside={setAsideThermometer}
+                                        onDiscard={() => discardDraft(true)}
+                                        correctingPending={
+                                            editingPendingId !== null &&
+                                            editingPendingKind === "thermometer"
+                                        }
+                                        replaceError={
+                                            editingPendingId !== null &&
+                                            editingPendingKind === "thermometer"
+                                                ? correctionError
+                                                : null
+                                        }
+                                        onReplacePending={() =>
+                                            replacePendingFromForm("thermometer", correctionQuestion)
+                                        }
+                                        onCancelCorrection={cancelPendingCorrection}
+                                        editing={editingClue?.kind === "thermometer"}
+                                        canSaveEdits={
+                                            thermometer !== null &&
+                                            !thermometerCoincident &&
+                                            thermometerPlacing === null &&
+                                            thermometerPanelError === null
+                                        }
+                                        onSaveEdits={saveThermometerEdits}
+                                        onCancelEdit={cancelClueEdit}
+                                    />
+                                )}
+                                {panelView === "pending" && viewedPending && (
+                                    <PendingQuestionPanel
+                                        pending={viewedPending}
+                                        onAnswer={(answer) => answerPending(viewedPending.id, answer)}
+                                        onDiscard={() => discardPending(viewedPending.id)}
+                                        onClose={closePanel}
+                                        onStartCorrection={() =>
+                                            startPendingCorrection(viewedPending)
+                                        }
+                                        replacementNotice={
+                                            savedPendingView === viewedPending.id
+                                                ? replacementNotice
+                                                : null
+                                        }
+                                    />
+                                )}
+                                {panelView === "answer-review" && answerReview && (
+                                    <AnswerReviewPanel
+                                        resolution={answerReview}
+                                        onRecord={recordReviewedAnswer}
+                                        onDismiss={dismissAnswerReview}
+                                        onEditClue={(clue) => {
+                                            setAnswerReviewInput(null);
+                                            setAnswerReviewRecordError(null);
+                                            editClue(clue);
+                                        }}
+                                        recordError={answerReviewRecordError}
+                                    />
+                                )}
+                                {panelView === "layers" && (
+                                    <LayersPanel
+                                        overlayVisible={overlayVisible}
+                                        onOverlayVisibleChange={setOverlayVisible}
+                                        clueBoundariesVisible={clueBoundariesVisible}
+                                        onClueBoundariesVisibleChange={setClueBoundariesVisible}
+                                        landmarkLayers={landmarkLayers}
+                                        onToggleLandmarkLayer={(layer) => setLandmarkLayers(
+                                            (current) => toggleLandmarkLayer(current, layer)
+                                        )}
+                                        onClearLandmarkLayers={() => setLandmarkLayers([])}
+                                    />
+                                )}
+                            </>
+                        )}
+                        {handoffConfig && (
+                            <TextHandoff
+                                key={handoffConfig.shareKey}
+                                shareKey={handoffConfig.shareKey}
+                                shareLabel={handoffConfig.shareLabel}
+                                prepare={handoffConfig.prepare}
+                                disabled={handoffConfig.disabled}
                             />
                         )}
                     </SeekerPanel>

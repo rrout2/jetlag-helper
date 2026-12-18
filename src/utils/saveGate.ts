@@ -12,7 +12,9 @@ export type SaveGate = {
     /** Stop every guarded writer, including a pagehide flush. */
     suspend(): void;
     /** Wrap a writer so it becomes a no-op once the gate is suspended. */
-    guard<Args extends unknown[]>(write: (...args: Args) => void): (...args: Args) => void;
+    guard<Args extends unknown[], Result>(
+        write: (...args: Args) => Result
+    ): (...args: Args) => Result | undefined;
 };
 
 export function createSaveGate(): SaveGate {
@@ -26,7 +28,8 @@ export function createSaveGate(): SaveGate {
         },
         guard(write) {
             return (...args) => {
-                if (!suspended) write(...args);
+                if (!suspended) return write(...args);
+                return undefined;
             };
         },
     };
