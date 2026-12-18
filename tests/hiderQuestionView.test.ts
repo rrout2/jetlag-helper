@@ -378,6 +378,11 @@ test("a phone placement crosshair confirms a manual pin while pending and ignore
         // Clearing removes the saved point; the next question offers a fresh default.
         await page.locator('[data-testid="hider-clear-pin"]').click();
         await page.locator('[data-testid="hider-pin-status"][data-pin-state="none"]').waitFor();
+        const setPinBox = await page.locator('[data-testid="hider-set-pin"]').boundingBox();
+        assert.ok(
+            setPinBox && setPinBox.width >= 44 && setPinBox.height >= 44,
+            "set pin meets the phone touch target"
+        );
         assert.equal(
             await page.evaluate((key) => localStorage.getItem(key), HIDER_LOCATION_STORAGE_KEY),
             null
@@ -390,6 +395,11 @@ test("a phone placement crosshair confirms a manual pin while pending and ignore
         await page.goto(new URL(second, MAP_URL).href);
         await waitForCanvas(page);
         await page.locator('[data-testid="hider-pin-status"][data-pin-state="candidate"]').waitFor();
+        const adjustPinBox = await page.locator('[data-testid="hider-adjust-pin"]').boundingBox();
+        assert.ok(
+            adjustPinBox && adjustPinBox.width >= 44 && adjustPinBox.height >= 44,
+            "adjust pin meets the phone touch target"
+        );
     } finally {
         await device.context.close();
         await device.browser.close();

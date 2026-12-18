@@ -314,7 +314,8 @@ function RadarForm(props: CluePanelProps) {
                                 <button type="button" disabled={!canSave}
                                     onClick={() => canSave && props.onReplacePending?.()}
                                     data-testid="radar-replace-pending">
-                                    <span>Replace</span><strong>Replace question</strong>
+                                    <span aria-hidden="true">Replace</span>
+                                    <strong>Replace question</strong>
                                 </button>
                             </div>
                         </>

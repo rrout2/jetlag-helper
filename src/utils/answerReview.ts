@@ -1,5 +1,4 @@
 import type { Clue } from "./clues.ts";
-import type { GameArchive } from "./gameArchives.ts";
 import {
     pendingFinalizedQuestion,
     type PendingQuestion,
@@ -30,10 +29,8 @@ export const ANSWER_REVIEW_MESSAGES = {
         "This answer was already recorded. Reopening the link cannot add or overwrite a clue.",
     retired:
         "This question was replaced by a newer question. Use the newest question link instead.",
-    wrongGame:
-        "This answer belongs to a different game and can’t be recorded in the active game.",
     unknown:
-        "This answer link doesn’t match a question awaiting an answer in the active game.",
+        "This answer link doesn’t match a question awaiting an answer in the active game. It may belong to a different game or be an unrecognized question.",
     incomplete:
         "This question’s saved details couldn’t be reviewed, so nothing was recorded.",
 } as const;
@@ -50,7 +47,6 @@ export type AnswerReviewResolution =
     | { status: "illegal-answer"; message: string }
     | { status: "already-recorded"; message: string; clue: Clue }
     | { status: "retired"; message: string }
-    | { status: "wrong-game"; message: string }
     | { status: "unknown"; message: string };
 
 export type ActiveAnswerContext = {
@@ -65,40 +61,9 @@ export function isAnswerLinkHash(hash: string): boolean {
     return fragment === "answer" || fragment.startsWith("answer=");
 }
 
-function archiveHasReference(
-    archives: readonly GameArchive[],
-    reference: string
-): boolean {
-    return archives.some((archive) => {
-        const game = archive.game as {
-            pendingQuestions?: unknown;
-            clues?: unknown;
-            retiredQuestionRefs?: unknown;
-        };
-        const pending = Array.isArray(game.pendingQuestions) &&
-            game.pendingQuestions.some(
-                (item) =>
-                    typeof item === "object" &&
-                    item !== null &&
-                    (item as { id?: unknown }).id === reference
-            );
-        const clue = Array.isArray(game.clues) &&
-            game.clues.some(
-                (item) =>
-                    typeof item === "object" &&
-                    item !== null &&
-                    (item as { reference?: unknown }).reference === reference
-            );
-        const retired = Array.isArray(game.retiredQuestionRefs) &&
-            game.retiredQuestionRefs.includes(reference);
-        return pending || clue || retired;
-    });
-}
-
 export function resolveAnswerReview(
     input: string,
-    active: ActiveAnswerContext,
-    archives: readonly GameArchive[]
+    active: ActiveAnswerContext
 ): AnswerReviewResolution {
     const parsed = parseAnswerLink(input);
     if (!parsed.ok) {
@@ -131,9 +96,8 @@ export function resolveAnswerReview(
         if (active.retiredQuestionRefs?.includes(link.reference)) {
             return { status: "retired", message: ANSWER_REVIEW_MESSAGES.retired };
         }
-        if (archiveHasReference(archives, link.reference)) {
-            return { status: "wrong-game", message: ANSWER_REVIEW_MESSAGES.wrongGame };
-        }
+        // Archives are never consulted on link review: an unmatched reference
+        // is explained as unknown or from another game without reading them.
         return { status: "unknown", message: ANSWER_REVIEW_MESSAGES.unknown };
     }
     if (!answerAllowedFor(pending.question.kind, link.answer)) {

@@ -28,6 +28,20 @@ const LONG_NAME =
     "San Francisco General Hospital and Trauma Center — Extremely Long Community Health Campus Name That Keeps Wrapping Across Narrow Phone Panels";
 const LONG_REFERENCE = `hider-fieldkit-${"r".repeat(90)}`;
 
+async function assertPinTouchTargets(
+    page: Awaited<ReturnType<typeof launchPage>>["page"],
+    testIds: readonly string[]
+): Promise<void> {
+    for (const testId of testIds) {
+        const box = await page.locator(`[data-testid="${testId}"]`).boundingBox();
+        assert.ok(box, `${testId} has bounds`);
+        assert.ok(
+            box.width >= 44 && box.height >= 44,
+            `${testId} meets the 44px pin action target (got ${box.width}x${box.height})`
+        );
+    }
+}
+
 async function tabToTestId(
     page: Awaited<ReturnType<typeof launchPage>>["page"],
     testIds: readonly string[]
@@ -91,10 +105,7 @@ test("phone question view keeps map space while placing, wraps long details and 
         );
         const closeBox = await page.getByRole("button", { name: "Close question panel" }).boundingBox();
         assert.ok(closeBox && closeBox.width >= 44 && closeBox.height >= 44);
-        const confirmBox = await page.locator('[data-testid="hider-confirm-pin"]').boundingBox();
-        const cancelBox = await page.locator('[data-testid="hider-cancel-pin"]').boundingBox();
-        assert.ok(confirmBox && confirmBox.height >= 44, "confirm pin has a touch target");
-        assert.ok(cancelBox && cancelBox.height >= 44, "cancel pin has a touch target");
+        await assertPinTouchTargets(page, ["hider-confirm-pin", "hider-cancel-pin"]);
 
         // Keyboard reaches a placement action with visible focus and activates it.
         const focused = await tabToTestId(page, ["hider-confirm-pin", "hider-cancel-pin"]);
@@ -115,6 +126,7 @@ test("phone question view keeps map space while placing, wraps long details and 
         await page.keyboard.press("Enter");
         await waitForPinState(page, "confirmed");
         await page.locator('[data-testid="hider-crosshair"]').waitFor({ state: "detached" });
+        await assertPinTouchTargets(page, ["hider-correct-pin", "hider-clear-pin"]);
         const confirmedCoords = await page.locator('[data-testid="hider-pin-coords"]').innerText();
         await resolveGeolocation(page, CHINESE_HOSPITAL_PIN);
         await page.waitForTimeout(120);
@@ -270,8 +282,7 @@ test("wide question view keeps the panel beside usable map space, supports keybo
         );
         const closeBox = await page.getByRole("button", { name: "Close question panel" }).boundingBox();
         assert.ok(closeBox && closeBox.width >= 44 && closeBox.height >= 44);
-        const cancelBox = await page.locator('[data-testid="hider-cancel-pin"]').boundingBox();
-        assert.ok(cancelBox && cancelBox.height >= 44);
+        await assertPinTouchTargets(page, ["hider-confirm-pin", "hider-cancel-pin"]);
         assert.match(
             await page.locator('[data-testid="hider-question-details"]').innerText(),
             /Extremely Long Community Health Campus Name/
@@ -300,6 +311,7 @@ test("wide question view keeps the panel beside usable map space, supports keybo
         assert.equal(await page.locator('[data-testid="hider-confirm-pin"]').isEnabled(), true);
         await confirmPinCandidate(page);
         await page.locator('[data-testid="hider-pin"]').waitFor({ timeout: 4000 });
+        await assertPinTouchTargets(page, ["hider-correct-pin", "hider-clear-pin"]);
         assert.equal(
             await page.locator('[data-testid="hider-question-view"]').getAttribute("data-confirmed-answer"),
             "none"

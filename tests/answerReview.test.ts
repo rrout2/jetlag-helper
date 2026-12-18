@@ -6,7 +6,6 @@ import {
     createPendingQuestion,
     type PendingQuestion,
 } from "../src/utils/pendingQuestions.ts";
-import type { GameArchive } from "../src/utils/gameArchives.ts";
 import {
     buildAnswerLink,
     buildQuestionLink,
@@ -30,21 +29,6 @@ function pending(id: string): PendingQuestion {
     });
 }
 
-function archivedGame(id: string): GameArchive {
-    return {
-        id: "archive-1",
-        archivedAt: "2026-01-02T10:00:00.000Z",
-        startedAt: "2026-01-01T10:00:00.000Z",
-        clueCount: 0,
-        remainingFraction: 1,
-        game: {
-            version: 2,
-            clues: [],
-            pendingQuestions: [pending(id)],
-        },
-    };
-}
-
 test("only answer links are claimed by the narrow Seeker route", () => {
     assert.equal(isAnswerLinkHash("#answer=abc"), true);
     assert.equal(isAnswerLinkHash("#answer="), true);
@@ -59,8 +43,7 @@ test("an answer link resolves only the exact awaiting reference in the active ga
     const link = buildAnswerLink({ reference, answer: "keep" });
     const resolved = resolveAnswerReview(
         link,
-        { pendingQuestions: [pending(reference)], clues: [] },
-        []
+        { pendingQuestions: [pending(reference)], clues: [] }
     );
     assert.equal(resolved.status, "ready");
     if (resolved.status !== "ready") return;
@@ -76,14 +59,13 @@ test("an answer link resolves only the exact awaiting reference in the active ga
     assert.equal(
         resolveAnswerReview(
             unknownLink,
-            { pendingQuestions: [pending(reference)], clues: [] },
-            []
+            { pendingQuestions: [pending(reference)], clues: [] }
         ).status,
         "unknown"
     );
 });
 
-test("recorded, retired, archived and unreadable answer links explain themselves", () => {
+test("recorded, retired, unmatched and unreadable answer links explain themselves", () => {
     const reference = "answered-ref";
     const link = buildAnswerLink({ reference, answer: "exclude" });
     const clue: Clue = {
@@ -98,8 +80,7 @@ test("recorded, retired, archived and unreadable answer links explain themselves
     };
     const recorded = resolveAnswerReview(
         link,
-        { pendingQuestions: [], clues: [clue] },
-        []
+        { pendingQuestions: [], clues: [clue] }
     );
     assert.equal(recorded.status, "already-recorded");
     if (recorded.status === "already-recorded") {
@@ -113,28 +94,30 @@ test("recorded, retired, archived and unreadable answer links explain themselves
             pendingQuestions: [],
             clues: [],
             retiredQuestionRefs: [retiredRef],
-        },
-        []
+        }
     );
     assert.equal(retired.status, "retired");
 
-    const archivedRef = "archived-ref";
-    const wrongGame = resolveAnswerReview(
-        buildAnswerLink({ reference: archivedRef, answer: "keep" }),
-        { pendingQuestions: [pending("active-ref")], clues: [] },
-        [archivedGame(archivedRef)]
+    // A link from another game cannot be recognized without reading archives,
+    // so it stays unmatched against the active game while explaining both cases.
+    const otherGame = resolveAnswerReview(
+        buildAnswerLink({ reference: "other-game-ref", answer: "keep" }),
+        { pendingQuestions: [pending("active-ref")], clues: [] }
     );
-    assert.equal(wrongGame.status, "wrong-game");
+    assert.equal(otherGame.status, "unknown");
+    if (otherGame.status === "unknown") {
+        assert.match(otherGame.message, /different game/);
+        assert.match(otherGame.message, /active game/);
+    }
 
     assert.equal(
-        resolveAnswerReview("#answer=%%%", { pendingQuestions: [], clues: [] }, []).status,
+        resolveAnswerReview("#answer=%%%", { pendingQuestions: [], clues: [] }).status,
         "unreadable"
     );
     assert.equal(
         resolveAnswerReview(
             buildQuestionLink({ reference: "question-ref", question: RADAR }),
-            { pendingQuestions: [], clues: [] },
-            []
+            { pendingQuestions: [], clues: [] }
         ).status,
         "invalid"
     );

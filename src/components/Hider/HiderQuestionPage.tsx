@@ -38,11 +38,16 @@ import {
     readMapCenter,
     useCrosshairPlacement,
 } from "../../utils/pointPlacement";
-import { describeQuestion, type QuestionLink } from "../../utils/shareLinks";
+import type { QuestionLink } from "../../utils/shareLinks";
+import { describeQuestion } from "../../utils/shareMessages";
 import MapCrosshair from "../MapCrosshair/MapCrosshair";
 import SeekerPanel, { type PanelPlacement } from "../SeekerPanel/SeekerPanel";
 import HiderMapOverlays from "./HiderMapOverlays";
 import HiderQuestionPanel from "./HiderQuestionPanel";
+import {
+    crosshairPlacementCopy,
+    hiderQuestionPinState,
+} from "./hiderQuestionUi";
 import styles from "./Hider.module.css";
 
 const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN as string;
@@ -396,20 +401,18 @@ export default function HiderQuestionPage({ link }: HiderQuestionPageProps) {
 
     const placement: PanelPlacement | null = showCrosshair
         ? {
-              direction: adjustingPin
-                  ? "Move the map under the crosshair to adjust your pin, then confirm."
-                  : "Move the map under the crosshair, then confirm your pin.",
-              confirmLabel: "Confirm pin",
-              confirmTestId: "hider-confirm-pin",
-              cancelTestId: "hider-cancel-pin",
+              ...crosshairPlacementCopy(adjustingPin),
               onConfirm: confirmCrosshair,
               onCancel: cancelCrosshair,
           }
         : null;
 
-    const pinState = isPlacing
-        ? candidate ? "candidate" : locationStatus
-        : hiderLocation ? "confirmed" : "none";
+    const pinState = hiderQuestionPinState(
+        isPlacing,
+        candidate,
+        hiderLocation,
+        locationStatus
+    );
 
     return (
         <div

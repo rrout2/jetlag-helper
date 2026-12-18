@@ -496,7 +496,7 @@ export default function ThermometerPanel({
                         onClick={onReplacePending}
                         data-testid="thermometer-replace-pending"
                     >
-                        <span>Replace</span>
+                        <span aria-hidden="true">Replace</span>
                         <strong>Replace question</strong>
                     </button>
                 ) : (
