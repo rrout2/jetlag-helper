@@ -202,7 +202,7 @@ test("an editor loads the recorded clue without replacing another form's draft",
     const editingRadar = questionFormsForClue(base, radar);
     assert.deepEqual(editingRadar.radarCenter, radar.center);
     assert.equal(editingRadar.radarRadius, "2");
-    assert.equal(editingRadar.isPlacingRadar, true);
+    assert.equal(editingRadar.isPlacingRadar, false);
     assert.deepEqual(editingRadar.matchingAnchor, base.matchingAnchor);
 
     const matching: Clue = {

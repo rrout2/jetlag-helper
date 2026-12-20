@@ -10,6 +10,7 @@ export type RemainingAreaBadgeProps = {
     onFit: () => void;
     /** Opens the clue log on the answer that emptied the area. */
     onReview?: () => void;
+    className?: string;
 };
 
 export function formatRemainingPercent(fraction: number): string {
@@ -27,6 +28,7 @@ export default function RemainingAreaBadge({
     canFit,
     onFit,
     onReview,
+    className,
 }: RemainingAreaBadgeProps) {
     if (!conflict && fraction === null) return null;
 
@@ -34,9 +36,10 @@ export default function RemainingAreaBadge({
     const label = conflict
         ? "No possible area remains"
         : `${percent} of the playable area remains. Fit all remaining regions.`;
+    const rootClassName = className ? `${styles.stack} ${className}` : styles.stack;
 
     return (
-        <div className={styles.stack}>
+        <div className={rootClassName}>
             <button
                 type="button"
                 className={conflict ? `${styles.badge} ${styles.conflict}` : styles.badge}
@@ -47,7 +50,15 @@ export default function RemainingAreaBadge({
                 data-conflict={conflict || undefined}
             >
                 <strong>{conflict ? "No possible area" : percent}</strong>
-                <span>{conflict ? "conflict" : "remaining · fit"}</span>
+                <span>
+                    {conflict
+                        ? "conflict"
+                        : (
+                            <>
+                                <span className={styles.longCaption}>remaining · </span>fit
+                            </>
+                        )}
+                </span>
             </button>
             {conflict && onReview && (
                 <button

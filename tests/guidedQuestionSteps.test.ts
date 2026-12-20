@@ -7,6 +7,7 @@ import {
     THERMOMETER_STEP_IDS,
     guidedStepIndex,
     initialMatchingStep,
+    initialRadarStep,
     initialThermometerStep,
     matchingPrompt,
     matchingSelectionAutoAdvances,
@@ -53,6 +54,11 @@ test("guided sheets expose short labels and one clear prompt per step", () => {
 test("Radar confirms the origin after choosing a radius", () => {
     assert.equal(nextRadarStepAfterRadius(), "origin");
     assert.equal(nextRadarStepAfterOrigin(), "preview");
+});
+
+test("Radar editing opens on origin while new questions and corrections open on radius", () => {
+    assert.equal(initialRadarStep({ editing: true }), "origin");
+    assert.equal(initialRadarStep({ editing: false }), "radius");
 });
 
 test("matching starts at category and advances to selection then preview", () => {

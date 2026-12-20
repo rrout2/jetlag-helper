@@ -88,8 +88,8 @@ export default test<SeekerAction, undefined, { seeker: typeof seeker }>({
                 snapshot.rows[0].id
             );
             expect(
-                /Radar/.test(snapshot.rows[0].details ?? ""),
-                "details-name-the-question"
+                /mi[\s\S]*lat, lng/.test(snapshot.rows[0].details ?? ""),
+                "details-describe-the-question-without-repeating-its-title"
             ).toEqual(true);
             expect(
                 /remaining/.test(snapshot.rows[0].remaining ?? ""),

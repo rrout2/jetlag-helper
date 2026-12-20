@@ -282,3 +282,30 @@
     line-height: 1.4;
     overflow-wrap: anywhere;
 }
+
+@media (max-width: 719px) {
+    :global([data-asking="true"]) .section,
+    :global([data-asking="true"]) .previewSection,
+    :global([data-asking="true"]) .finishScreen {
+        gap: var(--space-1);
+    }
+
+    :global([data-asking="true"]) .actionRow {
+        margin-top: var(--space-1);
+        gap: var(--space-1);
+    }
+
+    :global([data-asking="true"]) .summary {
+        padding: var(--space-1) var(--space-2);
+        gap: 2px;
+    }
+
+    :global([data-asking="true"]) .previewActions {
+        gap: var(--space-1);
+        margin-top: var(--space-1);
+    }
+
+    :global([data-asking="true"]) .liveActions {
+        margin-top: 0;
+    }
+}

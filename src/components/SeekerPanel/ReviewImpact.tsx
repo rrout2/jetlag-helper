@@ -1,4 +1,5 @@
 import type { OutcomePreview } from "../../utils/questionOutcome";
+import { useNarrowViewport } from "../../utils/pointPlacement";
 import { describeAnswerImpact } from "../../utils/answerImpact";
 import ReviewIcon from "./ReviewIcon";
 import styles from "./Review.module.css";
@@ -11,6 +12,7 @@ export type ReviewImpactProps = {
 
 /** The actual map effect of an answer before the Seeker records it. */
 export default function ReviewImpact({ outcome, testIdPrefix }: ReviewImpactProps) {
+    const narrow = useNarrowViewport();
     const { conflict, impact, remaining } = describeAnswerImpact(outcome);
     return (
         <div
@@ -22,7 +24,7 @@ export default function ReviewImpact({ outcome, testIdPrefix }: ReviewImpactProp
         >
             <ReviewIcon name="map" />
             <div className={styles.impactBody}>
-                <span className={styles.cardLabel}>Map effect</span>
+                {!narrow && <span className={styles.cardLabel}>Map effect</span>}
                 <strong
                     className={styles.impactStrong}
                     data-testid={`${testIdPrefix}-impact`}

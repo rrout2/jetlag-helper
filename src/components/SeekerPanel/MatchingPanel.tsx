@@ -69,9 +69,7 @@ function locationText(
     isDistrict: boolean
 ): string {
     if (hasSelection) {
-        return isDistrict
-            ? "District highlighted. Tap the answer the hider gave."
-            : "Region highlighted. Tap the answer the hider gave.";
+        return isDistrict ? "District highlighted." : "Region highlighted.";
     }
     switch (status) {
         case "locating":
@@ -215,6 +213,7 @@ export default function MatchingPanel({
             data-selection={selection?.sourceKey ?? ""}
             data-anchor={anchor ? `${anchor.longitude},${anchor.latitude}` : ""}
             data-overridden={isOverridden ? "true" : "false"}
+            data-placing={isPlacing ? "true" : undefined}
         >
             <GuidedStep
                 branching={isFinishStep(step)}

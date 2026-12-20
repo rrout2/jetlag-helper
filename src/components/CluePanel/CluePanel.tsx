@@ -7,7 +7,7 @@ import {
     replyLabel,
 } from "../../utils/questionLabels";
 import type { ClueHistoryEntry } from "../../utils/clueHistory";
-import type { LocationStatus } from "../../utils/pointPlacement";
+import { useNarrowViewport, type LocationStatus } from "../../utils/pointPlacement";
 import type {
     QuestionAnswer,
     QuestionPreview,
@@ -21,6 +21,7 @@ import {
     RADAR_STEP_IDS,
     finishStepPrompt,
     guidedTrail,
+    initialRadarStep,
     isFinishStep,
     nextRadarStepAfterOrigin,
     nextRadarStepAfterRadius,
@@ -32,6 +33,7 @@ import {
 import { formatRemainingPercent } from "../RemainingAreaBadge/RemainingAreaBadge";
 import styles from "../SeekerPanel/panel.module.css";
 import guided from "../GuidedQuestion/GuidedQuestion.module.css";
+import clueStyles from "./ClueLog.module.css";
 
 export type CluePanelProps = {
     handoff?: React.ReactNode;
@@ -176,7 +178,12 @@ function RadiusEdit({ clue, name, onUpdateClue }: {
 
 function RadarForm(props: CluePanelProps) {
     const customRadius = useRef<HTMLInputElement>(null);
-    const [step, setStep] = useState<RadarStepId | FinishStepId>("radius");
+    // Correcting an awaiting question starts at its radius like a new question.
+    // Editing a recorded center starts on Origin so its preserved center can be
+    // confirmed or explicitly re-pinned right away.
+    const [step, setStep] = useState<RadarStepId | FinishStepId>(() =>
+        initialRadarStep({ editing: props.editedRadar !== null })
+    );
     const previousPlacing = useRef(props.isPlacingRadar);
     const previousCenter = useRef(props.radarCenter);
     const radius = parseRadarRadius(props.radarRadius);
@@ -252,12 +259,12 @@ function RadarForm(props: CluePanelProps) {
                 ? "Click the map to pin the corrected center."
                 : "Click the map to pin the center.";
     } else if (step === "origin") {
-        if (props.radarCenter !== null) {
-            direction = "Center pinned. Confirm location to continue.";
-        } else if (correcting) {
+        if (correcting) {
             direction = "Correct the awaiting question. Confirm or re-pin its center.";
         } else if (editing) {
             direction = "Confirm or re-pin the recorded center.";
+        } else if (props.radarCenter !== null) {
+            direction = "Center pinned. Confirm location to continue.";
         } else {
             direction = "Pick a center on the map or use your location.";
         }
@@ -602,6 +609,7 @@ function RadarForm(props: CluePanelProps) {
 }
 
 function ClueLog(props: CluePanelProps) {
+    const narrow = useNarrowViewport();
     const pending = (
         <PendingList
             pending={props.pending}
@@ -671,12 +679,47 @@ function ClueLog(props: CluePanelProps) {
                 const expanded = clue.id === props.inspectedClueId;
                 const conflicting = props.conflictingClueIds.includes(clue.id);
                 const detailsId = `clue-details-${clue.id}`;
+                // Secondary actions stay one tap away inside Details on phones.
+                // Wider layouts keep them directly visible for fast correction.
+                const secondary = (
+                    <div className={clueStyles.secondary} data-testid="clue-actions">
+                        <div className={`${styles.tools} ${clueStyles.tools}`}>
+                            {clue.kind === "radar" && (
+                                <RadiusEdit clue={clue} name={name} onUpdateClue={props.onUpdateClue} />
+                            )}
+                            <button type="button" role="switch" className={styles.switch}
+                                aria-checked={clue.enabled}
+                                aria-label={`${clue.enabled ? "Disable" : "Enable"} ${name}`}
+                                onClick={() => props.onUpdateClue({ ...clue, enabled: !clue.enabled })}
+                                data-testid="clue-enabled">
+                                {clue.enabled ? "On" : "Off"}
+                            </button>
+                            <button type="button" className={styles.text}
+                                onClick={() => props.onRemoveClue(clue.id)}
+                                aria-label={`Remove ${name}`} data-testid="clue-remove">
+                                Remove
+                            </button>
+                        </div>
+                        <div className={`${styles.rowMeta} ${clueStyles.meta}`}>
+                            <button type="button" className={styles.text}
+                                onClick={() => props.onEditClue(clue)}
+                                aria-label={`Edit ${name}`}
+                                data-testid="clue-edit">
+                                {clue.kind === "radar" ? (
+                                    <span data-testid="clue-edit-center">Edit center</span>
+                                ) : "Edit question"}
+                            </button>
+                        </div>
+                    </div>
+                );
                 return (
-                    <li key={clue.id} className={clue.enabled ? styles.row : `${styles.row} ${styles.rowOff}`}
+                    <li key={clue.id} className={clue.enabled
+                        ? `${styles.row} ${clueStyles.row}`
+                        : `${styles.row} ${styles.rowOff} ${clueStyles.row}`}
                         data-clue-id={clue.id} data-clue-kind={clue.kind}
                         data-enabled={clue.enabled ? "true" : "false"}
                         data-conflicting={conflicting || undefined} data-testid="clue-row">
-                        <div className={styles.rowTop}>
+                        <div className={`${styles.rowTop} ${clueStyles.top}`}>
                             <span className={styles.kind}>{QUESTION_KIND_LABELS[clue.kind]}</span>
                             <span className={styles.name} data-testid="clue-label">{name}</span>
                             <button type="button" className={styles.answerToggle} title="Reverse answer"
@@ -686,7 +729,7 @@ function ClueLog(props: CluePanelProps) {
                                 {answer} <span aria-hidden>↺</span>
                             </button>
                         </div>
-                        <div className={styles.rowSummary}>
+                        <div className={`${styles.rowSummary} ${clueStyles.summary}`}>
                             {time ? (
                                 <time data-testid="clue-time" dateTime={time.iso}>
                                     {time.label}
@@ -696,6 +739,10 @@ function ClueLog(props: CluePanelProps) {
                             )}
                             <span className={styles.impact} data-testid="clue-impact">
                                 {impactText(entry)}
+                            </span>
+                            <span className={clueStyles.state} data-testid="clue-state"
+                                data-state={clue.enabled ? "enabled" : "disabled"}>
+                                {clue.enabled ? "Enabled" : "Disabled"}
                             </span>
                             <button type="button" className={styles.expand}
                                 aria-expanded={expanded} aria-controls={detailsId}
@@ -715,10 +762,10 @@ function ClueLog(props: CluePanelProps) {
                             </p>
                         )}
                         {expanded && (
-                            <div className={styles.clueDetails} id={detailsId}
+                            <div className={`${styles.clueDetails} ${clueStyles.details}`} id={detailsId}
                                 data-testid="clue-details">
-                                <p>
-                                    <strong>{name}</strong> · {QUESTION_KIND_LABELS[clue.kind]} · {questionDetail(clue)}
+                                <p data-testid="clue-question-detail">
+                                    {questionDetail(clue)}
                                 </p>
                                 <p>
                                     Reply <strong data-testid="clue-reply">{replyText(clue)}</strong>
@@ -731,41 +778,10 @@ function ClueLog(props: CluePanelProps) {
                                     Answer {entry.order} of {props.history.length} in answer order.
                                     The impact uses the area possible before this answer.
                                 </p>
+                                {narrow && secondary}
                             </div>
                         )}
-                        <div className={styles.tools}>
-                            {clue.kind === "radar" && (
-                                <RadiusEdit clue={clue} name={name} onUpdateClue={props.onUpdateClue} />
-                            )}
-                            <button type="button" role="switch" className={styles.switch}
-                                aria-checked={clue.enabled}
-                                aria-label={`${clue.enabled ? "Disable" : "Enable"} ${name}`}
-                                onClick={() => props.onUpdateClue({ ...clue, enabled: !clue.enabled })}
-                                data-testid="clue-enabled">
-                                {clue.enabled ? "On" : "Off"}
-                            </button>
-                            <button type="button" className={styles.text}
-                                onClick={() => props.onRemoveClue(clue.id)}
-                                aria-label={`Remove ${name}`} data-testid="clue-remove">
-                                Remove
-                            </button>
-                        </div>
-                        <div className={styles.rowMeta}>
-                            <button type="button" className={styles.text}
-                                onClick={() => props.onEditClue(clue)}
-                                aria-label={`Edit ${name}`}
-                                data-testid="clue-edit">
-                                {clue.kind === "radar" ? (
-                                    <span data-testid="clue-edit-center">Edit center</span>
-                                ) : "Edit question"}
-                            </button>
-                        </div>
-                        {clue.kind !== "radar" && clue.location && (
-                            <div className={styles.rowMeta}>
-                                <span>{clue.location.label}</span>
-                                <span className={styles.coords}>{coords(clue.location.point)}</span>
-                            </div>
-                        )}
+                        {!narrow && secondary}
                     </li>
                 );
             })}

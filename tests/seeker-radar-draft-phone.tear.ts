@@ -66,7 +66,8 @@ export default test<SeekerAction, WorldState, { seeker: typeof seeker }>({
             expect(snapshot.panel, "phone-radar-open").toEqual("radar");
             expect(snapshot.locationStatus, "denied-gps-explained").toEqual("denied");
             expect(snapshot.crosshair, "crosshair-not-shown-until-picking").toEqual(false);
-            expect(snapshot.nav.reachable, "nav-reachable-before-picking").toEqual(true);
+            expect(snapshot.nav.reachable, "idle-nav-steps-aside-while-asking")
+                .toEqual(false);
             expect(draftCenter, "no-center-without-gps-or-pick").toEqual(null);
         }
         if (step === 4) {

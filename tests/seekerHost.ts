@@ -1,6 +1,6 @@
 import { host } from "@anomaly/tear/mbt";
 import { circle } from "@turf/turf";
-import type { Browser, Page } from "playwright-core";
+import type { Browser, Locator, Page } from "playwright-core";
 
 import type { SavedState } from "../src/utils/saveState";
 import { MapStatus } from "../src/consts/mapLayers";
@@ -348,21 +348,124 @@ async function panelView(page: Page): Promise<string | null> {
         document.querySelector(selector)?.getAttribute("data-panel-view") ?? null, PANEL);
 }
 
+const RADAR_FORM = '[data-testid="radar-form"]';
+const MATCHING_PANEL = '[data-testid="matching-panel"]';
+const THERMOMETER_PANEL = '[data-testid="thermometer-panel"]';
+const FINISH_STEPS = ["actions", "share", "manual", "confirm"];
+
+async function guidedStep(page: Page, rootSelector: string): Promise<string | null> {
+    if (!(await page.locator(rootSelector).count())) return null;
+    return page.locator(rootSelector).getAttribute("data-guided-step");
+}
+
+async function waitGuidedStep(page: Page, rootSelector: string, step: string) {
+    await page.locator(`${rootSelector}[data-guided-step="${step}"]`).waitFor();
+}
+
+async function waitGuidedStepChange(
+    page: Page,
+    rootSelector: string,
+    previous: string | null
+) {
+    await page.waitForFunction(([selector, oldStep]) => {
+        const root = document.querySelector(selector);
+        return Boolean(root && root.getAttribute("data-guided-step") !== oldStep);
+    }, [rootSelector, previous]);
+}
+
+async function clickWhenEnabled(page: Page, testId: string) {
+    await page.waitForFunction((id) => {
+        const button = document.querySelector(
+            `[data-testid="${id}"]`
+        ) as HTMLButtonElement | null;
+        return Boolean(button && !button.disabled);
+    }, testId);
+    await page.getByTestId(testId).click();
+}
+
+async function backToGuidedStep(
+    page: Page,
+    rootSelector: string,
+    targetStep: string,
+    targetLabel: string
+) {
+    for (let attempt = 0; attempt < 10; attempt++) {
+        const step = await guidedStep(page, rootSelector);
+        if (step === targetStep) return;
+        if (step && FINISH_STEPS.includes(step)) {
+            const back = page.locator(`${rootSelector} button[aria-label^="Back to "]`);
+            if (await back.count()) {
+                await back.first().click();
+                await waitGuidedStepChange(page, rootSelector, step);
+                continue;
+            }
+        }
+        const edit = page.locator(
+            `${rootSelector} button[aria-label="Edit ${targetLabel}"]`
+        );
+        if (await edit.count()) {
+            await edit.first().click();
+            await waitGuidedStep(page, rootSelector, targetStep);
+            return;
+        }
+        throw new Error(
+            `Cannot return ${rootSelector} from ${step} to ${targetStep}.`
+        );
+    }
+    throw new Error(`Could not return ${rootSelector} to ${targetStep}.`);
+}
+
+async function returnToPreview(
+    page: Page,
+    rootSelector: string
+) {
+    for (let attempt = 0; attempt < 8; attempt++) {
+        const step = await guidedStep(page, rootSelector);
+        if (step === "preview") return;
+        if (!step || !FINISH_STEPS.includes(step)) return;
+        const back = page.locator(`${rootSelector} button[aria-label^="Back to "]`);
+        if (!(await back.count())) break;
+        await back.first().click();
+        await waitGuidedStepChange(page, rootSelector, step);
+    }
+    throw new Error(`Could not return ${rootSelector} to preview.`);
+}
+
 async function settleDraftPrompt(page: Page) {
     if (await page.getByTestId("draft-replace").count()) {
         await page.getByTestId("draft-discard-and-start").click();
+        await page.getByTestId("draft-replace").waitFor({ state: "detached" });
+    }
+}
+
+async function waitForOpeningCapture(
+    page: Page,
+    rootSelector: string,
+    anchorSelector: string
+) {
+    const mode = await page.evaluate(() => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        return (window as any).__geoMode as string | undefined;
+    });
+    if (mode === "fixed" || mode === "moving" || mode === "fresh") {
+        await page.waitForFunction(([root, anchor]) => {
+            const element = document.querySelector(root);
+            return Boolean(element && element.getAttribute(anchor));
+        }, [rootSelector, anchorSelector]);
     }
 }
 
 async function chooseAsk(page: Page, view: "radar" | "matching" | "thermometer") {
     await page.getByTestId(`ask-${view}`).click();
+    await page
+        .locator(`${PANEL}[data-panel-view="${view}"], [data-testid="draft-replace"]`)
+        .first()
+        .waitFor();
     await settleDraftPrompt(page);
     await page.locator(`${PANEL}[data-panel-view="${view}"]`).waitFor();
     if (view === "matching") {
-        // Let the opening location settle so a journey can read the fallback.
-        await page
-            .locator('[data-testid="matching-location-status"][data-status]')
-            .waitFor();
+        // Capture the opening point once so early observations can read it.
+        await waitForOpeningCapture(page, MATCHING_PANEL, "data-anchor");
     }
 }
 
@@ -411,35 +514,126 @@ export async function closeCluePanel(page: Page) {
     }
 }
 
+async function goToRadarRadius(page: Page) {
+    await openView(page, "radar");
+    const step = await guidedStep(page, RADAR_FORM);
+    if (step === "radius") return;
+    await backToGuidedStep(page, RADAR_FORM, "radius", "Radius");
+}
+
+async function ensureRadarOrigin(page: Page) {
+    if ((await panelView(page)) !== "radar") await openView(page, "radar");
+    const step = await guidedStep(page, RADAR_FORM);
+    if (step === "radius") {
+        await clickWhenEnabled(page, "radar-radius-continue");
+        await waitGuidedStep(page, RADAR_FORM, "origin");
+        return;
+    }
+    if (step === "origin") return;
+    await backToGuidedStep(page, RADAR_FORM, "origin", "Origin");
+}
+
+async function ensureRadarPreview(page: Page) {
+    if ((await panelView(page)) !== "radar") await openView(page, "radar");
+    let step = await guidedStep(page, RADAR_FORM);
+    if (!step) throw new Error("Radar form is not open.");
+    if (FINISH_STEPS.includes(step)) {
+        await returnToPreview(page, RADAR_FORM);
+        step = "preview";
+    }
+    if (step === "radius") {
+        await clickWhenEnabled(page, "radar-radius-continue");
+        await waitGuidedStep(page, RADAR_FORM, "origin");
+        step = "origin";
+    }
+    if (step === "origin") {
+        await clickWhenEnabled(page, "radar-confirm-center");
+        await waitGuidedStep(page, RADAR_FORM, "preview");
+    }
+}
+
+async function applyRadarRadius(
+    page: Page,
+    radius: { preset?: number; custom?: string }
+) {
+    await waitGuidedStep(page, RADAR_FORM, "radius");
+    if (radius.preset !== undefined) {
+        await page
+            .locator(`[data-testid="radar-radius-preset"][data-preset-miles="${radius.preset}"]`)
+            .click();
+        await waitGuidedStep(page, RADAR_FORM, "origin");
+    } else if (radius.custom !== undefined) {
+        await page.getByTestId("radar-radius").fill(radius.custom);
+        await clickWhenEnabled(page, "radar-radius-continue");
+        await waitGuidedStep(page, RADAR_FORM, "origin");
+    }
+}
+
+async function placeRadarCenterByClick(page: Page, at: { x: number; y: number }) {
+    await page.getByTestId("radar-pick-map").click();
+    await page.getByTestId("radar-directions").filter({ hasText: "Click the map" }).waitFor();
+    await page.mouse.click(at.x, at.y);
+    await page.waitForFunction(() => {
+        const status = document.querySelector('[data-testid="radar-center-status"]');
+        return Boolean(status?.textContent?.includes("lat, lng"));
+    });
+}
+
+async function finishQuestionFromPreview(
+    page: Page,
+    rootSelector: string,
+    answer: "keep" | "exclude",
+    saveTestId: string
+) {
+    await page
+        .locator(`${rootSelector}[data-guided-step="preview"]`)
+        .waitFor();
+    await clickWhenEnabled(page, "guided-preview-continue");
+    await waitGuidedStep(page, rootSelector, "actions");
+    await page.getByTestId("record-manually").click();
+    await waitGuidedStep(page, rootSelector, "manual");
+    await page.getByTestId(`guided-manual-${answer}`).click();
+    await waitGuidedStep(page, rootSelector, "confirm");
+    await clickWhenEnabled(page, saveTestId);
+    await page.getByTestId("answer-summary").waitFor();
+    await page.locator(PANEL).waitFor({ state: "detached" });
+}
+
 async function addRadar(
     page: Page,
     action: Extract<SeekerAction, { op: "addRadar" }>
 ) {
     await openView(page, "radar");
-    await page.getByTestId("radar-pick-map").click();
-    await page.getByTestId("radar-directions").filter({ hasText: "Click the map" }).waitFor();
+    await goToRadarRadius(page);
+    await applyRadarRadius(page, action.radius);
     const at = action.at ?? DEFAULT_RADAR_POINT;
-    await page.mouse.click(at.x, at.y);
-    await page.getByTestId("radar-directions").filter({ hasText: "Center pinned" }).waitFor();
+    await placeRadarCenterByClick(page, at);
+    await clickWhenEnabled(page, "radar-confirm-center");
+    await waitGuidedStep(page, RADAR_FORM, "preview");
+    await finishQuestionFromPreview(
+        page,
+        RADAR_FORM,
+        action.answer,
+        action.answer === "keep" ? "radar-save-inside" : "radar-save-outside"
+    );
+}
 
-    if ("preset" in action.radius) {
-        await page
-            .locator(`[data-testid="radar-radius-preset"][data-preset-miles="${action.radius.preset}"]`)
-            .click();
-    } else {
-        await page.getByTestId("radar-radius").fill(action.radius.custom);
+async function ensureClueActions(page: Page, row: Locator) {
+    const enabled = row.getByTestId("clue-enabled");
+    if ((await enabled.count()) > 0 && await enabled.isVisible()) return;
+    const expand = row.getByTestId("clue-expand");
+    if ((await expand.getAttribute("aria-expanded")) !== "true") {
+        await expand.click();
+        await row.getByTestId("clue-details").waitFor();
     }
-
-    await page
-        .getByTestId(action.answer === "keep" ? "radar-save-inside" : "radar-save-outside")
-        .click();
-    await page.getByTestId("answer-summary").waitFor();
-    await page.locator(PANEL).waitFor({ state: "detached" });
+    await enabled.waitFor();
 }
 
 async function toggleClue(page: Page, index: number) {
     await openClues(page);
-    await page.getByTestId("clue-row").nth(index).getByTestId("clue-enabled").click();
+    const row = page.getByTestId("clue-row").nth(index);
+    await ensureClueActions(page, row);
+    await row.getByTestId("clue-enabled").click();
 }
 
 async function reverseClue(page: Page, index: number) {
@@ -449,7 +643,12 @@ async function reverseClue(page: Page, index: number) {
 
 async function expandClue(page: Page, index: number) {
     await openClues(page);
-    await page.getByTestId("clue-row").nth(index).getByTestId("clue-expand").click();
+    const row = page.getByTestId("clue-row").nth(index);
+    const expand = row.getByTestId("clue-expand");
+    if ((await expand.getAttribute("aria-expanded")) !== "true") {
+        await expand.click();
+        await row.getByTestId("clue-details").waitFor();
+    }
 }
 
 async function setOverlayVisible(page: Page, visible: boolean) {
@@ -476,6 +675,7 @@ async function confirmCrosshair(
     page: Page,
     drag?: { dx: number; dy: number }
 ) {
+    await ensureRadarOrigin(page);
     await page.getByTestId("radar-pick-map").click();
     await page.getByTestId("radar-crosshair").waitFor();
     if (drag) {
@@ -488,7 +688,7 @@ async function confirmCrosshair(
         await page.clock.fastForward(1_000);
     }
     await page.getByTestId("radar-confirm-crosshair").click();
-    await page.getByTestId("radar-directions").filter({ hasText: "Center pinned" }).waitFor();
+    await waitGuidedStep(page, RADAR_FORM, "preview");
     await page.waitForFunction(([pinSelector, panelSelector]) => {
         const pin = document.querySelector(pinSelector)?.getBoundingClientRect();
         const sheet = document.querySelector(panelSelector)?.getBoundingClientRect();
@@ -529,17 +729,21 @@ async function pinOnPhone(page: Page) {
     await page.setViewportSize({ width: 390, height: 844 });
     // The crosshair replaces tap-to-place so a finger never hides the point.
     await confirmCrosshair(page);
-    await page.getByTestId("radar-save-inside").click();
+    await finishQuestionFromPreview(page, RADAR_FORM, "keep", "radar-save-inside");
 }
 
 async function removeClue(page: Page, index: number) {
     await openClues(page);
-    await page.getByTestId("clue-row").nth(index).getByTestId("clue-remove").click();
+    const row = page.getByTestId("clue-row").nth(index);
+    await ensureClueActions(page, row);
+    await row.getByTestId("clue-remove").click();
 }
 
 async function editRadarRadius(page: Page, index: number, miles: string) {
     await openClues(page);
-    const input = page.getByTestId("clue-row").nth(index).getByTestId("clue-radius");
+    const row = page.getByTestId("clue-row").nth(index);
+    await ensureClueActions(page, row);
+    const input = row.getByTestId("clue-radius");
     await input.fill(miles);
     await input.press("Tab");
 }
@@ -549,12 +753,17 @@ async function editRadarCenter(
     action: Extract<SeekerAction, { op: "editRadarCenter" }>
 ) {
     await openClues(page);
-    await page
-        .getByTestId("clue-row")
-        .nth(action.index)
-        .getByTestId("clue-edit-center")
-        .click();
+    const row = page.getByTestId("clue-row").nth(action.index);
+    await ensureClueActions(page, row);
+    await row.getByTestId("clue-edit-center").click();
     await page.locator(`${PANEL}[data-panel-view="radar"]`).waitFor();
+    if ((await guidedStep(page, RADAR_FORM)) === "radius") {
+        await clickWhenEnabled(page, "radar-radius-continue");
+        await waitGuidedStep(page, RADAR_FORM, "origin");
+    } else {
+        await ensureRadarOrigin(page);
+    }
+    await page.getByTestId("radar-pick-map").click();
     await page.getByTestId("radar-directions").filter({ hasText: "Click the map" }).waitFor();
 
     if (action.pan) {
@@ -565,13 +774,17 @@ async function editRadarCenter(
     }
 
     await page.mouse.click(action.at.x, action.at.y);
+    await clickWhenEnabled(page, "radar-confirm-center");
+    await waitGuidedStep(page, RADAR_FORM, "preview");
     await page.getByTestId("radar-save-edits").click();
     await page.locator(`${PANEL}[data-panel-view="clues"]`).waitFor();
 }
 
 async function openClueEditor(page: Page, index: number) {
     await openClues(page);
-    await page.getByTestId("clue-row").nth(index).getByTestId("clue-edit").click();
+    const row = page.getByTestId("clue-row").nth(index);
+    await ensureClueActions(page, row);
+    await row.getByTestId("clue-edit").click();
     await page
         .locator(
             `${PANEL}:is([data-panel-view="radar"], [data-panel-view="matching"], [data-panel-view="thermometer"])`
@@ -579,14 +792,83 @@ async function openClueEditor(page: Page, index: number) {
         .waitFor();
 }
 
+async function ensureMatchingSelection(page: Page) {
+    if ((await panelView(page)) !== "matching") await openViewNamed(page, "matching");
+    const step = await guidedStep(page, MATCHING_PANEL);
+    if (step === "selection" || step === "category") return;
+    if (step === "preview" || (step && FINISH_STEPS.includes(step))) {
+        const isDistrict = (await page.locator(MATCHING_PANEL).getAttribute("data-district")) === "true";
+        await backToGuidedStep(
+            page,
+            MATCHING_PANEL,
+            "selection",
+            isDistrict ? "District" : "Landmark"
+        );
+    }
+}
+
+async function ensureMatchingPreview(page: Page) {
+    if ((await panelView(page)) !== "matching") await openViewNamed(page, "matching");
+    let step = await guidedStep(page, MATCHING_PANEL);
+    if (!step) throw new Error("Matching panel is not open.");
+    if (FINISH_STEPS.includes(step)) {
+        await returnToPreview(page, MATCHING_PANEL);
+        step = "preview";
+    }
+    if (step === "preview") return;
+    if (step === "selection") {
+        await clickWhenEnabled(page, "matching-confirm-selection");
+        await waitGuidedStep(page, MATCHING_PANEL, "preview");
+        return;
+    }
+    throw new Error(`Matching panel at ${step} cannot advance to preview.`);
+}
+
+async function ensureThermometerPreview(page: Page) {
+    if ((await panelView(page)) !== "thermometer") await openViewNamed(page, "thermometer");
+    let step = await guidedStep(page, THERMOMETER_PANEL);
+    if (!step) throw new Error("Thermometer panel is not open.");
+    if (FINISH_STEPS.includes(step)) {
+        await returnToPreview(page, THERMOMETER_PANEL);
+        step = "preview";
+    }
+    if (step === "preview") return;
+    if (step === "distance") {
+        await clickWhenEnabled(page, "thermometer-distance-continue");
+        await waitGuidedStepChange(page, THERMOMETER_PANEL, "distance");
+        step = await guidedStep(page, THERMOMETER_PANEL);
+    }
+    if (step === "start") {
+        if (await page.getByTestId("thermometer-continue-start").count()) {
+            await page.getByTestId("thermometer-continue-start").click();
+        } else {
+            await clickWhenEnabled(page, "thermometer-confirm-start");
+        }
+        await waitGuidedStep(page, THERMOMETER_PANEL, "finish");
+        step = "finish";
+    }
+    if (step === "finish") {
+        if (await page.getByTestId("thermometer-continue-finish").count()) {
+            await page.getByTestId("thermometer-continue-finish").click();
+        } else {
+            await clickWhenEnabled(page, "thermometer-confirm-finish-location");
+        }
+        await waitGuidedStep(page, THERMOMETER_PANEL, "preview");
+    }
+}
+
 async function saveClueEdits(page: Page) {
     const view = await panelView(page);
-    const testId = view === "radar"
-        ? "radar-save-edits"
-        : view === "matching"
-            ? "matching-save-edits"
-            : "thermometer-save-edits";
-    await page.getByTestId(testId).click();
+    if (view === "radar") {
+        await ensureRadarPreview(page);
+        await page.getByTestId("radar-save-edits").click();
+    } else if (view === "matching") {
+        await ensureMatchingPreview(page);
+        await page.getByTestId("matching-save-edits").click();
+    } else {
+        await ensureThermometerPreview(page);
+        await page.getByTestId("thermometer-save-edits").click();
+    }
     await page.locator(`${PANEL}[data-panel-view="clues"]`).waitFor();
 }
 
@@ -704,16 +986,52 @@ async function clearLandmarks(page: Page) {
 
 async function askMatchingCategory(page: Page, category: number) {
     if ((await panelView(page)) !== "matching") await openViewNamed(page, "matching");
+    const step = await guidedStep(page, MATCHING_PANEL);
+    if (step === "category") {
+        // Already on the picker.
+    } else if (step && FINISH_STEPS.includes(step)) {
+        await backToGuidedStep(page, MATCHING_PANEL, "category", "Category");
+    } else if (step !== "category") {
+        await backToGuidedStep(page, MATCHING_PANEL, "category", "Category");
+    }
+    await waitGuidedStep(page, MATCHING_PANEL, "category");
     await page.locator(`[data-testid="matching-category"][data-category="${category}"]`).click();
+    await waitGuidedStep(page, MATCHING_PANEL, "selection");
+    const mode = await page.evaluate(() => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        return (window as any).__geoMode as string | undefined;
+    });
+    if (mode === "fixed" || mode === "moving" || mode === "fresh") {
+        await page.waitForFunction((selector) => {
+            const root = document.querySelector(selector);
+            return Boolean(root?.getAttribute("data-anchor"));
+        }, MATCHING_PANEL);
+    } else if (mode === "denied" || mode === "unavailable") {
+        await page
+            .locator('[data-testid="matching-location-status"][data-status="denied"], [data-testid="matching-location-status"][data-status="unavailable"]')
+            .first()
+            .waitFor();
+    }
+    const hasSelection = await page.evaluate((selector) =>
+        Boolean(document.querySelector(selector)?.getAttribute("data-selection")),
+    MATCHING_PANEL);
+    if (hasSelection && await page.getByTestId("matching-confirm-selection").count()) {
+        await clickWhenEnabled(page, "matching-confirm-selection");
+        await waitGuidedStep(page, MATCHING_PANEL, "preview");
+    }
 }
 
 async function matchingSearch(page: Page, query: string) {
     if ((await panelView(page)) !== "matching") await openViewNamed(page, "matching");
+    await backToGuidedStep(page, MATCHING_PANEL, "category", "Category");
+    await waitGuidedStep(page, MATCHING_PANEL, "category");
     await page.getByTestId("matching-category-search").fill(query);
 }
 
 async function matchingClearSearch(page: Page) {
     if ((await panelView(page)) !== "matching") await openViewNamed(page, "matching");
+    await backToGuidedStep(page, MATCHING_PANEL, "category", "Category");
+    await waitGuidedStep(page, MATCHING_PANEL, "category");
     await page.getByTestId("matching-category-search-clear").click();
     await page
         .getByTestId("matching-category-search-clear")
@@ -730,6 +1048,7 @@ async function clickLandmark(
     name?: string,
     notName?: string
 ) {
+    await ensureMatchingSelection(page);
     const locate = () => page.evaluate(({ wanted, wantedName, excludedName }) => {
         const panel = document
             .querySelector('[data-testid="clue-panel-body"]')
@@ -777,47 +1096,86 @@ async function clickLandmark(
         await page.getByTestId("seeker-panel-reopen").click();
         await page.locator(`${PANEL}[data-collapsed="false"]`).waitFor();
     }
+    await page.waitForFunction((selector) => {
+        const root = document.querySelector(selector);
+        const selection = root?.getAttribute("data-selection");
+        const step = root?.getAttribute("data-guided-step");
+        return Boolean(selection && (step === "preview" || step === "selection"));
+    }, MATCHING_PANEL);
 }
 
-async function answerLandmark(page: Page, category: number) {
+async function answerLandmark(
+    page: Page,
+    category: number
+) {
     await clickLandmark(page, category);
-    await page.getByTestId("matching-selection-name").waitFor();
     await matchingAnswer(page, "exclude");
 }
 
 async function matchingAnswer(page: Page, answer: "keep" | "exclude") {
-    await page.getByTestId(`matching-save-${answer}`).click();
-    await page.getByTestId("answer-summary").waitFor();
-    await page.locator(PANEL).waitFor({ state: "detached" });
+    await ensureMatchingPreview(page);
+    await finishQuestionFromPreview(
+        page,
+        MATCHING_PANEL,
+        answer,
+        answer === "keep" ? "matching-save-keep" : "matching-save-exclude"
+    );
+}
+
+async function waitForMatchingAnchorChange(page: Page, previous: string | null) {
+    await page.waitForFunction(([selector, oldAnchor]) => {
+        const root = document.querySelector(selector);
+        return Boolean(root && root.getAttribute("data-anchor") !== oldAnchor);
+    }, [MATCHING_PANEL, previous]);
 }
 
 async function matchingPickAt(page: Page, at: { x: number; y: number }) {
     if ((await panelView(page)) !== "matching") await openViewNamed(page, "matching");
+    await ensureMatchingSelection(page);
+    const previous = await page.locator(MATCHING_PANEL).getAttribute("data-anchor");
     await page.getByTestId("matching-pick-map").click();
     await page
         .getByTestId("matching-map-direction")
         .filter({ hasText: "Click the map" })
         .waitFor();
     await page.mouse.click(at.x, at.y);
-    await page.getByTestId("matching-selection-name").waitFor();
+    await waitForMatchingAnchorChange(page, previous);
+    await waitForMatchingSelection(page);
 }
 
 async function matchingSelectPreview(page: Page, answer: "keep" | "exclude") {
     if ((await panelView(page)) !== "matching") await openViewNamed(page, "matching");
+    await ensureMatchingPreview(page);
     await page.getByTestId(`matching-preview-${answer}`).click();
 }
 
+async function currentMatchingSelectionName(page: Page): Promise<string> {
+    const rendered = page.getByTestId("matching-selection-name");
+    if (await rendered.count()) {
+        return (await rendered.textContent())?.trim() ?? "";
+    }
+    return page.evaluate((key) => {
+        const raw = localStorage.getItem(key);
+        const draft = raw ? JSON.parse(raw) as {
+            kind?: string;
+            selection?: { label?: string } | null;
+        } : null;
+        return draft?.kind === "matching" ? draft.selection?.label ?? "" : "";
+    }, DRAFT_STORAGE_KEY);
+}
+
 async function matchingOverride(page: Page, category: number, name: string) {
+    if ((await panelView(page)) !== "matching") await openViewNamed(page, "matching");
     // An empty name means "any landmark other than the current proposal",
     // which keeps the journey independent of where the map is looking.
-    const excluded = name || (await page
-        .getByTestId("matching-selection-name")
-        .textContent())?.trim();
+    const excluded = name || await currentMatchingSelectionName(page);
     await clickLandmark(page, category, name || undefined, excluded);
-    await page.getByTestId("matching-selection-name").waitFor();
+    await page.locator(`${MATCHING_PANEL}[data-guided-step="preview"]`).waitFor();
 }
 
 async function matchingUseNearest(page: Page) {
+    if ((await panelView(page)) !== "matching") await openViewNamed(page, "matching");
+    await ensureMatchingSelection(page);
     await page.getByTestId("matching-use-nearest").click();
     await page.getByTestId("matching-use-nearest").waitFor({ state: "detached" });
 }
@@ -880,14 +1238,20 @@ async function waitForMatchingSelection(page: Page) {
 /** Choose the district under a geographic point without entering placement mode. */
 async function matchingTapDistrict(page: Page, point: MapGeoPoint) {
     if ((await panelView(page)) !== "matching") await openViewNamed(page, "matching");
+    const previous = await page.locator(MATCHING_PANEL).getAttribute("data-selection");
     const { x, y } = await mapScreenFor(page, point);
     await page.mouse.click(x, y);
-    await waitForMatchingSelection(page);
+    await page.waitForFunction(([selector, oldSelection]) => {
+        const root = document.querySelector(selector);
+        return Boolean(root && root.getAttribute("data-selection") !== oldSelection);
+    }, [MATCHING_PANEL, previous]);
 }
 
 /** Move the search point to a geographic point through matching placement. */
 async function matchingPickGeo(page: Page, point: MapGeoPoint) {
     if ((await panelView(page)) !== "matching") await openViewNamed(page, "matching");
+    await ensureMatchingSelection(page);
+    const previous = await page.locator(MATCHING_PANEL).getAttribute("data-anchor");
     await page.getByTestId("matching-pick-map").click();
     await page
         .getByTestId("matching-map-direction")
@@ -895,6 +1259,7 @@ async function matchingPickGeo(page: Page, point: MapGeoPoint) {
         .waitFor();
     const { x, y } = await mapScreenFor(page, point);
     await page.mouse.click(x, y);
+    await waitForMatchingAnchorChange(page, previous);
     await waitForMatchingSelection(page);
 }
 
@@ -916,6 +1281,8 @@ async function matchingConfirmCrosshair(
     drag?: { dx: number; dy: number }
 ) {
     if ((await panelView(page)) !== "matching") await openViewNamed(page, "matching");
+    await ensureMatchingSelection(page);
+    const previous = await page.locator(MATCHING_PANEL).getAttribute("data-anchor");
     await page.getByTestId("matching-pick-map").click();
     await page.getByTestId("radar-crosshair").waitFor();
     if (drag) {
@@ -927,7 +1294,8 @@ async function matchingConfirmCrosshair(
         await page.clock.fastForward(1_000);
     }
     await page.getByTestId("matching-confirm-crosshair").click();
-    await page.getByTestId("matching-selection-name").waitFor();
+    await waitForMatchingAnchorChange(page, previous);
+    await page.locator(`${MATCHING_PANEL}[data-guided-step="preview"]`).waitFor();
 }
 
 async function toggleRemainingOverlay(page: Page) {
@@ -961,36 +1329,38 @@ async function reopenPanel(page: Page) {
 }
 
 async function askMatchingClue(page: Page) {
-    await openViewNamed(page, "matching");
-    await page.getByTestId("matching-category").filter({ hasText: "Theaters" }).click();
+    await askMatchingCategory(page, MapStatus.THEATERS);
     await answerLandmark(page, MapStatus.THEATERS);
 }
 
 async function askThermometerClue(page: Page) {
     await openViewNamed(page, "thermometer");
+    await waitGuidedStep(page, THERMOMETER_PANEL, "distance");
+    await clickWhenEnabled(page, "thermometer-distance-continue");
+    await waitGuidedStep(page, THERMOMETER_PANEL, "start");
     await page.getByTestId("thermometer-place-start").click();
     await page
         .getByTestId("thermometer-directions")
         .filter({ hasText: "Click the map to place the start" })
         .waitFor();
     await page.mouse.click(520, 180);
+    await clickWhenEnabled(page, "thermometer-confirm-start");
+    await waitGuidedStep(page, THERMOMETER_PANEL, "finish");
     await page.getByTestId("thermometer-place-finish").click();
     await page
         .getByTestId("thermometer-directions")
         .filter({ hasText: "Click the map to place the finish" })
         .waitFor();
     await page.mouse.click(620, 420);
-    await page.getByTestId("thermometer-save-colder").click();
-    await page.getByTestId("answer-summary").waitFor();
-    await page.locator(PANEL).waitFor({ state: "detached" });
+    await clickWhenEnabled(page, "thermometer-confirm-finish-location");
+    await waitGuidedStep(page, THERMOMETER_PANEL, "preview");
+    await finishQuestionFromPreview(page, THERMOMETER_PANEL, "exclude", "thermometer-save-colder");
 }
 
 async function pickRadarAt(page: Page, at: { x: number; y: number } = DEFAULT_RADAR_POINT) {
     if ((await panelView(page)) !== "radar") await openView(page, "radar");
-    await page.getByTestId("radar-pick-map").click();
-    await page.getByTestId("radar-directions").filter({ hasText: "Click the map" }).waitFor();
-    await page.mouse.click(at.x, at.y);
-    await page.getByTestId("radar-directions").filter({ hasText: "Center pinned" }).waitFor();
+    await ensureRadarOrigin(page);
+    await placeRadarCenterByClick(page, at);
 }
 
 async function phonePickRadar(page: Page) {
@@ -1161,6 +1531,10 @@ async function openRadarPrompt(page: Page) {
         .locator(`${PANEL}[data-panel-view="radar"], [data-testid="draft-replace"]`)
         .waitFor();
     if (await page.locator(`${PANEL}[data-panel-view="radar"]`).count()) {
+        if ((await guidedStep(page, RADAR_FORM)) === "radius") {
+            await clickWhenEnabled(page, "radar-radius-continue");
+            await waitGuidedStep(page, RADAR_FORM, "origin");
+        }
         const mode = await page.evaluate(() => {
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             return (window as any).__geoMode as string | undefined;
@@ -1168,6 +1542,7 @@ async function openRadarPrompt(page: Page) {
         if (mode === "fixed" || mode === "moving" || mode === "fresh") {
             await page.getByTestId("radar-center-pin").waitFor();
         }
+        await page.locator('[data-testid="radar-location-status"][data-status]').waitFor();
     }
 }
 
@@ -1217,14 +1592,19 @@ async function setRadarRadius(
     action: Extract<SeekerAction, { op: "setRadarRadius" }>
 ) {
     await openView(page, "radar");
+    await goToRadarRadius(page);
     if (action.preset !== undefined) {
-        await page
-            .locator(
-                `[data-testid="radar-radius-preset"][data-preset-miles="${action.preset}"]`
-            )
-            .click();
+        await applyRadarRadius(page, { preset: action.preset });
     } else if (action.custom !== undefined) {
         await page.getByTestId("radar-radius").fill(action.custom);
+        const canContinue = await page.getByTestId("radar-radius-continue").isEnabled();
+        if (!canContinue) return;
+        await page.getByTestId("radar-radius-continue").click();
+        await waitGuidedStep(page, RADAR_FORM, "origin");
+    }
+    if (await page.getByTestId("radar-confirm-center").count()) {
+        await clickWhenEnabled(page, "radar-confirm-center");
+        await waitGuidedStep(page, RADAR_FORM, "preview");
     }
 }
 
@@ -1232,7 +1612,7 @@ async function selectRadarPreview(
     page: Page,
     answer: "keep" | "exclude"
 ) {
-    await openView(page, "radar");
+    await ensureRadarPreview(page);
     await page.getByTestId(`radar-preview-${answer}`).click();
 }
 
@@ -1240,12 +1620,13 @@ async function answerRadar(
     page: Page,
     answer: "keep" | "exclude"
 ) {
-    await openView(page, "radar");
-    await page
-        .getByTestId(answer === "keep" ? "radar-save-inside" : "radar-save-outside")
-        .click();
-    await page.getByTestId("answer-summary").waitFor();
-    await page.locator(PANEL).waitFor({ state: "detached" });
+    await ensureRadarPreview(page);
+    await finishQuestionFromPreview(
+        page,
+        RADAR_FORM,
+        answer,
+        answer === "keep" ? "radar-save-inside" : "radar-save-outside"
+    );
 }
 
 async function savePendingRadar(
@@ -1253,44 +1634,45 @@ async function savePendingRadar(
     action: Extract<SeekerAction, { op: "savePendingRadar" }>
 ) {
     await openViewNamed(page, "radar");
+    await waitGuidedStep(page, RADAR_FORM, "radius");
+    if ("preset" in action.radius) {
+        await applyRadarRadius(page, { preset: action.radius.preset });
+    } else {
+        await applyRadarRadius(page, { custom: action.radius.custom });
+    }
     const mode = await page.evaluate(() => {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         return (window as any).__geoMode as string | undefined;
     });
     if (mode === "fixed" || mode === "moving" || mode === "fresh") {
-        await page.getByTestId("radar-center-pin").waitFor();
+        await clickWhenEnabled(page, "radar-confirm-center");
     } else {
-        await pickRadarAt(page);
+        await placeRadarCenterByClick(page, DEFAULT_RADAR_POINT);
+        await clickWhenEnabled(page, "radar-confirm-center");
     }
-    if ("preset" in action.radius) {
-        await page
-            .locator(
-                `[data-testid="radar-radius-preset"][data-preset-miles="${action.radius.preset}"]`
-            )
-            .click();
-    } else {
-        await page.getByTestId("radar-radius").fill(action.radius.custom);
-    }
-    await page.getByTestId("radar-save-pending").click();
+    await waitGuidedStep(page, RADAR_FORM, "preview");
+    await clickWhenEnabled(page, "guided-preview-continue");
+    await waitGuidedStep(page, RADAR_FORM, "actions");
+    await clickWhenEnabled(page, "radar-save-pending");
     await page.locator(PANEL).waitFor({ state: "detached" });
     await page.getByTestId("pending-indicator").waitFor();
 }
 
 async function savePendingMatching(page: Page, category: number) {
-    if ((await panelView(page)) !== "matching") {
-        await openViewNamed(page, "matching");
+    if ((await panelView(page)) !== "matching") await openViewNamed(page, "matching");
+    const current = await page
+        .getByTestId("matching-panel")
+        .getAttribute("data-category");
+    let step = await guidedStep(page, MATCHING_PANEL);
+    if (!current || current !== String(category) || step === "category") {
         await askMatchingCategory(page, category);
-    } else {
-        const current = await page
-            .getByTestId("matching-panel")
-            .getAttribute("data-category");
-        if (current !== String(category)) await askMatchingCategory(page, category);
+        step = await guidedStep(page, MATCHING_PANEL);
     }
-    await page
-        .locator('[data-testid="matching-selection-name"], [data-testid="matching-no-selection"]')
-        .first()
-        .waitFor();
-    await page.getByTestId("matching-save-pending").click();
+    if (step === "selection") await ensureMatchingPreview(page);
+    await ensureMatchingPreview(page);
+    await clickWhenEnabled(page, "guided-preview-continue");
+    await waitGuidedStep(page, MATCHING_PANEL, "actions");
+    await clickWhenEnabled(page, "matching-save-pending");
     await page.locator(PANEL).waitFor({ state: "detached" });
     await page.getByTestId("pending-indicator").waitFor();
 }
@@ -1302,6 +1684,15 @@ async function setThermometerTarget(page: Page, preset: number) {
 }
 
 async function startThermometerWalk(page: Page) {
+    let step = await guidedStep(page, THERMOMETER_PANEL);
+    if (step === "distance") {
+        await clickWhenEnabled(page, "thermometer-distance-continue");
+        await waitGuidedStep(page, THERMOMETER_PANEL, "start");
+        step = "start";
+    }
+    if (step !== "start") {
+        await backToGuidedStep(page, THERMOMETER_PANEL, "start", "Start");
+    }
     await page.waitForFunction(() =>
         document.querySelector<HTMLButtonElement>(
             '[data-testid="thermometer-start-walk"]'
@@ -1317,10 +1708,14 @@ async function confirmThermometerFinish(page: Page) {
         )?.disabled === false);
     await page.getByTestId("thermometer-confirm-finish").click();
     await page.getByTestId("thermometer-adjust-finish").waitFor();
+    await waitGuidedStep(page, THERMOMETER_PANEL, "preview");
 }
 
 async function setAsideThermometer(page: Page) {
-    await page.getByTestId("thermometer-set-aside").click();
+    await ensureThermometerPreview(page);
+    await clickWhenEnabled(page, "guided-preview-continue");
+    await waitGuidedStep(page, THERMOMETER_PANEL, "actions");
+    await clickWhenEnabled(page, "thermometer-set-aside");
     await page.locator(PANEL).waitFor({ state: "detached" });
     await page.getByTestId("pending-indicator").waitFor();
 }
@@ -1331,19 +1726,26 @@ async function openPendingFromMap(page: Page) {
 }
 
 async function openPending(page: Page, index: number) {
-    await openClues(page);
+    if ((await panelView(page)) !== "clues") await openClues(page);
     await page.getByTestId("pending-row").nth(index).getByTestId("pending-open").click();
     await page.locator(`${PANEL}[data-panel-view="pending"]`).waitFor();
+    if (await page.getByTestId("pending-enter-answer").count()) {
+        await page.getByTestId("pending-enter-answer").click();
+    }
+    await page.getByTestId("pending-answer-keep").waitFor();
 }
 
 async function answerPending(
     page: Page,
     action: Extract<SeekerAction, { op: "answerPending" }>
 ) {
-    await openPending(page, action.index);
-    await page.getByTestId("pending-enter-answer").click();
+    if ((await panelView(page)) !== "pending") {
+        await openPending(page, action.index);
+    } else if (await page.getByTestId("pending-enter-answer").count()) {
+        await page.getByTestId("pending-enter-answer").click();
+    }
     await page.getByTestId(`pending-answer-${action.answer}`).click();
-    await page.getByTestId("pending-record-answer").click();
+    await clickWhenEnabled(page, "pending-record-answer");
     await page.getByTestId("answer-summary").waitFor();
     await page.locator(PANEL).waitFor({ state: "detached" });
 }
@@ -1540,7 +1942,7 @@ export const seeker = host<
                 break;
             case "phoneNav":
                 await page.setViewportSize({ width: 390, height: 844 });
-                await page.getByTestId("nav-ask").waitFor();
+                await page.getByTestId("nav-ask").waitFor({ state: "attached" });
                 break;
             case "phonePickRadar":
                 await phonePickRadar(page);
@@ -1755,6 +2157,20 @@ export const seeker = host<
                 ?.getAttribute("data-testid")
                 ?.replace("matching-preview-", "") ?? null;
             const matchingCategory = matchingRoot?.getAttribute("data-category") ?? "";
+            const matchingSelectionKey = matchingRoot?.getAttribute("data-selection") ?? "";
+            const matchingSelectionName = matchingRoot
+                ?.querySelector('[data-testid="matching-selection-name"]')
+                ?.textContent ?? null;
+            const draftMatchingName = draft?.kind === "matching"
+                ? draft.selection?.label ?? null
+                : null;
+            const matchingName = matchingSelectionName ??
+                (matchingSelectionKey ? draftMatchingName : null);
+            const matchingPick = matchingRoot?.querySelector<HTMLButtonElement>(
+                '[data-testid="matching-pick-map"]'
+            );
+            const matchingPlacing = matchingPick?.getAttribute("aria-pressed") === "true";
+            const matchingCanAnswer = Boolean(matchingSelectionKey) && !matchingPlacing;
             const matchingSearch = matchingRoot?.querySelector<HTMLInputElement>(
                 '[data-testid="matching-category-search"]'
             );
@@ -1899,10 +2315,7 @@ export const seeker = host<
                     ? {
                           category:
                               matchingCategory === "" ? null : Number(matchingCategory),
-                          name:
-                              matchingRoot
-                                  .querySelector('[data-testid="matching-selection-name"]')
-                                  ?.textContent ?? null,
+                          name: matchingName,
                           distance:
                               matchingRoot
                                   .querySelector('[data-testid="matching-selection-distance"]')
@@ -1913,11 +2326,7 @@ export const seeker = host<
                           isDistrict:
                               matchingRoot.getAttribute("data-district") === "true",
                           sourceKey: matchingRoot.getAttribute("data-selection") || null,
-                          canAnswer: Boolean(
-                              matchingRoot.querySelector<HTMLButtonElement>(
-                                  '[data-testid="matching-save-keep"]:not([disabled])'
-                              )
-                          ),
+                          canAnswer: matchingCanAnswer,
                           preview: matchingPreviewRoot
                               ? {
                                     keep: matchingShare("keep"),
@@ -2045,8 +2454,13 @@ export const seeker = host<
                         pin.left >= sheet.right)
             );
             const radarSave = document.querySelector<HTMLButtonElement>(
-                '[data-testid="radar-save-inside"]'
+                '[data-testid="radar-save-inside"], [data-testid="radar-save-outside"], [data-testid="guided-preview-continue"], [data-testid="radar-confirm-center"], [data-testid="radar-radius-continue"]'
             );
+            const isRendered = (element: Element | null) => {
+                if (!element || element.closest("[hidden]")) return false;
+                const rect = element.getBoundingClientRect();
+                return rect.width > 0 && rect.height > 0;
+            };
             return {
                 askHint: Boolean(hint),
                 radarSaveDisabled: radarSave ? radarSave.disabled : false,
@@ -2105,11 +2519,11 @@ export const seeker = host<
                         .querySelector("[data-inspected-clue]")
                         ?.getAttribute("data-inspected-clue") || null,
                 controls: {
-                    ask: Boolean(document.querySelector('[data-testid="ask-panel"]')),
-                    radar: Boolean(document.querySelector('[data-testid="radar-form"]')),
-                    matching: Boolean(document.querySelector('[data-testid="matching-panel"]')),
-                    thermometer: Boolean(document.querySelector('[data-testid="thermometer-panel"]')),
-                    layers: Boolean(document.querySelector('[data-testid="layers-panel"]')),
+                    ask: isRendered(document.querySelector('[data-testid="ask-panel"]')),
+                    radar: isRendered(document.querySelector('[data-testid="radar-form"]')),
+                    matching: isRendered(document.querySelector('[data-testid="matching-panel"]')),
+                    thermometer: isRendered(document.querySelector('[data-testid="thermometer-panel"]')),
+                    layers: isRendered(document.querySelector('[data-testid="layers-panel"]')),
                 },
             };
         }, PANEL);

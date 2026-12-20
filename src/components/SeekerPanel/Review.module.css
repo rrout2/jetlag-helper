@@ -320,3 +320,9 @@
     color: var(--seeker-muted);
     font-size: var(--type-sm);
 }
+
+@media (max-width: 719px) {
+    :global([data-asking="true"]) .flow {
+        gap: var(--space-1);
+    }
+}

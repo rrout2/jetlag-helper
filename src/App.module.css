@@ -73,3 +73,179 @@
 .placingRadar :global(.mapboxgl-canvas) {
     cursor: crosshair;
 }
+
+/* Desktop keeps the navigation and remaining badge as separate floating
+   controls around the map. */
+.mapDock {
+    display: contents;
+}
+
+@media (min-width: 720px) {
+    /* A result shown while a side panel stays open sits beside the panel and
+       clear of the map controls instead of covering either. */
+    .mapWrapper:has(> [data-testid="clue-panel-body"]) [data-testid="answer-summary"] {
+        left: calc(var(--space-3) + min(360px, 40vw) + var(--space-2));
+        right: calc(var(--space-2) + var(--seeker-touch) + var(--space-2));
+    }
+}
+
+@media (max-width: 719px) {
+    /* One compact surface holds the remaining-area fit control, navigation
+       and any pending/hint row on the idle map. */
+    .mapDock {
+        position: absolute;
+        z-index: 30;
+        right: max(var(--space-2), env(safe-area-inset-right));
+        bottom: calc(var(--space-2) + env(safe-area-inset-bottom, 0px));
+        left: max(var(--space-2), env(safe-area-inset-left));
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        grid-template-areas:
+            "hint hint"
+            "pending pending"
+            "remaining nav";
+        align-items: stretch;
+        overflow: hidden;
+        pointer-events: auto;
+        background: var(--seeker-bg);
+        border: 1px solid var(--seeker-strong);
+        border-radius: var(--seeker-panel-radius);
+        box-shadow: var(--seeker-shadow);
+    }
+
+    .mapDock:has([data-testid="conflict-review"]) {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-areas:
+            "hint"
+            "pending"
+            "remaining"
+            "nav";
+    }
+
+    /* Asking surfaces own the phone interaction area; hide the idle controls
+       and their duplicate pending/Fit badges until the panel closes. */
+    .mapDock[data-asking="true"] {
+        display: none;
+    }
+
+    .mapDock > .dockNav {
+        display: contents;
+    }
+
+    .dockNav [data-testid="ask-hint"] {
+        grid-area: hint;
+        position: relative;
+        max-width: none;
+        padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
+        border: 0;
+        border-bottom: 1px solid var(--seeker-line);
+        border-radius: 0;
+        background: transparent;
+        box-shadow: none;
+        font-size: var(--type-xs);
+        line-height: 1.35;
+    }
+
+    .dockNav [data-testid="ask-hint"]::after {
+        display: none;
+    }
+
+    .dockNav [data-testid="ask-hint"] button {
+        min-width: var(--seeker-touch);
+        min-height: var(--seeker-touch);
+    }
+
+    /* Outrank the standalone floating .nav .pending button so the row spans
+       the dock with only a bottom divider. */
+    .mapDock .dockNav [data-testid="pending-indicator"],
+    .mapDock .dockNav [data-testid="pending-indicator"]:hover {
+        grid-area: pending;
+        max-width: none;
+        min-height: var(--seeker-touch);
+        margin: 0;
+        padding: var(--space-1) var(--space-3);
+        border: 0;
+        border-bottom: 1px solid var(--seeker-line);
+        border-radius: 0;
+        background: transparent;
+        text-align: center;
+    }
+
+    .dockNav [data-testid="nav-bar"] {
+        grid-area: nav;
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 2px;
+        min-width: 0;
+        padding: var(--space-1);
+        border: 0;
+        border-radius: 0;
+        background: transparent;
+        box-shadow: none;
+    }
+
+    .dockNav [data-testid="nav-bar"] button {
+        min-width: 0;
+        padding: 0 var(--space-2);
+        font-size: var(--type-sm);
+    }
+
+    .dockNav [data-testid="nav-bar"] [data-testid="nav-ask"] {
+        min-width: 0;
+    }
+
+    .mapDock > .dockRemaining {
+        grid-area: remaining;
+        position: static;
+        z-index: auto;
+        display: flex;
+        align-self: stretch;
+        gap: 0;
+        min-width: 0;
+    }
+
+    .dockRemaining button[data-testid="remaining-percent"] {
+        min-width: 0;
+        min-height: var(--seeker-touch);
+        height: auto;
+        padding: var(--space-1) var(--space-2);
+        align-items: center;
+        justify-content: center;
+        gap: 0;
+        border: 0;
+        border-right: 1px solid var(--seeker-line);
+        border-radius: 0;
+        background: transparent;
+        box-shadow: none;
+        text-align: center;
+    }
+
+    .dockRemaining button[data-testid="remaining-percent"] strong {
+        font: 700 var(--type-sm)/1.15 var(--seeker-mono);
+        white-space: nowrap;
+    }
+
+    .dockRemaining button[data-testid="remaining-percent"] span {
+        font-size: var(--type-xs);
+        line-height: 1.15;
+        letter-spacing: 0.04em;
+        white-space: nowrap;
+    }
+
+    .dockRemaining button[data-testid="remaining-percent"] > span > span {
+        display: none;
+    }
+
+    .dockRemaining [data-testid="conflict-review"] {
+        min-height: var(--seeker-touch);
+        padding: var(--space-1) var(--space-2);
+        border: 0;
+        border-radius: 0;
+        font-size: var(--type-xs);
+    }
+
+    .mapDock:has([data-testid="conflict-review"]) .dockRemaining button[data-testid="remaining-percent"] {
+        flex: 1;
+        border-right: 1px solid var(--seeker-line);
+    }
+}

@@ -51,7 +51,7 @@ export default test<SeekerAction, undefined, { seeker: typeof seeker }>({
         }
         if (step === 7) {
             expect(snapshot.panelCollapsed, "phone-sheet-collapses").toEqual(true);
-            expect(snapshot.nav.reachable, "nav-reachable-with-sheet-open").toEqual(true);
+            expect(snapshot.nav.reachable, "asking-keeps-map-nav-hidden").toEqual(false);
             expect(
                 (snapshot.panelRect?.top ?? 0) > snapshot.viewport.height / 4,
                 "map-visible-above-sheet"

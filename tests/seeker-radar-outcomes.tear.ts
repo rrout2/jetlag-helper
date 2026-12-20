@@ -71,10 +71,13 @@ export default test<
     }) {
         if (step === 2) {
             expect(snapshot.panel, "radar-open").toEqual("radar");
-            expect(snapshot.preview !== null, "both-outcomes-previewable").toEqual(true);
+            expect(snapshot.locationStatus, "captured-location-pins-origin").toEqual("available");
+            expect(snapshot.draft?.kind === "radar" && snapshot.draft.radius, "default-radius-saved")
+                .toEqual("1");
             expect(snapshot.radarSaveDisabled, "valid-default-can-be-answered").toEqual(false);
         }
         if (step === 3) {
+            expect(snapshot.preview !== null, "both-outcomes-previewable").toEqual(true);
             expect(snapshot.preview?.keep !== null, "inside-share-visible").toEqual(true);
             expect(snapshot.preview?.exclude !== null, "outside-share-visible").toEqual(true);
             expect(
@@ -87,7 +90,7 @@ export default test<
         }
         if (step === 4) {
             expect(snapshot.radarRadiusError, "zero-radius-is-invalid").toEqual(
-                "Enter a positive number of miles."
+                "Enter a positive distance."
             );
             expect(snapshot.radarSaveDisabled, "invalid-radii-cannot-submit").toEqual(true);
             expect(snapshot.clues, "invalid-radius-records-nothing").toEqual(0);

@@ -328,7 +328,7 @@ export default function ThermometerPanel({
                     {direction}
                 </p>
 
-                <div className={guided.summary}>
+                <div className={guided.summary} data-testid="thermometer-endpoints">
                     <div className={guided.summaryRow} data-testid="thermometer-start-status">
                         <span>{liveWalk ? "Start · fixed" : "Start"}</span>
                         {start ? (

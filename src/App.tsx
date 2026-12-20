@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import styles from "./App.module.css";
+import mapControls from "./components/SeekerMap/MapControls.module.css";
 
 import Map, {
     GeolocateControl,
@@ -68,6 +69,7 @@ import {
     type FinalizedQuestion,
 } from "./utils/shareLinks";
 import { buildQuestionMessage } from "./utils/shareMessages";
+import type { HandoffFallbackReason } from "./utils/textHandoff";
 import {
     isAnswerLinkHash,
     resolveAnswerReview,
@@ -176,6 +178,8 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
     const [mapStyle, setMapStyle] = useState<MapStyleId>(DEFAULT_MAP_STYLE);
     const [pendingPreviewAnswer, setPendingPreviewAnswer] =
         useState<QuestionAnswer | null>(null);
+    const [handoffFallback, setHandoffFallback] =
+        useState<HandoffFallbackReason | null>(null);
 
     // One persisted draft slot. Later question types extend its union without
     // changing the storage key or the game state.
@@ -1285,6 +1289,14 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
         (panelView === "pending" ||
             (isQuestionPanelView(panelView) &&
                 pendingDetail?.placement === "saved"));
+    // On phones the idle map dock steps aside while a question or answer
+    // surface owns the floating interaction area.
+    const askingSurface =
+        panelView === "ask" ||
+        isQuestionPanelView(panelView) ||
+        panelView === "pending" ||
+        panelView === "answer-review" ||
+        showingPendingDetail;
     const answerReview = useMemo(
         () => answerReviewInput === null
             ? null
@@ -1390,7 +1402,9 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
               }
             : null;
 
-    const handoff = useTextHandoff(handoffConfig);
+    const handoff = useTextHandoff(handoffConfig, {
+        onFallbackChange: setHandoffFallback,
+    });
 
     const panelMeta = seekerPanelMeta({
         panelView,
@@ -1445,7 +1459,9 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
     return (
         <div className={styles.app}>
             <div
-                className={isPlacingRadar || isPlacingMatching ? `${styles.mapWrapper} ${styles.placingRadar}` : styles.mapWrapper}
+                className={isPlacingRadar || isPlacingMatching
+                    ? `${styles.mapWrapper} ${mapControls.mapWrapper} ${styles.placingRadar}`
+                    : `${styles.mapWrapper} ${mapControls.mapWrapper}`}
                 data-landmark-layers={visibleLayers.join(" ")}
                 data-clue-boundaries={clueBoundariesVisible && hasClueBoundaries ? "on" : "off"}
                 data-thermometer-divider={panelView === "thermometer" && thermometerSideAreas ? "on" : "off"}
@@ -1562,23 +1578,30 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
                 {isPlacingMatching && crosshairMode && (
                     <MapCrosshair center={reticleCenter} />
                 )}
-                <SeekerNav
-                    clueCount={clues.length}
-                    pendingCount={pendingQuestions.length}
-                    askActive={panelView === "ask" ||
-                        isQuestionPanelView(panelView)}
-                    activeView={panelView}
-                    hintVisible={!askHintDismissed && panelView === null}
-                    onDismissHint={dismissAskHint}
-                    onOpen={openNav}
-                />
-                <RemainingAreaBadge
-                    fraction={remaining}
-                    conflict={conflictCauseId !== null}
-                    canFit={searchArea !== null && remaining !== null}
-                    onFit={fitRemainingArea}
-                    onReview={reviewConflict}
-                />
+                <div
+                    className={styles.mapDock}
+                    data-asking={askingSurface ? "true" : "false"}
+                >
+                    <SeekerNav
+                        className={styles.dockNav}
+                        clueCount={clues.length}
+                        pendingCount={pendingQuestions.length}
+                        askActive={panelView === "ask" ||
+                            isQuestionPanelView(panelView)}
+                        activeView={panelView}
+                        hintVisible={!askHintDismissed && panelView === null}
+                        onDismissHint={dismissAskHint}
+                        onOpen={openNav}
+                    />
+                    <RemainingAreaBadge
+                        className={styles.dockRemaining}
+                        fraction={remaining}
+                        conflict={conflictCauseId !== null}
+                        canFit={searchArea !== null && remaining !== null}
+                        onFit={fitRemainingArea}
+                        onReview={reviewConflict}
+                    />
+                </div>
                 {answerSummary && (
                     <AnswerSummary
                         record={answerSummary}
@@ -1603,6 +1626,7 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
                         }
                         onClose={closePanel}
                         placement={placement}
+                        asking={askingSurface}
                     >
                         {panelNotice && (
                             <p
@@ -1617,6 +1641,7 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
                             <PendingQuestionPanel
                                 {...pendingDetailProps}
                                 handoff={handoff}
+                                shareFallback={handoffFallback !== null}
                                 previewAnswer={pendingPreviewAnswer}
                                 previewOutcome={pendingPreviewOutcome}
                                 onPreviewAnswerChange={setPendingPreviewAnswer}

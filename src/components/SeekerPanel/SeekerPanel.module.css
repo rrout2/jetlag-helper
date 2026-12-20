@@ -197,6 +197,38 @@
         padding-top: var(--space-4);
     }
 
+    /* The idle dock is hidden while asking, so the question sheet docks to the
+       safe area and each guided step fits inside the remaining map view. */
+    .sheet[data-asking="true"] {
+        --dock: calc(var(--space-2) + env(safe-area-inset-bottom));
+        max-height: calc(74dvh - var(--space-2) - env(safe-area-inset-bottom));
+    }
+
+    .sheet[data-asking="true"]:not([data-placing]) .head {
+        padding-top: var(--space-3);
+    }
+
+    /* Long question names stay readable in the sheet label without pushing
+       the compact step below the fold. */
+    .sheet[data-asking="true"] .head strong {
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        line-clamp: 2;
+        overflow: hidden;
+    }
+
+    .sheet[data-asking="true"] .body {
+        padding: var(--space-2);
+        /* Guided steps and the bounded fallback field fit the sheet; the
+           sheet itself never scrolls. */
+        overflow-y: hidden;
+    }
+
+    .sheet[data-asking="true"] .body:has([data-testid="pending-panel"] [data-fallback]) {
+        padding-block: var(--space-1);
+    }
+
     .sheet[data-placing] .body {
         padding: var(--space-2);
     }

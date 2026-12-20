@@ -62,13 +62,15 @@ export default test<SeekerAction, WorldState, { seeker: typeof seeker }>({
         }
         if (step === 3) {
             expect(snapshot.panel, "phone-matching-open").toEqual("matching");
-            expect(snapshot.matching?.locationStatus, "denied-gps-explained").toEqual("denied");
+            expect(snapshot.matching?.category, "phone-matching-starts-without-category")
+                .toEqual(null);
             expect(snapshot.crosshair, "crosshair-hidden-until-picking").toEqual(false);
             expect(snapshot.matching?.anchor, "no-point-without-gps-or-pick").toEqual(null);
-            expect(snapshot.nav.reachable, "nav-reachable-before-picking").toEqual(true);
+            expect(snapshot.nav.reachable, "asking-hides-idle-map-nav").toEqual(false);
         }
         if (step === 4) {
             expect(snapshot.matching?.category, "phone-category-selected").toEqual(HOSPITALS);
+            expect(snapshot.matching?.locationStatus, "denied-gps-explained").toEqual("denied");
             expect(snapshot.matching?.name, "no-proposal-without-a-point").toEqual(null);
         }
         if (step === 5) {

@@ -81,3 +81,25 @@
     background: var(--seeker-hover);
     cursor: pointer;
 }
+
+@media (max-width: 719px) {
+    :global([data-asking="true"]) .guide {
+        margin-bottom: 0;
+    }
+
+    :global([data-asking="true"]) .steps {
+        margin-bottom: var(--space-1);
+    }
+
+    :global([data-asking="true"]) .steps li {
+        box-sizing: border-box;
+    }
+
+    :global([data-asking="true"]) .segments {
+        margin-bottom: 2px;
+    }
+
+    :global([data-asking="true"]) .guide h3 {
+        font-size: var(--type-sm);
+    }
+}

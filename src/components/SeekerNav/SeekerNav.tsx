@@ -13,6 +13,7 @@ export type SeekerNavProps = {
     hintVisible: boolean;
     onDismissHint: () => void;
     onOpen: (view: SeekerNavView) => void;
+    className?: string;
 };
 
 export default function SeekerNav({
@@ -23,9 +24,11 @@ export default function SeekerNav({
     hintVisible,
     onDismissHint,
     onOpen,
+    className,
 }: SeekerNavProps) {
+    const rootClassName = className ? `${styles.nav} ${className}` : styles.nav;
     return (
-        <nav className={styles.nav} aria-label="Seeker map">
+        <nav className={rootClassName} aria-label="Seeker map">
             {hintVisible && (
                 <div className={styles.hint} data-testid="ask-hint">
                     <span>

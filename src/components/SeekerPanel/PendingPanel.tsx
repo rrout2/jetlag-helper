@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useNarrowViewport } from "../../utils/pointPlacement";
 import {
     pendingAnswerLabels,
     pendingQuestionDetail,
@@ -101,6 +102,8 @@ const PROMPTS = ["Choose the Hider’s answer", "Check the map effect"];
 
 export type PendingQuestionPanelProps = {
     handoff?: React.ReactNode;
+    /** The selectable share fallback is currently shown inside the handoff. */
+    shareFallback?: boolean;
     pending: PendingQuestion;
     onAnswer: (answer: QuestionAnswer) => void;
     onDiscard: () => void;
@@ -121,6 +124,7 @@ export type PendingQuestionPanelProps = {
  */
 export default function PendingQuestionPanel({
     handoff,
+    shareFallback = false,
     pending,
     onAnswer,
     onDiscard,
@@ -131,9 +135,11 @@ export default function PendingQuestionPanel({
     previewOutcome = null,
     onPreviewAnswerChange,
 }: PendingQuestionPanelProps) {
+    const narrow = useNarrowViewport();
     const title = pendingQuestionTitle(pending.question);
     const answers = pendingAnswerLabels(pending.question);
     const [step, setStep] = useState<"question" | "answer" | "impact">("question");
+    const fallbackStep = shareFallback && step === "question";
 
     useEffect(() => {
         setStep("question");
@@ -159,7 +165,7 @@ export default function PendingQuestionPanel({
             data-pending-kind={pending.question.kind}
             data-preview-answer={previewAnswer ?? undefined}
         >
-            {replacementNotice && (
+            {replacementNotice && !fallbackStep && (
                 <p
                     className={panelStyles.conflict}
                     role="status"
@@ -172,13 +178,13 @@ export default function PendingQuestionPanel({
                 <GuidedStep steps={STEPS} current={step === "answer" ? 0 : 1} onStep={changeStep}
                     prompt={PROMPTS[step === "answer" ? 0 : 1]} />
             )}
-            {step !== "impact" && <div className={styles.card}>
-                <strong className={styles.cardTitle}>{title}</strong>
+            {step !== "impact" && !fallbackStep && <div className={styles.card}>
+                {!narrow && <strong className={styles.cardTitle}>{title}</strong>}
                 <span className={styles.cardLine} data-testid="pending-panel-detail">
                     {pendingQuestionDetail(pending.question)}
                 </span>
             </div>}
-            {step === "question" && <p className={styles.hint} data-testid="pending-panel-hint">
+            {step === "question" && !fallbackStep && <p className={styles.hint} data-testid="pending-panel-hint">
                 Asked {askedAtText(pending.askedAt)}
             </p>}
             {step === "answer" && (
@@ -272,16 +278,18 @@ export default function PendingQuestionPanel({
                     <ReviewIcon name="trash" />
                     <span>Discard</span>
                 </button>
-                <button
-                    type="button"
-                    className={styles.textButton}
-                    onClick={onClose}
-                    aria-label="Back to map"
-                    data-testid="pending-panel-close"
-                >
-                    <ReviewIcon name="back" />
-                    <span>Map</span>
-                </button>
+                {!narrow && (
+                    <button
+                        type="button"
+                        className={styles.textButton}
+                        onClick={onClose}
+                        aria-label="Back to map"
+                        data-testid="pending-panel-close"
+                    >
+                        <ReviewIcon name="back" />
+                        <span>Map</span>
+                    </button>
+                )}
             </div>}
         </div>
     );

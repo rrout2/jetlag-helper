@@ -12,6 +12,7 @@ import {
     HANDOFF_UNAVAILABLE,
     createBrowserHandoffAdapters,
     createTextHandoffController,
+    type HandoffFallbackReason,
     type TextHandoffTransport,
 } from "../../utils/textHandoff";
 import panelStyles from "../SeekerPanel/panel.module.css";
@@ -52,7 +53,13 @@ export type TextHandoffProps = {
  */
 // The Seeker moves controls from Preview to Awaiting answer during prepare.
 // Keep the controller in the owner so changing sheets cannot cancel that share.
-export function useTextHandoff(props: TextHandoffProps | null) {
+export function useTextHandoff(
+    props: TextHandoffProps | null,
+    options?: {
+        /** Notifies the owner when the selectable fallback appears or clears. */
+        onFallbackChange?: (fallback: HandoffFallbackReason | null) => void;
+    }
+) {
     const {
         shareKey,
         shareLabel,
@@ -64,8 +71,18 @@ export function useTextHandoff(props: TextHandoffProps | null) {
         testId = "text-handoff",
         className,
     } = props ?? { shareKey: null, shareLabel: "", prepare: () => "" };
-    const latest = useRef({ prepare, prepareErrorMessage, transport });
-    latest.current = { prepare, prepareErrorMessage, transport };
+    const latest = useRef({
+        prepare,
+        prepareErrorMessage,
+        transport,
+        onFallbackChange: options?.onFallbackChange,
+    });
+    latest.current = {
+        prepare,
+        prepareErrorMessage,
+        transport,
+        onFallbackChange: options?.onFallbackChange,
+    };
 
     const [controller] = useState(() => {
         const browser = createBrowserHandoffAdapters();
@@ -130,8 +147,12 @@ export function useTextHandoff(props: TextHandoffProps | null) {
     useLayoutEffect(() => {
         if (lastFocusToken.current === state.focusMessage) return;
         lastFocusToken.current = state.focusMessage;
-        messageRef.current?.focus();
+        messageRef.current?.focus({ preventScroll: true });
     }, [state.focusMessage]);
+
+    useLayoutEffect(() => {
+        latest.current.onFallbackChange?.(state.fallback);
+    }, [state.fallback]);
 
     if (!props) return null;
     const busy = state.phase !== "idle";

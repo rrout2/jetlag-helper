@@ -338,7 +338,9 @@ export function questionFormsForClue(
             ...state,
             radarCenter: clue.center,
             radarRadius: String(clue.radiusMiles),
-            isPlacingRadar: true,
+            // Editing starts at the recorded center; the seeker explicitly
+            // chooses Re-pin instead of being dropped into map placement.
+            isPlacingRadar: false,
             isPlacingMatching: false,
             thermometerPlacing: null,
         };

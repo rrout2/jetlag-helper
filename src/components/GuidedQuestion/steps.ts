@@ -130,6 +130,18 @@ export function initialMatchingStep(): MatchingStepId {
     return "category";
 }
 
+export type RadarStartState = {
+    editing: boolean;
+};
+
+/**
+ * Editing a recorded Radar clue starts on its saved center so the seeker can
+ * confirm or re-pin it. New questions and pending corrections start at radius.
+ */
+export function initialRadarStep({ editing }: RadarStartState): RadarStepId {
+    return editing ? "origin" : "radius";
+}
+
 export type ThermometerStartState = {
     liveWalk: boolean;
     walkConfirmed: boolean;

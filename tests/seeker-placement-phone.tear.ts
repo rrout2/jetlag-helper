@@ -74,7 +74,7 @@ function draftPoint(
 
 function placementGeometryIsClear(snapshot: PlacementSnapshot): boolean {
     const { crosshair, panelRect, navRect, pendingRect, buttons, viewport } = snapshot;
-    if (!crosshair || !panelRect || !navRect) return false;
+    if (!crosshair || !panelRect) return false;
     const screen = { left: 0, top: 0, right: viewport.width, bottom: viewport.height };
     const reticleOnScreen =
         crosshair.left >= screen.left &&
@@ -84,7 +84,9 @@ function placementGeometryIsClear(snapshot: PlacementSnapshot): boolean {
     const reticleCompact = crosshair.width > 0 && crosshair.width <= 44 &&
         crosshair.height > 0 && crosshair.height <= 44;
     const reticleClearOfSheet = crosshair.bottom <= panelRect.top;
-    const sheetClearOfNav = panelRect.bottom <= navRect.top + 0.25;
+    // Asking surfaces hide the phone map dock, so the nav only needs clearing
+    // while it is actually rendered.
+    const sheetClearOfNav = !navRect || panelRect.bottom <= navRect.top + 0.25;
     const sheetClearOfPending = !pendingRect || !intersects(panelRect, pendingRect);
     const noUiOverlap = snapshot.crosshairOverlaps.length === 0;
     const confirm = buttons.find((button) => button.testId.endsWith("-confirm-crosshair"));
@@ -99,7 +101,7 @@ function placementGeometryIsClear(snapshot: PlacementSnapshot): boolean {
                 button.top >= screen.top &&
                 button.bottom <= screen.bottom &&
                 button.hit &&
-                !intersects(button, navRect) &&
+                (!navRect || !intersects(button, navRect)) &&
                 (!pendingRect || !intersects(button, pendingRect))
         );
     return reticleOnScreen &&

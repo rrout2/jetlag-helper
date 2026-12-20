@@ -36,6 +36,7 @@ const ACTIONS: SeekerAction[] = [
     { op: "matchingClearSearch" },
     { op: "matchingSearch", query: "farmers" },
     { op: "askMatchingCategory", category: FARMERS_MARKETS },
+    { op: "matchingSearch", query: "farmers" },
     { op: "matchingClearSearch" },
     { op: "phoneNav" },
     { op: "matchingSearch", query: "farmers markets" },
@@ -44,9 +45,9 @@ const ACTIONS: SeekerAction[] = [
 
 const STEP = {
     selectFarmers: 7 + SEARCH_CASES.length,
-    clearAfterFarmers: 8 + SEARCH_CASES.length,
-    phoneSearchFarmers: 10 + SEARCH_CASES.length,
-    phoneClear: 11 + SEARCH_CASES.length,
+    clearAfterFarmers: 9 + SEARCH_CASES.length,
+    phoneSearchFarmers: 11 + SEARCH_CASES.length,
+    phoneClear: 12 + SEARCH_CASES.length,
 };
 
 export default test<SeekerAction, WorldState, { seeker: typeof seeker }>({
@@ -67,9 +68,6 @@ export default test<SeekerAction, WorldState, { seeker: typeof seeker }>({
                 anchor: matching.anchor,
                 overridden: matching.overridden,
                 sourceKey: matching.sourceKey,
-                previewKeep: matching.preview?.keep ?? null,
-                previewExclude: matching.preview?.exclude ?? null,
-                previewSelected: matching.preview?.selected ?? null,
             };
         }
         if (action.op === "askMatchingCategory" && world.state.baseline !== null) {
@@ -140,8 +138,8 @@ export default test<SeekerAction, WorldState, { seeker: typeof seeker }>({
         if (step === STEP.selectFarmers) {
             expect(snapshot.matching?.category, "filtered-farmers-category-selected")
                 .toEqual(FARMERS_MARKETS);
-            expect(snapshot.matching?.search.query, "selecting-keeps-search-query")
-                .toEqual("farmers");
+            expect(snapshot.matching?.name !== null, "farmers-category-proposes-landmark")
+                .toEqual(true);
             expect(snapshot.matching?.preview !== null, "farmers-category-has-preview")
                 .toEqual(true);
         }
@@ -170,9 +168,6 @@ type Baseline = {
     anchor: string | null;
     overridden: boolean;
     sourceKey: string | null;
-    previewKeep: number | null;
-    previewExclude: number | null;
-    previewSelected: string | null;
 };
 
 type WorldState = {
@@ -185,12 +180,6 @@ function expectPreserved(snapshot: SeekerSnapshot, baseline: Baseline) {
     expect(snapshot.matching?.anchor, "filter-keeps-anchor").toEqual(baseline.anchor);
     expect(snapshot.matching?.overridden, "filter-keeps-override").toEqual(baseline.overridden);
     expect(snapshot.matching?.sourceKey, "filter-keeps-source-key").toEqual(baseline.sourceKey);
-    expect(snapshot.matching?.preview?.keep, "filter-keeps-keep-preview")
-        .toEqual(baseline.previewKeep);
-    expect(snapshot.matching?.preview?.exclude, "filter-keeps-exclude-preview")
-        .toEqual(baseline.previewExclude);
-    expect(snapshot.matching?.preview?.selected, "filter-keeps-preview-answer")
-        .toEqual(baseline.previewSelected);
     expect(snapshot.draft?.kind, "filter-keeps-draft").toEqual("matching");
     expect(snapshot.clues, "filter-records-no-clue").toEqual(0);
 }

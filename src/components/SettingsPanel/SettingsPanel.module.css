@@ -1,4 +1,6 @@
 .panel.panel {
+    box-sizing: border-box;
+    max-width: calc(100vw - var(--space-8));
     color-scheme: dark;
     background: var(--seeker-solid);
     color: var(--seeker-ink);
@@ -10,7 +12,17 @@
 
 .panel.popover {
     padding: var(--space-4);
-    width: 320px;
+    width: min(
+        320px,
+        calc(
+            100vw - var(--space-8) - env(safe-area-inset-left, 0px) -
+                env(safe-area-inset-right, 0px)
+        )
+    );
+    max-width: calc(
+        100vw - var(--space-8) - env(safe-area-inset-left, 0px) -
+            env(safe-area-inset-right, 0px)
+    );
     max-height: 80dvh;
     overflow-y: auto;
 }
@@ -25,6 +37,7 @@
 .archiveDetails {
     color: var(--seeker-muted);
     font: var(--type-sm)/1.4 var(--seeker-font);
+    overflow-wrap: anywhere;
 }
 
 .panel hr {
@@ -43,6 +56,7 @@
 }
 
 .settingsContent {
+    min-width: 0;
     gap: var(--space-3);
 }
 
@@ -106,6 +120,7 @@
 
 .styleSelect,
 .panel button {
+    max-width: 100%;
     min-height: var(--seeker-touch);
     padding: var(--space-2) var(--space-3);
     border: 1px solid var(--seeker-strong);
@@ -115,6 +130,7 @@
     font: 600 var(--type-sm)/1.3 var(--seeker-font);
     text-transform: none;
     box-shadow: none;
+    overflow-wrap: anywhere;
     cursor: pointer;
 }
 
@@ -185,4 +201,5 @@
 
 .archiveActions button {
     flex: 1;
+    min-width: 0;
 }

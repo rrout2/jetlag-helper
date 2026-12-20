@@ -112,9 +112,110 @@ export type ManualThermometerSnapshot = {
 };
 
 const PANEL = '[data-testid="clue-panel-body"]';
+const RADAR_FORM = '[data-testid="radar-form"]';
+const THERMOMETER_PANEL = '[data-testid="thermometer-panel"]';
+const FINISH_STEPS = ["actions", "share", "manual", "confirm"];
+const BASE_STEPS = ["distance", "start", "finish", "preview"] as const;
+const STEP_LABELS: Record<(typeof BASE_STEPS)[number], string> = {
+    distance: "Distance",
+    start: "Start",
+    finish: "Finish",
+    preview: "Preview",
+};
 const START_POINT = { x: 520, y: 180 };
 const FINISH_POINT = { x: 620, y: 420 };
 const GPS_POINT = { latitude: 37.7749, longitude: -122.4194 };
+
+async function guidedStep(
+    page: Page,
+    rootSelector = THERMOMETER_PANEL
+): Promise<string | null> {
+    if (!(await page.locator(rootSelector).count())) return null;
+    return page.locator(rootSelector).getAttribute("data-guided-step");
+}
+
+async function waitGuidedStep(
+    page: Page,
+    step: string,
+    rootSelector = THERMOMETER_PANEL
+) {
+    await page.locator(`${rootSelector}[data-guided-step="${step}"]`).waitFor();
+}
+
+async function waitGuidedStepChange(
+    page: Page,
+    previous: string | null,
+    rootSelector = THERMOMETER_PANEL
+) {
+    await page.waitForFunction(([selector, oldStep]) => {
+        const root = document.querySelector(selector);
+        return Boolean(root && root.getAttribute("data-guided-step") !== oldStep);
+    }, [rootSelector, previous]);
+}
+
+async function clickWhenEnabled(page: Page, testId: string) {
+    await page.waitForFunction((id) => {
+        const button = document.querySelector(
+            `[data-testid="${id}"]`
+        ) as HTMLButtonElement | null;
+        return Boolean(button && !button.disabled);
+    }, testId);
+    await page.getByTestId(testId).click();
+}
+
+async function backToPreview(page: Page) {
+    for (let attempt = 0; attempt < 8; attempt++) {
+        const step = await guidedStep(page);
+        if (step === "preview") return;
+        if (!step || !FINISH_STEPS.includes(step)) return;
+        const back = page.locator(`${THERMOMETER_PANEL} button[aria-label^="Back to "]`);
+        if (!(await back.count())) break;
+        await back.first().click();
+        await waitGuidedStepChange(page, step);
+    }
+    throw new Error("Could not return the Thermometer panel to preview.");
+}
+
+async function goToBaseStep(page: Page, target: (typeof BASE_STEPS)[number]) {
+    let step = await guidedStep(page);
+    if (!step) throw new Error("The Thermometer panel is not open.");
+    if (FINISH_STEPS.includes(step)) {
+        await backToPreview(page);
+        step = await guidedStep(page);
+    }
+    if (step === target) return;
+    if (!step || !BASE_STEPS.includes(step as (typeof BASE_STEPS)[number])) {
+        throw new Error(`Unknown Thermometer guided step ${step}.`);
+    }
+    const currentIndex = BASE_STEPS.indexOf(step as (typeof BASE_STEPS)[number]);
+    const targetIndex = BASE_STEPS.indexOf(target);
+    if (targetIndex < currentIndex) {
+        await page
+            .locator(`${THERMOMETER_PANEL} button[aria-label="Edit ${STEP_LABELS[target]}"]`)
+            .click();
+        await waitGuidedStep(page, target);
+        return;
+    }
+    for (let attempt = 0; attempt < 10; attempt++) {
+        const current = await guidedStep(page);
+        if (current === target) return;
+        if (current === "distance") {
+            await clickWhenEnabled(page, "thermometer-distance-continue");
+            await waitGuidedStepChange(page, "distance");
+        } else if (current === "start") {
+            await clickWhenEnabled(page, "thermometer-confirm-start");
+            await waitGuidedStepChange(page, "start");
+        } else if (current === "finish") {
+            await clickWhenEnabled(page, "thermometer-confirm-finish-location");
+            await waitGuidedStepChange(page, "finish");
+        } else if (current && FINISH_STEPS.includes(current)) {
+            await backToPreview(page);
+        } else {
+            throw new Error(`Cannot advance the Thermometer panel from ${current}.`);
+        }
+    }
+    throw new Error(`Could not reach the Thermometer ${target} step.`);
+}
 
 function percentValue(text: string | null | undefined): number | null {
     const match = /([<>]?[\d.]+)%/.exec(text ?? "");
@@ -179,6 +280,9 @@ async function openRadar(page: Page) {
 
 async function createRadarDraft(page: Page) {
     await openRadar(page);
+    await waitGuidedStep(page, "radius", RADAR_FORM);
+    await clickWhenEnabled(page, "radar-radius-continue");
+    await waitGuidedStep(page, "origin", RADAR_FORM);
     await page.getByTestId("radar-pick-map").click();
     await page.getByTestId("radar-directions").filter({ hasText: "Click the map" }).waitFor();
     await page.mouse.click(650, 140);
@@ -188,6 +292,7 @@ async function createRadarDraft(page: Page) {
 }
 
 async function startWalk(page: Page) {
+    await goToBaseStep(page, "start");
     const button = page.getByTestId("thermometer-start-walk");
     await button.waitFor();
     await page.waitForFunction((selector) => {
@@ -195,26 +300,44 @@ async function startWalk(page: Page) {
     }, '[data-testid="thermometer-start-walk"]');
     await button.click();
     await page.getByTestId("thermometer-progress").waitFor();
+    await waitGuidedStep(page, "finish");
 }
 
 async function confirmFinish(page: Page) {
+    if ((await guidedStep(page)) !== "finish") {
+        await goToBaseStep(page, "finish");
+    }
+    await page.waitForFunction(() => {
+        const button = document.querySelector<HTMLButtonElement>(
+            '[data-testid="thermometer-confirm-finish"]'
+        );
+        return Boolean(button && !button.disabled);
+    });
     await page.getByTestId("thermometer-confirm-finish").click();
     await page.getByTestId("thermometer-adjust-finish").waitFor();
+    await waitGuidedStep(page, "preview");
 }
 
 async function adjustFinish(page: Page) {
     await page.getByTestId("thermometer-adjust-finish").click();
     await page.getByTestId("thermometer-confirm-finish").waitFor();
+    await waitGuidedStep(page, "finish");
 }
 
 async function cancelWalk(page: Page) {
     await page.getByTestId("thermometer-cancel-walk").click();
-    await page.getByTestId("thermometer-start-walk").waitFor();
+    await waitGuidedStep(page, "distance");
 }
 
 async function setAside(page: Page) {
-    await page.getByTestId("thermometer-set-aside").click();
+    if ((await guidedStep(page)) !== "preview") {
+        await goToBaseStep(page, "preview");
+    }
+    await clickWhenEnabled(page, "guided-preview-continue");
+    await waitGuidedStep(page, "actions");
+    await clickWhenEnabled(page, "thermometer-set-aside");
     await page.locator(PANEL).waitFor({ state: "detached" });
+    await page.getByTestId("pending-indicator").waitFor();
 }
 
 async function moveLocation(
@@ -251,6 +374,8 @@ async function placeEndpoint(
     endpoint: "start" | "finish",
     at: { x: number; y: number }
 ) {
+    await goToBaseStep(page, endpoint);
+    const liveWalk = (await page.getByTestId("thermometer-progress").count()) > 0;
     const button = page.getByTestId(`thermometer-place-${endpoint}`);
     // A rejected coincident click leaves the endpoint in placement mode, so
     // clicking the button again would cancel it. Only start a new pick when
@@ -263,10 +388,26 @@ async function placeEndpoint(
         .filter({ hasText: `Click the map to place the ${endpoint}` })
         .waitFor();
     await page.mouse.click(at.x, at.y);
-    await page.getByTestId(`thermometer-${endpoint}-pin`).waitFor();
+    if (endpoint === "start") {
+        await page.getByTestId("thermometer-confirm-start").waitFor();
+        return;
+    }
+    if (liveWalk) {
+        await page.getByTestId("thermometer-finish-pin").waitFor();
+        return;
+    }
+    await page.waitForFunction(() => {
+        const confirm = document.querySelector<HTMLButtonElement>(
+            '[data-testid="thermometer-confirm-finish-location"]'
+        );
+        return Boolean(confirm && !confirm.disabled);
+    });
+    await clickWhenEnabled(page, "thermometer-confirm-finish-location");
+    await waitGuidedStepChange(page, "finish");
 }
 
 async function placeFinishAtStart(page: Page) {
+    await goToBaseStep(page, "finish");
     await page.getByTestId("thermometer-place-finish").click();
     await page
         .getByTestId("thermometer-directions")
@@ -277,11 +418,63 @@ async function placeFinishAtStart(page: Page) {
 }
 
 async function answer(page: Page, direction: "keep" | "exclude") {
-    await page
-        .getByTestId(direction === "keep" ? "thermometer-save-hotter" : "thermometer-save-colder")
-        .click();
+    if ((await guidedStep(page)) !== "preview") {
+        await goToBaseStep(page, "preview");
+    }
+    await clickWhenEnabled(page, "guided-preview-continue");
+    await waitGuidedStep(page, "actions");
+    await page.getByTestId("record-manually").click();
+    await waitGuidedStep(page, "manual");
+    await page.getByTestId(`guided-manual-${direction}`).click();
+    await waitGuidedStep(page, "confirm");
+    await clickWhenEnabled(
+        page,
+        direction === "keep" ? "thermometer-save-hotter" : "thermometer-save-colder"
+    );
     await page.getByTestId("answer-summary").waitFor();
     await page.locator(PANEL).waitFor({ state: "detached" });
+}
+
+async function setTargetPreset(page: Page, miles: number) {
+    await goToBaseStep(page, "distance");
+    await page
+        .locator(`[data-testid="thermometer-target"][data-target-miles="${miles}"]`)
+        .click();
+    await waitGuidedStepChange(page, "distance");
+    if ((await guidedStep(page)) !== "start") return;
+    const startPinned = (await page.getByTestId("thermometer-start-pin").count()) > 0;
+    const finishPinned = (await page.getByTestId("thermometer-finish-pin").count()) > 0;
+    if (!startPinned || !finishPinned) return;
+    await clickWhenEnabled(page, "thermometer-confirm-start");
+    await waitGuidedStepChange(page, "start");
+    if ((await guidedStep(page)) === "finish") {
+        await clickWhenEnabled(page, "thermometer-confirm-finish-location");
+        await waitGuidedStepChange(page, "finish");
+    }
+}
+
+async function setTargetCustom(page: Page, miles: string) {
+    await goToBaseStep(page, "distance");
+    await page.getByTestId("thermometer-target-input").fill(miles);
+    await page.waitForFunction((value) => {
+        const input = document.querySelector<HTMLInputElement>(
+            '[data-testid="thermometer-target-input"]'
+        );
+        return input?.value === value;
+    }, miles);
+}
+
+async function selectPreview(page: Page, direction: "keep" | "exclude") {
+    if ((await guidedStep(page)) !== "preview") {
+        await goToBaseStep(page, "preview");
+    }
+    await page.getByTestId(`thermometer-preview-${direction}`).click();
+    await page.waitForFunction((wanted) => {
+        const button = document.querySelector(
+            `[data-testid="thermometer-preview-${wanted}"]`
+        );
+        return button?.getAttribute("aria-pressed") === "true";
+    }, direction);
 }
 
 async function undo(page: Page) {
@@ -316,6 +509,18 @@ async function discard(page: Page) {
 }
 
 async function phoneBeginPlace(page: Page, endpoint: "start" | "finish") {
+    if (endpoint === "start") {
+        if ((await guidedStep(page)) !== "start") {
+            await goToBaseStep(page, "start");
+        }
+    } else if ((await guidedStep(page)) === "start") {
+        // The crosshair confirmation normally advances to finish; if the
+        // start step is still mounted, confirm it before picking the finish.
+        await clickWhenEnabled(page, "thermometer-confirm-start");
+        await waitGuidedStep(page, "finish");
+    } else if ((await guidedStep(page)) !== "finish") {
+        await goToBaseStep(page, "finish");
+    }
     await page.getByTestId(`thermometer-place-${endpoint}`).click();
     await page.getByTestId("thermometer-crosshair").waitFor();
     await page.getByTestId("thermometer-confirm-crosshair").waitFor();
@@ -336,6 +541,12 @@ async function phoneConfirm(
     }
     await page.getByTestId("thermometer-confirm-crosshair").click();
     await page.getByTestId(`thermometer-${endpoint}-pin`).waitFor();
+    if (endpoint === "start") {
+        await waitGuidedStep(page, "finish");
+    } else {
+        const liveWalk = (await page.getByTestId("thermometer-progress").count()) > 0;
+        await waitGuidedStep(page, liveWalk ? "finish" : "preview");
+    }
 }
 
 export const manualThermometer = host<
@@ -398,14 +609,10 @@ export const manualThermometer = host<
                 await setAside(page);
                 break;
             case "setTargetPreset":
-                await page
-                    .locator(
-                        `[data-testid="thermometer-target"][data-target-miles="${action.miles}"]`
-                    )
-                    .click();
+                await setTargetPreset(page, action.miles);
                 break;
             case "setTargetCustom":
-                await page.getByTestId("thermometer-target-input").fill(action.miles);
+                await setTargetCustom(page, action.miles);
                 break;
             case "placeStart":
                 await placeEndpoint(page, "start", action.at ?? START_POINT);
@@ -417,9 +624,7 @@ export const manualThermometer = host<
                 await placeFinishAtStart(page);
                 break;
             case "selectPreview":
-                await page
-                    .getByTestId(`thermometer-preview-${action.answer}`)
-                    .click();
+                await selectPreview(page, action.answer);
                 break;
             case "answer":
                 await answer(page, action.answer);
@@ -476,14 +681,43 @@ export const manualThermometer = host<
                 ?.getAttribute("data-testid")
                 ?.replace("thermometer-preview-", "") ?? null;
             const summaryEl = document.querySelector('[data-testid="answer-summary"]');
-            const hotter = document.querySelector<HTMLButtonElement>(
-                '[data-testid="thermometer-save-hotter"]'
-            );
-            const colder = document.querySelector<HTMLButtonElement>(
-                '[data-testid="thermometer-save-colder"]'
-            );
             const text = (selector: string) =>
                 document.querySelector(selector)?.textContent?.replace(/\s+/g, " ").trim() ?? null;
+            const startPinned = Boolean(
+                document.querySelector('[data-testid="thermometer-start-pin"]')
+            );
+            const finishPinned = Boolean(
+                document.querySelector('[data-testid="thermometer-finish-pin"]')
+            );
+            const startStatusText = text('[data-testid="thermometer-start-status"]');
+            const finishStatusText = text('[data-testid="thermometer-finish-status"]');
+            const guidedRoot = document.querySelector('[data-testid="thermometer-panel"]');
+            const guidedStep = guidedRoot?.getAttribute("data-guided-step") ?? null;
+            let answerDisabled: boolean;
+            if (guidedStep === "preview") {
+                const continueButton = document.querySelector<HTMLButtonElement>(
+                    '[data-testid="guided-preview-continue"]'
+                );
+                answerDisabled = !continueButton || continueButton.disabled;
+            } else if (
+                guidedStep !== null &&
+                ["actions", "share", "manual", "confirm"].includes(guidedStep)
+            ) {
+                const answerControls = Array.from(
+                    document.querySelectorAll<HTMLButtonElement>(
+                        '[data-testid="record-manually"], ' +
+                            '[data-testid="guided-manual-keep"], ' +
+                            '[data-testid="guided-manual-exclude"], ' +
+                            '[data-testid="thermometer-save-hotter"], ' +
+                            '[data-testid="thermometer-save-colder"]'
+                    )
+                );
+                answerDisabled =
+                    answerControls.length === 0 ||
+                    !answerControls.some((button) => !button.disabled);
+            } else {
+                answerDisabled = true;
+            }
             const progressText = text('[data-testid="thermometer-progress"]');
             const progressMatch = /([\d.]+) mi/.exec(progressText ?? "");
             return {
@@ -535,10 +769,10 @@ export const manualThermometer = host<
                 answers: clues.map((clue) => clue.answer),
                 labels: clues.map((clue) => clue.label),
                 remainingText: text('[data-testid="remaining-percent"]'),
-                startPinned: Boolean(document.querySelector('[data-testid="thermometer-start-pin"]')),
-                finishPinned: Boolean(document.querySelector('[data-testid="thermometer-finish-pin"]')),
-                startStatus: text('[data-testid="thermometer-start-status"]'),
-                finishStatus: text('[data-testid="thermometer-finish-status"]'),
+                startPinned,
+                finishPinned,
+                startStatus: startStatusText ?? (startPinned ? "Start pinned" : "Start not pinned"),
+                finishStatus: finishStatusText ?? (finishPinned ? "Finish pinned" : "Finish not pinned"),
                 divider:
                     document
                         .querySelector("[data-thermometer-divider]")
@@ -549,7 +783,7 @@ export const manualThermometer = host<
                 ),
                 error: text('[data-testid="thermometer-error"]'),
                 targetError: text('[data-testid="thermometer-target-error"]'),
-                answerDisabled: Boolean(hotter?.disabled || colder?.disabled),
+                answerDisabled,
                 preview: previewRoot
                     ? { keep: share("keep"), exclude: share("exclude"), selected }
                     : null,

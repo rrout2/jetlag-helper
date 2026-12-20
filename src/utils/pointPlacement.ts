@@ -53,25 +53,51 @@ export function readMapPoint(
     return { longitude: point.lng, latitude: point.lat };
 }
 
-export function prefersCrosshairPlacement(): boolean {
+export function matchesMedia(query: string): boolean {
     return typeof window !== "undefined" &&
         typeof window.matchMedia === "function" &&
-        window.matchMedia(CROSSHAIR_VIEWPORT_QUERY).matches;
+        window.matchMedia(query).matches;
 }
 
-export function useCrosshairPlacement(): boolean {
-    const [crosshair, setCrosshair] = useState(prefersCrosshairPlacement);
+export function useMediaQuery(query: string): boolean {
+    const [matches, setMatches] = useState(() => matchesMedia(query));
 
     useEffect(() => {
         if (typeof window.matchMedia !== "function") return;
-        const query = window.matchMedia(CROSSHAIR_VIEWPORT_QUERY);
-        const update = () => setCrosshair(query.matches);
+        const media = window.matchMedia(query);
+        const update = () => setMatches(media.matches);
         update();
-        query.addEventListener("change", update);
-        return () => query.removeEventListener("change", update);
-    }, []);
+        media.addEventListener("change", update);
+        return () => media.removeEventListener("change", update);
+    }, [query]);
 
-    return crosshair;
+    return matches;
+}
+
+export function prefersCrosshairPlacement(): boolean {
+    return matchesMedia(CROSSHAIR_VIEWPORT_QUERY);
+}
+
+export function useCrosshairPlacement(): boolean {
+    return useMediaQuery(CROSSHAIR_VIEWPORT_QUERY);
+}
+
+/** Phone-width layout; shared by the bottom sheet and compact controls. */
+export const NARROW_VIEWPORT_QUERY = "(max-width: 719px)";
+
+export function useNarrowViewport(): boolean {
+    return useMediaQuery(NARROW_VIEWPORT_QUERY);
+}
+
+/**
+ * Short phone viewports where the Matching category grid must page instead of
+ * scrolling inside the guided sheet.
+ */
+export const NARROW_SHORT_VIEWPORT_QUERY =
+    "(max-width: 719px) and (max-height: 780px)";
+
+export function useNarrowShortViewport(): boolean {
+    return useMediaQuery(NARROW_SHORT_VIEWPORT_QUERY);
 }
 
 export function requestCurrentPoint(

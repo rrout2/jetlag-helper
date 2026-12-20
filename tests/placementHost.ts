@@ -1,6 +1,7 @@
 import { host } from "@anomaly/tear/mbt";
 import type { Browser, Page } from "playwright-core";
 
+import { LANDMARK_LAYERS } from "../src/consts/mapLayers";
 import { DRAFT_STORAGE_KEY, type QuestionDraft } from "../src/utils/questionDraft";
 import {
     configureGeolocation,
@@ -65,7 +66,153 @@ export type PlacementSnapshot = {
 };
 
 const PANEL = '[data-testid="clue-panel-body"]';
+const RADAR_FORM = '[data-testid="radar-form"]';
+const MATCHING_PANEL = '[data-testid="matching-panel"]';
+const THERMOMETER_PANEL = '[data-testid="thermometer-panel"]';
+const FINISH_STEPS = ["actions", "share", "manual", "confirm"];
 const GPS_POINT = { latitude: 37.7749, longitude: -122.4194 };
+
+async function guidedStep(page: Page, rootSelector: string): Promise<string | null> {
+    if (!(await page.locator(rootSelector).count())) return null;
+    return page.locator(rootSelector).getAttribute("data-guided-step");
+}
+
+async function waitGuidedStep(page: Page, rootSelector: string, step: string) {
+    await page.locator(`${rootSelector}[data-guided-step="${step}"]`).waitFor();
+}
+
+async function waitGuidedStepChange(
+    page: Page,
+    rootSelector: string,
+    previous: string | null
+) {
+    await page.waitForFunction(([selector, oldStep]) => {
+        const root = document.querySelector(selector);
+        return Boolean(root && root.getAttribute("data-guided-step") !== oldStep);
+    }, [rootSelector, previous]);
+}
+
+async function clickWhenEnabled(page: Page, testId: string) {
+    await page.waitForFunction((id) => {
+        const button = document.querySelector(
+            `[data-testid="${id}"]`
+        ) as HTMLButtonElement | null;
+        return Boolean(button && !button.disabled);
+    }, testId);
+    await page.getByTestId(testId).click();
+}
+
+async function backToPreview(page: Page, rootSelector: string) {
+    for (let attempt = 0; attempt < 8; attempt++) {
+        const step = await guidedStep(page, rootSelector);
+        if (step === "preview") return;
+        if (!step || !FINISH_STEPS.includes(step)) return;
+        const back = page.locator(`${rootSelector} button[aria-label^="Back to "]`);
+        if (!(await back.count())) break;
+        await back.first().click();
+        await waitGuidedStepChange(page, rootSelector, step);
+    }
+    throw new Error(`Could not return ${rootSelector} to preview.`);
+}
+
+async function chooseMatchingCategory(page: Page, category: number) {
+    const button = page.locator(
+        `[data-testid="matching-category"][data-category="${category}"]`
+    );
+    if (!(await button.count())) {
+        const label = LANDMARK_LAYERS.find((item) => item.value === category)?.label;
+        if (!label) throw new Error(`No matching category label for ${category}.`);
+        await page.getByTestId("matching-category-search").fill(label);
+        await button.waitFor();
+    }
+    await button.click();
+    await waitGuidedStep(page, MATCHING_PANEL, "selection");
+}
+
+async function ensureMatchingSelection(page: Page, category: number) {
+    let step = await guidedStep(page, MATCHING_PANEL);
+    if (step && FINISH_STEPS.includes(step)) {
+        await backToPreview(page, MATCHING_PANEL);
+        step = await guidedStep(page, MATCHING_PANEL);
+    }
+    if (step === "category") {
+        await chooseMatchingCategory(page, category);
+        return;
+    }
+    const currentCategory = await page
+        .locator(MATCHING_PANEL)
+        .getAttribute("data-category");
+    if (currentCategory !== String(category)) {
+        await page.locator(`${MATCHING_PANEL} button[aria-label="Edit Category"]`).click();
+        await waitGuidedStep(page, MATCHING_PANEL, "category");
+        await chooseMatchingCategory(page, category);
+        return;
+    }
+    if (step === "preview") {
+        const isDistrict = (await page.locator(MATCHING_PANEL).getAttribute("data-district")) === "true";
+        const label = isDistrict ? "District" : "Landmark";
+        await page.locator(`${MATCHING_PANEL} button[aria-label="Edit ${label}"]`).click();
+        await waitGuidedStep(page, MATCHING_PANEL, "selection");
+        return;
+    }
+    if (step !== "selection") {
+        throw new Error(`Cannot reach Matching selection from ${step}.`);
+    }
+}
+
+async function ensureRadarOrigin(page: Page) {
+    let step = await guidedStep(page, RADAR_FORM);
+    if (step === "radius") {
+        await clickWhenEnabled(page, "radar-radius-continue");
+        await waitGuidedStep(page, RADAR_FORM, "origin");
+        return;
+    }
+    if (step === "origin") return;
+    if (step && FINISH_STEPS.includes(step)) {
+        await backToPreview(page, RADAR_FORM);
+        step = await guidedStep(page, RADAR_FORM);
+    }
+    if (step === "preview") {
+        await page.locator(`${RADAR_FORM} button[aria-label="Edit Origin"]`).click();
+        await waitGuidedStep(page, RADAR_FORM, "origin");
+        return;
+    }
+    throw new Error(`Cannot reach Radar origin from ${step}.`);
+}
+
+async function ensureThermometerEndpointStep(page: Page, endpoint: "start" | "finish") {
+    let step = await guidedStep(page, THERMOMETER_PANEL);
+    if (step && FINISH_STEPS.includes(step)) {
+        await backToPreview(page, THERMOMETER_PANEL);
+        step = await guidedStep(page, THERMOMETER_PANEL);
+    }
+    if (step === "distance") {
+        await clickWhenEnabled(page, "thermometer-distance-continue");
+        await waitGuidedStep(page, THERMOMETER_PANEL, "start");
+        step = "start";
+    }
+    if (endpoint === "start") {
+        if (step === "start") return;
+        if (step === "finish" || step === "preview") {
+            await page.locator(`${THERMOMETER_PANEL} button[aria-label="Edit Start"]`).click();
+            await waitGuidedStep(page, THERMOMETER_PANEL, "start");
+            return;
+        }
+        throw new Error(`Cannot reach Thermometer start from ${step}.`);
+    }
+    if (step === "start") {
+        await clickWhenEnabled(page, "thermometer-confirm-start");
+        await waitGuidedStep(page, THERMOMETER_PANEL, "finish");
+        return;
+    }
+    if (step === "finish") return;
+    if (step === "preview") {
+        await page.locator(`${THERMOMETER_PANEL} button[aria-label="Edit Finish"]`).click();
+        await waitGuidedStep(page, THERMOMETER_PANEL, "finish");
+        return;
+    }
+    throw new Error(`Cannot reach Thermometer finish from ${step}.`);
+}
 
 async function mockLocation(
     page: Page,
@@ -108,7 +255,14 @@ async function panelView(page: Page): Promise<string | null> {
 }
 
 async function openAskQuestion(page: Page, kind: PlacementKind) {
-    if ((await panelView(page)) !== "ask") {
+    const currentView = await panelView(page);
+    if (currentView !== "ask") {
+        // On phones the idle map dock hides while a question panel is open, so
+        // return to the map before choosing another question type.
+        if (currentView !== null) {
+            await page.getByTestId("clue-panel-close").click();
+            await page.locator(PANEL).waitFor({ state: "detached" });
+        }
         await page.getByTestId("nav-ask").click();
         await page.locator(`${PANEL}[data-panel-view="ask"]`).waitFor();
     }
@@ -127,17 +281,17 @@ async function openAskQuestion(page: Page, kind: PlacementKind) {
 
 async function createPendingRadar(page: Page) {
     await openAskQuestion(page, "radar");
-    await page.getByTestId("radar-center-pin").waitFor();
+    await waitGuidedStep(page, RADAR_FORM, "radius");
     await page
         .locator('[data-testid="radar-radius-preset"][data-preset-miles="1"]')
         .click();
-    await page.waitForFunction(() => {
-        const button = document.querySelector<HTMLButtonElement>(
-            '[data-testid="radar-save-pending"]'
-        );
-        return Boolean(button && !button.disabled);
-    });
-    await page.getByTestId("radar-save-pending").click();
+    await waitGuidedStep(page, RADAR_FORM, "origin");
+    await page.getByTestId("radar-center-pin").waitFor();
+    await clickWhenEnabled(page, "radar-confirm-center");
+    await waitGuidedStep(page, RADAR_FORM, "preview");
+    await clickWhenEnabled(page, "guided-preview-continue");
+    await waitGuidedStep(page, RADAR_FORM, "actions");
+    await clickWhenEnabled(page, "radar-save-pending");
     await page.locator(PANEL).waitFor({ state: "detached" });
     await page.getByTestId("pending-indicator").waitFor();
 }
@@ -150,6 +304,7 @@ async function beginPlacement(
         await openAskQuestion(page, action.kind);
     }
     if (action.kind === "radar") {
+        await ensureRadarOrigin(page);
         await page.getByTestId("radar-center-pin").waitFor();
         await page.getByTestId("radar-pick-map").click();
         await page.getByTestId("radar-crosshair").waitFor();
@@ -159,18 +314,14 @@ async function beginPlacement(
         if (action.category === undefined) {
             throw new Error("Matching placement needs a category.");
         }
-        const category = page.locator(
-            `[data-testid="matching-category"][data-category="${action.category}"]`
-        );
-        if ((await category.getAttribute("aria-pressed")) !== "true") {
-            await category.click();
-        }
+        await ensureMatchingSelection(page, action.category);
         await page.getByTestId("matching-pick-map").click();
         await page.getByTestId("radar-crosshair").waitFor();
         await page.getByTestId("matching-confirm-crosshair").waitFor();
         await page.getByTestId("matching-cancel-pick").waitFor();
     } else {
         const endpoint = action.endpoint ?? "start";
+        await ensureThermometerEndpointStep(page, endpoint);
         await page.getByTestId(`thermometer-place-${endpoint}`).click();
         await page.getByTestId("thermometer-crosshair").waitFor();
         await page.getByTestId("thermometer-confirm-crosshair").waitFor();
@@ -202,11 +353,17 @@ async function finishPlacement(page: Page, kind: PlacementKind, confirm: boolean
     const selector = confirm
         ? `[data-testid="${kind}-confirm-crosshair"]`
         : `[data-testid="${kind}-cancel-pick"]`;
+    const previousStep = confirm && kind === "thermometer"
+        ? await guidedStep(page, THERMOMETER_PANEL)
+        : null;
     await page.locator(selector).click();
     await page.locator('[data-testid="placement-bar"]').waitFor({ state: "detached" });
     await page.locator('[data-testid$="-crosshair"]').waitFor({ state: "detached" });
     const viewSelector = kind === "matching" ? "matching-panel" : `${kind}-form`;
     await page.locator(`[data-testid="${kind === "thermometer" ? "thermometer-panel" : viewSelector}"]`).waitFor();
+    if (previousStep !== null) {
+        await waitGuidedStepChange(page, THERMOMETER_PANEL, previousStep);
+    }
 }
 
 export const placement = host<
@@ -263,6 +420,7 @@ export const placement = host<
             const rectOf = (element: Element | null): Rect | null => {
                 if (!element) return null;
                 const rect = element.getBoundingClientRect();
+                if (rect.width === 0 && rect.height === 0) return null;
                 return {
                     left: rect.left,
                     top: rect.top,

@@ -107,8 +107,6 @@ export default test<SeekerAction, WorldState, { seeker: typeof seeker }>({
             expect(snapshot.matching?.category, "category-selected").toEqual(HOSPITALS);
             expect(snapshot.matching?.name !== null, "opening-location-proposes-nearest")
                 .toEqual(true);
-            expect(snapshot.matching?.distance?.includes("mi"), "distance-in-miles")
-                .toEqual(true);
             expect(snapshot.matching?.preview !== null, "both-outcomes-previewable")
                 .toEqual(true);
             expect(snapshot.matching?.canAnswer, "proposal-can-be-answered").toEqual(true);
@@ -122,6 +120,8 @@ export default test<SeekerAction, WorldState, { seeker: typeof seeker }>({
                 "manual-point-moves-the-proposal"
             ).toEqual(true);
             expect(snapshot.matching?.name !== null, "proposal-recalculated").toEqual(true);
+            expect(snapshot.matching?.distance?.includes("mi"), "distance-in-miles")
+                .toEqual(true);
         }
         if (step === 5) {
             expect(

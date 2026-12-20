@@ -15,7 +15,8 @@
 
 .handoff .primary,
 .handoff .secondary {
-    flex: 1 1 140px;
+    box-sizing: border-box;
+    flex: 1 1 120px;
     min-height: var(--seeker-touch);
     padding: var(--space-1) var(--space-2);
     border-radius: var(--seeker-radius);
@@ -81,14 +82,18 @@
 .message {
     box-sizing: border-box;
     max-width: 100%;
+    max-height: clamp(74px, 12dvh, 150px);
     margin: 0;
-    padding: var(--space-2);
+    padding: var(--space-1) var(--space-2);
     border: 1px solid var(--seeker-line);
     border-radius: var(--seeker-radius);
     background: rgba(0, 0, 0, 0.28);
     color: var(--seeker-ink);
     font: var(--type-xs) / 1.5 var(--seeker-font);
     white-space: pre-wrap;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
     overflow-wrap: anywhere;
     word-break: break-word;
     user-select: text;
@@ -99,4 +104,14 @@
 .message:focus {
     outline: 2px solid var(--seeker-focus);
     outline-offset: 2px;
+}
+
+@media (max-width: 719px) {
+    .handoff {
+        margin-top: var(--space-1);
+    }
+
+    .fallback {
+        margin-top: var(--space-1);
+    }
 }

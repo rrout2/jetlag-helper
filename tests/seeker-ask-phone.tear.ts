@@ -51,12 +51,15 @@ export default test<SeekerAction, undefined, { seeker: typeof seeker }>({
         if (step === 5) {
             expect(snapshot.panel, "phone-ask-open").toEqual("ask");
             expect(snapshot.askHint, "phone-hint-hidden-over-sheet").toEqual(false);
+            expect(snapshot.nav.reachable, "phone-idle-nav-hidden-while-asking")
+                .toEqual(false);
         }
         if (step === 6) {
             expect(snapshot.panel, "phone-radar-open").toEqual("radar");
             expect(snapshot.controls.radar, "phone-radar-controls").toEqual(true);
             expect(snapshot.pinVisible, "phone-pin-clear-of-sheet").toEqual(true);
-            expect(snapshot.nav.reachable, "phone-nav-still-reachable").toEqual(true);
+            expect(snapshot.nav.reachable, "phone-question-hides-map-nav")
+                .toEqual(false);
             expect(
                 (snapshot.panelRect?.top ?? 0) > snapshot.viewport.height / 4,
                 "phone-map-still-visible"

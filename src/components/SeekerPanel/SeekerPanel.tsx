@@ -1,4 +1,5 @@
 import { useRef, useState, type PointerEvent, type ReactNode, type Ref } from "react";
+import { useNarrowViewport } from "../../utils/pointPlacement";
 import styles from "./SeekerPanel.module.css";
 import PanelIcon from "../PanelIcon";
 
@@ -25,6 +26,8 @@ export type SeekerPanelProps = {
     placement?: PanelPlacement | null;
     /** Hider panels sit above the phone safe area without the Seeker nav gap. */
     variant?: "seeker" | "hider";
+    /** Mark the Seeker's question/answer surfaces for compact phone layout. */
+    asking?: boolean;
     children: ReactNode;
 };
 
@@ -44,9 +47,14 @@ export default function SeekerPanel({
     closeLabel = "Close clue panel",
     placement = null,
     variant = "seeker",
+    asking = false,
     children,
 }: SeekerPanelProps) {
     const [collapsed, setCollapsed] = useState(false);
+    const narrow = useNarrowViewport();
+    // On phones the question arrow collapses to the map header and one tap
+    // reopens the exact step; desktop keeps the Back to Ask arrow.
+    const arrowCollapses = narrow && Boolean(onBack);
     const dragStart = useRef<number | null>(null);
 
     function startDrag(event: PointerEvent<HTMLDivElement>) {
@@ -77,6 +85,7 @@ export default function SeekerPanel({
             data-testid="clue-panel-body"
             data-panel-view={view}
             data-variant={variant}
+            data-asking={asking ? "true" : "false"}
             data-collapsed={collapsed && !placement ? "true" : "false"}
             data-placing={placement ? "true" : undefined}
         >
@@ -92,7 +101,22 @@ export default function SeekerPanel({
             />
             <header className={styles.head}>
                 <div className={styles.titles}>
-                    {onBack && (
+                    {onBack && arrowCollapses && (
+                        <button
+                            type="button"
+                            aria-label={collapsed ? "Reopen panel" : "Collapse panel"}
+                            aria-expanded={!collapsed}
+                            onClick={() => {
+                                if (!placement) setCollapsed((current) => !current);
+                            }}
+                            data-testid={collapsed
+                                ? "seeker-panel-reopen"
+                                : "seeker-panel-collapse"}
+                        >
+                            <PanelIcon name={collapsed ? "expand" : "collapse"} />
+                        </button>
+                    )}
+                    {onBack && !arrowCollapses && (
                         <button
                             type="button"
                             aria-label="Back to Ask"
@@ -108,7 +132,7 @@ export default function SeekerPanel({
                     </div>
                 </div>
                 <div className={styles.headActions}>
-                    {!placement && (
+                    {!placement && !arrowCollapses && (
                         <button
                             type="button"
                             aria-label={collapsed ? "Reopen panel" : "Collapse panel"}
