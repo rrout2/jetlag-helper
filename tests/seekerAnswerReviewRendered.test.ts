@@ -45,6 +45,18 @@ test("answer review clears its own route fragment on dismiss and record, reopens
         await markSameDocument(page);
         await openAnswerReview(page, probedAnswerLink.href);
         await assertSameDocument(page);
+        const reviewShellExits = await page.evaluate(() =>
+            ["clue-panel-close", "pending-panel-close"].filter((testId) => {
+                const element = document.querySelector<HTMLElement>(
+                    `[data-testid="${testId}"]`
+                );
+                if (!element) return false;
+                const rect = element.getBoundingClientRect();
+                return rect.width > 0 && rect.height > 0;
+            }).length
+        );
+        assert.equal(reviewShellExits, 1, "answer review keeps one shell exit control");
+        assert.equal(await page.getByTestId("answer-review-dismiss").isVisible(), true);
         assert.equal(
             await page
                 .getByRole("button", { name: "Record answer", exact: true })

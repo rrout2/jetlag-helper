@@ -229,8 +229,16 @@ test("phone clue rows stay compact and keep secondary actions behind Details", {
             "exclude",
             "quick reversal saves from the collapsed row"
         );
-        await firstRow.getByTestId("clue-expand").click();
+        const expandButton = firstRow.getByTestId("clue-expand");
+        const detailsId = await expandButton.getAttribute("aria-controls");
+        assert.ok(detailsId, "Details disclosure names the region it controls");
+        assert.equal(await expandButton.getAttribute("aria-expanded"), "false");
+        assert.equal(await page.locator(`#${detailsId}`).count(), 0);
+        await expandButton.click();
         await page.getByTestId("clue-details").waitFor();
+        assert.equal(await expandButton.getAttribute("aria-expanded"), "true");
+        assert.equal(await expandButton.innerText(), "Hide details");
+        assert.equal(await firstRow.getByTestId("clue-details").getAttribute("id"), detailsId);
 
         const expanded = await page.evaluate(() => {
             const row = document.querySelector('[data-testid="clue-row"]');
@@ -279,6 +287,8 @@ test("phone clue rows stay compact and keep secondary actions behind Details", {
 
         // Closing Details hides the secondary actions again.
         await firstRow.getByTestId("clue-expand").click();
+        assert.equal(await firstRow.getByTestId("clue-expand").getAttribute("aria-expanded"), "false");
+        assert.equal(await firstRow.getByTestId("clue-expand").innerText(), "Details");
         assert.equal(await firstRow.getByTestId("clue-details").count(), 0);
         assert.equal(await firstRow.getByTestId("clue-actions").count(), 0);
         assert.equal(await firstRow.getByTestId("clue-enabled").count(), 0);

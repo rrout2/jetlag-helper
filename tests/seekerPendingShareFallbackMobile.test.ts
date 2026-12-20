@@ -115,6 +115,8 @@ type FallbackLayout = {
     };
     actions: Record<string, ActionBox>;
     mapExitCount: number;
+    shellExitCount: number;
+    idleChromeVisible: boolean;
 };
 
 async function fallbackLayout(page: Page): Promise<FallbackLayout> {
@@ -175,6 +177,12 @@ async function fallbackLayout(page: Page): Promise<FallbackLayout> {
             };
         }
         const style = getComputedStyle(message);
+        const visible = (testId: string) => {
+            const element = document.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+            if (!element) return false;
+            const rect = element.getBoundingClientRect();
+            return rect.width > 0 && rect.height > 0;
+        };
         return {
             viewport: { width: innerWidth, height: innerHeight },
             documentWidth: document.documentElement.scrollWidth,
@@ -206,6 +214,10 @@ async function fallbackLayout(page: Page): Promise<FallbackLayout> {
             mapExitCount: document.querySelectorAll(
                 '[data-testid="pending-panel-close"]'
             ).length,
+            shellExitCount: ["clue-panel-close", "pending-panel-close"].filter(visible).length,
+            idleChromeVisible: visible("nav-clues") ||
+                visible("remaining-percent") ||
+                visible("pending-indicator"),
         };
     });
 }
@@ -249,6 +261,8 @@ async function assertFallbackFits(
         `${label}: message scroll height reflects the full text (${layout.message.scrollHeight})`
     );
     assert.equal(layout.mapExitCount, 0, `${label}: duplicate footer Map exit is removed on phones`);
+    assert.equal(layout.shellExitCount, 1, `${label}: exactly one shell exit control is visible`);
+    assert.equal(layout.idleChromeVisible, false, `${label}: idle dock chrome is hidden under the fallback sheet`);
     for (const [id, rect] of Object.entries(layout.actions)) {
         assert.ok(rect.width >= 44 && rect.height >= 44, `${label}: ${id} meets the 44px touch target`);
         assert.ok(rect.left >= layout.sheet.left - 1, `${label}: ${id} stays inside the sheet`);

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { Page } from "playwright-core";
 
-import { emitGeolocation } from "./exchangeHarness.ts";
+import { emitGeolocation, readExchange } from "./exchangeHarness.ts";
 import { SAVE_DELAY_MS, launchPage } from "./thermometerHost.ts";
 
 const CENTER = { latitude: 37.7749, longitude: -122.4194 };
@@ -27,6 +27,8 @@ type StepLayout = {
     navVisible: boolean;
     remainingVisible: boolean;
     pendingVisible: boolean;
+    dockHidden: boolean;
+    shellExitCount: number;
 };
 
 async function stepLayout(page: Page, rootTestId: string): Promise<StepLayout> {
@@ -59,6 +61,10 @@ async function stepLayout(page: Page, rootTestId: string): Promise<StepLayout> {
             const rect = element.getBoundingClientRect();
             return rect.width > 0 && rect.height > 0;
         };
+        const dock = document.querySelector("[data-asking]");
+        const shellExitCount = ["clue-panel-close", "pending-panel-close"].filter((testId) =>
+            visible(`[data-testid="${testId}"]`)
+        ).length;
         return {
             viewport: { width: innerWidth, height: innerHeight },
             sheet: {
@@ -80,6 +86,8 @@ async function stepLayout(page: Page, rootTestId: string): Promise<StepLayout> {
             navVisible: visible('[data-testid="nav-clues"]'),
             remainingVisible: visible('[data-testid="remaining-percent"]'),
             pendingVisible: visible('[data-testid="pending-indicator"]'),
+            dockHidden: !dock || getComputedStyle(dock).display === "none",
+            shellExitCount,
         };
     }, rootTestId);
 }
@@ -98,6 +106,8 @@ async function assertStepFits(page: Page, rootTestId: string, label: string) {
     assert.equal(layout.navVisible, false, `${label}: idle nav is hidden while asking`);
     assert.equal(layout.remainingVisible, false, `${label}: remaining/Fit is hidden while asking`);
     assert.equal(layout.pendingVisible, false, `${label}: duplicate pending badge is hidden while asking`);
+    assert.equal(layout.dockHidden, true, `${label}: idle dock surface is hidden while asking`);
+    assert.equal(layout.shellExitCount, 1, `${label}: exactly one shell exit control is visible`);
 }
 
 async function idleDockLayout(page: Page) {
@@ -219,6 +229,221 @@ test("phone idle map consolidates Clues, Ask, Layers and remaining Fit into one 
         } finally {
             await device.context.close();
             await device.browser.close();
+        }
+    }
+});
+
+const MAP_CONTROL_SELECTORS = {
+    geolocate: ".mapboxgl-ctrl-geolocate",
+    settings: 'button[aria-label="Map settings"]',
+    zoomIn: ".mapboxgl-ctrl-zoom-in",
+    zoomOut: ".mapboxgl-ctrl-zoom-out",
+    reset: ".mapboxgl-ctrl-compass",
+} as const;
+
+function mapControlGame() {
+    return {
+        version: 2,
+        clues: [
+            {
+                id: "map-control-a",
+                kind: "radar" as const,
+                label: "Radar",
+                answer: "exclude" as const,
+                enabled: false,
+                center: { longitude: -122.43, latitude: 37.76 },
+                radiusMiles: 0.5,
+                answeredAt: "2026-01-01T00:00:00.000Z",
+            },
+            {
+                id: "map-control-b",
+                kind: "radar" as const,
+                label: "Radar",
+                answer: "keep" as const,
+                enabled: true,
+                center: { longitude: -122.45, latitude: 37.78 },
+                radiusMiles: 0.25,
+                answeredAt: "2026-01-01T00:01:00.000Z",
+            },
+            {
+                id: "map-control-c",
+                kind: "radar" as const,
+                label: "Radar",
+                answer: "keep" as const,
+                enabled: true,
+                center: { longitude: -122.4, latitude: 37.73 },
+                radiusMiles: 0.25,
+                answeredAt: "2026-01-01T00:02:00.000Z",
+            },
+        ],
+        pendingQuestions: [],
+    };
+}
+
+async function seedMapControlGame(page: Page) {
+    await page.context().addInitScript((state) => {
+        if (sessionStorage.getItem("__map-controls-seeded")) return;
+        localStorage.setItem("jetlag-helper-state", JSON.stringify(state));
+        sessionStorage.setItem("__map-controls-seeded", "1");
+    }, mapControlGame());
+    await page.reload();
+    await page.locator(".mapboxgl-canvas").waitFor();
+    await advance(page);
+}
+
+async function waitForMapControls(page: Page) {
+    await page.waitForFunction((selectors) => {
+        return Object.values(selectors).every((selector) => {
+            const element = document.querySelector(selector);
+            if (!element) return false;
+            const rect = element.getBoundingClientRect();
+            return rect.width > 0 && rect.height > 0;
+        });
+    }, MAP_CONTROL_SELECTORS);
+}
+
+async function mapControlLayout(page: Page) {
+    return page.evaluate((selectors) => {
+        const sheet = document.querySelector('[data-testid="clue-panel-body"]');
+        const sheetRect = sheet?.getBoundingClientRect() ?? null;
+        const controls: Record<string, {
+            left: number;
+            top: number;
+            right: number;
+            bottom: number;
+            width: number;
+            height: number;
+            reachable: boolean;
+        }> = {};
+        for (const [name, selector] of Object.entries(selectors)) {
+            const element = document.querySelector<HTMLElement>(selector);
+            if (!element) throw new Error(`Missing map control ${name}`);
+            const rect = element.getBoundingClientRect();
+            const hit = document.elementFromPoint(
+                rect.left + rect.width / 2,
+                rect.top + rect.height / 2
+            );
+            controls[name] = {
+                left: rect.left,
+                top: rect.top,
+                right: rect.right,
+                bottom: rect.bottom,
+                width: rect.width,
+                height: rect.height,
+                reachable: Boolean(hit && (hit === element || element.contains(hit))),
+            };
+        }
+        const overlaps: string[] = [];
+        const entries = Object.entries(controls);
+        for (let i = 0; i < entries.length; i += 1) {
+            for (let j = i + 1; j < entries.length; j += 1) {
+                const [nameA, a] = entries[i];
+                const [nameB, b] = entries[j];
+                if (a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top) {
+                    overlaps.push(`${nameA}+${nameB}`);
+                }
+            }
+        }
+        const sheetOverlaps: string[] = [];
+        if (sheetRect) {
+            for (const [name, rect] of entries) {
+                if (
+                    rect.left < sheetRect.right &&
+                    rect.right > sheetRect.left &&
+                    rect.top < sheetRect.bottom &&
+                    rect.bottom > sheetRect.top
+                ) {
+                    sheetOverlaps.push(`${name}+sheet`);
+                }
+            }
+        }
+        return {
+            viewport: { width: innerWidth, height: innerHeight },
+            documentWidth: document.documentElement.scrollWidth,
+            sheet: sheetRect
+                ? {
+                      left: sheetRect.left,
+                      top: sheetRect.top,
+                      right: sheetRect.right,
+                      bottom: sheetRect.bottom,
+                  }
+                : null,
+            controls,
+            overlaps,
+            sheetOverlaps,
+        };
+    }, MAP_CONTROL_SELECTORS);
+}
+
+function assertMapControlsClear(
+    layout: Awaited<ReturnType<typeof mapControlLayout>>,
+    label: string
+) {
+    assert.equal(layout.documentWidth <= layout.viewport.width, true, `${label}: no horizontal scroll`);
+    if (layout.sheet) {
+        assert.ok(
+            layout.sheet.top >= layout.viewport.height * 0.25 - 1,
+            `${label}: sheet keeps the map visible`
+        );
+    }
+    for (const [name, control] of Object.entries(layout.controls)) {
+        assert.ok(control.width >= 44 && control.height >= 44, `${label}: ${name} is a 44px target`);
+        assert.equal(control.reachable, true, `${label}: ${name} is hit-testable`);
+        assert.ok(
+            control.left >= -1 &&
+                control.top >= -1 &&
+                control.right <= layout.viewport.width + 1 &&
+                control.bottom <= layout.viewport.height + 1,
+            `${label}: ${name} stays on screen`
+        );
+    }
+    assert.deepEqual(layout.overlaps, [], `${label}: map controls do not overlap each other`);
+    assert.deepEqual(layout.sheetOverlaps, [], `${label}: open sheet does not cover map controls`);
+}
+
+test("Clues and Layers keep map controls reachable and collapse restores the stack", { timeout: 120_000 }, async () => {
+    for (const viewport of PHONE_SIZES) {
+        for (const view of ["clues", "layers"] as const) {
+            const device = await launchPage({
+                viewport,
+                geolocation: { mode: "fixed", point: CENTER },
+            });
+            const page = device.page;
+            const label = `${viewport.width}x${viewport.height} ${view}`;
+            try {
+                await seedMapControlGame(page);
+                await waitForMapControls(page);
+                const initial = await mapControlLayout(page);
+                assertMapControlsClear(initial, `${label} map`);
+
+                await page.getByTestId(`nav-${view}`).click();
+                await advance(page);
+                await page.locator(`${PANEL}[data-panel-view="${view}"]`).waitFor();
+                const expanded = await mapControlLayout(page);
+                assertMapControlsClear(expanded, `${label} open`);
+                for (const control of ["zoomIn", "reset"] as const) {
+                    assert.equal(
+                        expanded.controls[control].left < initial.controls[control].left - 1,
+                        true,
+                        `${label}: expanded sheet moves ${control} beside geolocate`
+                    );
+                }
+
+                await page.getByTestId("seeker-panel-collapse").click();
+                await page.locator(`${PANEL}[data-collapsed="true"]`).waitFor();
+                const collapsed = await mapControlLayout(page);
+                assertMapControlsClear(collapsed, `${label} collapsed`);
+                for (const control of ["zoomIn", "reset"] as const) {
+                    assert.ok(
+                        Math.abs(collapsed.controls[control].left - initial.controls[control].left) <= 1 &&
+                            Math.abs(collapsed.controls[control].top - initial.controls[control].top) <= 1,
+                        `${label}: collapsing restores the default ${control} position`
+                    );
+                }
+            } finally {
+                await device.context.close();
+                await device.browser.close();
+            }
         }
     }
 });
@@ -391,11 +616,27 @@ test("the phone question arrow collapses to the map and one tap reopens the exac
         await page.locator('[data-testid="radar-form"][data-guided-step="radius"]').waitFor();
         await page.getByTestId("radar-radius").fill("2.5");
         assert.equal(await page.getByTestId("seeker-panel-back").count(), 0);
+        assert.equal(await page.getByTestId("clue-panel-close").isVisible(), true);
+        assert.equal(await page.getByTestId("seeker-panel-collapse").isVisible(), true);
+        assert.equal(await page.getByTestId("clue-panel-close").count(), 1);
+        assert.notEqual(
+            await page.getByTestId("clue-panel-close").getAttribute("aria-label"),
+            await page.getByTestId("seeker-panel-collapse").getAttribute("aria-label"),
+            "collapse and Close are distinct controls"
+        );
         await page.getByTestId("seeker-panel-collapse").click();
         await page.locator(`${PANEL}[data-collapsed="true"]`).waitFor();
         assert.equal(await page.getByTestId("draft-banner").count(), 0);
         assert.equal(await page.getByTestId("draft-resume").count(), 0);
         assert.equal(await page.getByTestId("nav-ask").isVisible(), false);
+        assert.equal(await page.getByTestId("seeker-panel-collapse").count(), 0);
+        assert.equal(await page.getByTestId("seeker-panel-reopen").isVisible(), true);
+        assert.equal(await page.getByTestId("clue-panel-close").isVisible(), true);
+        assert.equal(
+            await page.locator('[data-testid="clue-panel-close"], [data-testid="pending-panel-close"]').count(),
+            1,
+            "minimized Ask keeps exactly one shell exit control"
+        );
         await page.getByTestId("seeker-panel-reopen").click();
         await page.locator(`${PANEL}[data-collapsed="false"]`).waitFor();
         await page
@@ -404,6 +645,30 @@ test("the phone question arrow collapses to the map and one tap reopens the exac
         assert.equal(await page.getByTestId("radar-radius").inputValue(), "2.5");
         assert.equal(await page.locator(`${PANEL}[data-panel-view="radar"]`).count(), 1);
         assert.equal(await page.getByTestId("nav-ask").isVisible(), false);
+
+        const beforeClose = await page.evaluate(() => {
+            const raw = localStorage.getItem("jetlag-helper-state");
+            const saved = raw ? JSON.parse(raw) : null;
+            return {
+                clues: saved?.clues?.length ?? 0,
+                pendingQuestions: saved?.pendingQuestions?.length ?? 0,
+            };
+        });
+        await page.getByTestId("clue-panel-close").click();
+        await page.locator(PANEL).waitFor({ state: "detached" });
+        assert.equal(await page.getByTestId("nav-ask").isVisible(), true);
+        const afterClose = await page.evaluate(() => {
+            const raw = localStorage.getItem("jetlag-helper-state");
+            const saved = raw ? JSON.parse(raw) : null;
+            return {
+                clues: saved?.clues?.length ?? 0,
+                pendingQuestions: saved?.pendingQuestions?.length ?? 0,
+            };
+        });
+        assert.deepEqual(afterClose, beforeClose, "Close records no clue or pending question");
+        const exchange = await readExchange(page);
+        assert.equal(exchange.handoff.calls.length, 0, "Close never shares");
+        assert.equal(exchange.clipboard.calls.length, 0, "Close never copies or saves a share");
     } finally {
         await device.context.close();
         await device.browser.close();

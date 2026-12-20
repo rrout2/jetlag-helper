@@ -25,6 +25,12 @@ Your active game, saved draft, preferences, and past games are stored in the cur
 1. Open the Seeker’s question link. To get an answer suggestion, confirm a pin for your hiding spot. The pin stays in your browser and is kept for later questions until you change or clear it.
 2. Choose an answer, select **Confirm answer**, then use **Share answer** or **Copy message** to send the answer link back to the Seeker. You can also answer manually without setting a pin.
 
+## Interface
+
+The Seeker is transitioning to the F paper/ink interface on top of the decluttered phone map and Ask flow: one compact dock for secondary controls and status, with one Ask/Close control that floats outside the dock and is the sole exit when safe. Collapse remains separate from Close and oldest work is preserved; Hider surfaces, shared links, saved rounds/drafts, map preferences, question rules and area calculations stay unchanged. [Field Kit](DESIGN.md) owns the interface rules, the [F migration spec](.scratch/design-f/spec.md) owns behavior, and the [verification companion](.scratch/design-f/verification.md) records commands, measurements and evidence.
+
+Existing Streets, Light, Dark, Outdoors and Satellite map styles remain the shipping default. F's muted hybrid basemap, the phone floating-Close cutoff and the wide rail threshold are provisional until verified; the basemap choice stays open.
+
 ## Run locally
 
 Use Node.js 24 and npm. Copy the following into `.env.local` in the repository root and replace `your_public_mapbox_token` with your Mapbox public access token.
