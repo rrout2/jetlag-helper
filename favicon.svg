@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <linearGradient id="stripes" x2="0" y2="1">
+    <stop stop-color="#ffbf40" offset=".43"/>
+    <stop stop-color="#f57a3c" offset=".43"/>
+    <stop stop-color="#f57a3c" offset=".69"/>
+    <stop stop-color="#eb3539" offset=".69"/>
+  </linearGradient>
+  <rect width="64" height="64" rx="14" fill="#202f40"/>
+  <path fill="url(#stripes)" d="M32 60C27 49 10 37 10 26a22 22 0 1 1 44 0C54 37 37 49 32 60Z"/>
+  <circle cx="32" cy="26" r="15.5" fill="#202f40"/>
+  <path transform="translate(32.49 25.3) rotate(35) scale(0.69)" stroke="white" stroke-width="2.8" stroke-linejoin="round" paint-order="stroke fill" fill="#202f40" d="M0-16Q3-16 3-10V-5L15 3V7L3 4 2 11 7 14V17L0 15-7 17V14L-2 11-3 4-15 7V3L-3-5V-10Q-3-16 0-16Z"/>
+</svg>
