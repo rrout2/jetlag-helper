@@ -1,4 +1,5 @@
 import { formatRemainingPercent } from "../RemainingAreaBadge/RemainingAreaBadge";
+import PanelIcon from "../PanelIcon";
 import type { AnswerRecord } from "../../utils/questionOutcome";
 import { questionTitle, replyLabel } from "../../utils/questionLabels";
 import styles from "./AnswerSummary.module.css";
@@ -14,6 +15,8 @@ function answerLabel(record: AnswerRecord): string {
 export type AnswerSummaryProps = {
     record: AnswerRecord;
     onUndo: () => void;
+    /** Dismisses the result without touching the recorded clue. */
+    onDismiss: () => void;
     /** Opens the clue log on the answer that emptied the area. */
     onReview?: () => void;
 };
@@ -24,7 +27,7 @@ export type AnswerSummaryProps = {
  * remains, and offers Undo or a way into the clue log for a conflict without
  * opening history first.
  */
-export default function AnswerSummary({ record, onUndo, onReview }: AnswerSummaryProps) {
+export default function AnswerSummary({ record, onUndo, onDismiss, onReview }: AnswerSummaryProps) {
     const impact = record.conflict
         ? "No possible area remains"
         : record.eliminatedFraction === null
@@ -70,6 +73,15 @@ export default function AnswerSummary({ record, onUndo, onReview }: AnswerSummar
                     data-testid="answer-summary-undo"
                 >
                     Undo
+                </button>
+                <button
+                    type="button"
+                    className={styles.dismiss}
+                    aria-label="Dismiss answer summary"
+                    onClick={onDismiss}
+                    data-testid="answer-summary-dismiss"
+                >
+                    <PanelIcon name="close" />
                 </button>
             </div>
         </div>

@@ -1583,6 +1583,7 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
                     <AnswerSummary
                         record={answerSummary}
                         onUndo={undoAnswer}
+                        onDismiss={resetAnswer}
                         onReview={answerSummary.conflict ? reviewConflict : undefined}
                     />
                 )}

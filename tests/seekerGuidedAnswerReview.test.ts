@@ -279,3 +279,138 @@ test("Radar keeps preview, sharing, answer selection and recording separate at 3
         await device.browser.close();
     }
 });
+
+async function recordRadarManually(page: Page, answer: "keep" | "exclude") {
+    await page.getByTestId("nav-ask").click();
+    await page.getByTestId("ask-radar").click();
+    await advance(page);
+    await advanceRadarToPreview(page);
+    await page.getByTestId("guided-preview-continue").click();
+    await advance(page);
+    await page.getByTestId("record-manually").click();
+    await advance(page);
+    await page.getByTestId(`guided-manual-${answer}`).click();
+    await advance(page);
+    await page.getByTestId("guided-confirm").waitFor();
+    await page
+        .getByTestId(answer === "keep" ? "radar-save-inside" : "radar-save-outside")
+        .click();
+    await advance(page);
+    await page.getByTestId("answer-summary").waitFor();
+}
+
+async function tabToTestId(page: Page, testId: string) {
+    await page.evaluate(() => {
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    });
+    for (let index = 0; index < 120; index++) {
+        await page.keyboard.press("Tab");
+        const active = await page.evaluate(
+            () => document.activeElement?.getAttribute("data-testid") ?? null
+        );
+        if (active === testId) return;
+    }
+    assert.fail(`Tab never reached ${testId}`);
+}
+
+async function assertSummaryLayout(page: Page, viewport: { width: number; height: number }) {
+    const layout = await page.evaluate(() => {
+        const summary = document.querySelector('[data-testid="answer-summary"]');
+        const dismiss = document.querySelector('[data-testid="answer-summary-dismiss"]');
+        if (!summary || !dismiss) return null;
+        const summaryRect = summary.getBoundingClientRect();
+        const dismissRect = dismiss.getBoundingClientRect();
+        return {
+            documentWidth: document.documentElement.scrollWidth,
+            viewportWidth: window.innerWidth,
+            summary: {
+                left: summaryRect.left,
+                top: summaryRect.top,
+                right: summaryRect.right,
+                bottom: summaryRect.bottom,
+            },
+            dismiss: {
+                left: dismissRect.left,
+                top: dismissRect.top,
+                right: dismissRect.right,
+                bottom: dismissRect.bottom,
+                width: dismissRect.width,
+                height: dismissRect.height,
+            },
+        };
+    });
+    assert.ok(layout, "expected the answer summary and its dismiss button");
+    assert.equal(layout.documentWidth <= layout.viewportWidth, true);
+    assert.ok(layout.summary.left >= 0 && layout.summary.right <= viewport.width);
+    assert.ok(layout.summary.top >= 0 && layout.summary.bottom <= viewport.height);
+    assert.ok(layout.dismiss.left >= layout.summary.left - 1);
+    assert.ok(layout.dismiss.right <= layout.summary.right + 1);
+    assert.ok(layout.dismiss.top >= layout.summary.top - 1);
+    assert.ok(layout.dismiss.bottom <= layout.summary.bottom + 1);
+    assert.ok(
+        layout.dismiss.width >= 44 && layout.dismiss.height >= 44,
+        `dismiss meets the 44px target (got ${layout.dismiss.width}x${layout.dismiss.height})`
+    );
+}
+
+test("answer summary dismisses with a visible icon button without changing the clue and returns for the next clue at 320px", { timeout: 60_000 }, async () => {
+    const device = await launchPage({
+        viewport: { width: 320, height: 568 },
+        geolocation: { mode: "fixed", point: CENTER },
+    });
+    const page = device.page;
+    try {
+        await recordRadarManually(page, "keep");
+        await assertSummaryLayout(page, { width: 320, height: 568 });
+        const dismiss = page.getByRole("button", { name: "Dismiss answer summary" });
+        assert.equal(await dismiss.count(), 1);
+        assert.equal(
+            await page.getByTestId("answer-summary-dismiss").evaluate((button) =>
+                button.querySelector("svg")?.getAttribute("aria-hidden")
+            ),
+            "true"
+        );
+
+        // Enter dismisses while keeping the saved clue.
+        await tabToTestId(page, "answer-summary-dismiss");
+        const focusStyle = await page.evaluate(() => {
+            const active = document.activeElement;
+            if (!(active instanceof HTMLElement)) return null;
+            const style = getComputedStyle(active);
+            return { outlineStyle: style.outlineStyle, outlineWidth: style.outlineWidth };
+        });
+        assert.ok(focusStyle && focusStyle.outlineStyle !== "none" && focusStyle.outlineWidth !== "0px");
+        await page.keyboard.press("Enter");
+        await page.getByTestId("answer-summary").waitFor({ state: "detached" });
+        assert.equal((await storedGame(page))?.clues.length, 1);
+        assert.match(await page.getByTestId("nav-clues").innerText(), /Clues\s*1/);
+
+        // A conflicting answer shows a fresh summary with Review, Undo and dismiss.
+        await recordRadarManually(page, "exclude");
+        assert.equal(
+            await page.getByTestId("answer-summary").getAttribute("data-conflict"),
+            "true"
+        );
+        assert.equal(await page.getByTestId("answer-summary-review").count(), 1);
+        assert.equal(await page.getByTestId("answer-summary-undo").count(), 1);
+        await assertSummaryLayout(page, { width: 320, height: 568 });
+        await tabToTestId(page, "answer-summary-dismiss");
+        await page.keyboard.press("Space");
+        await page.getByTestId("answer-summary").waitFor({ state: "detached" });
+        assert.equal((await storedGame(page))?.clues.length, 2);
+        assert.match(await page.getByTestId("nav-clues").innerText(), /Clues\s*2/);
+
+        // The timeout still clears a fresh summary without changing its clue.
+        await recordRadarManually(page, "keep");
+        assert.equal(
+            await page.getByTestId("answer-summary").getAttribute("data-answer"),
+            "keep"
+        );
+        await page.clock.fastForward(12_000);
+        await page.getByTestId("answer-summary").waitFor({ state: "detached" });
+        assert.equal((await storedGame(page))?.clues.length, 3);
+    } finally {
+        await device.context.close();
+        await device.browser.close();
+    }
+});
