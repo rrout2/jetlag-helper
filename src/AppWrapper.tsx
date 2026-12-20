@@ -5,6 +5,8 @@ import { darkTheme, lightTheme } from "./theme";
 import { CssBaseline, ThemeProvider } from "@mui/material";
 import { parseAppRoute } from "./utils/hiderRoute";
 import { loadDarkModeFromStorage } from "./utils/saveState";
+import PwaUpdatePrompt from "./components/PwaUpdatePrompt/PwaUpdatePrompt";
+import { usePwaUpdate } from "./hooks/usePwaUpdate";
 
 function currentRoute() {
     return parseAppRoute(typeof window === "undefined" ? "" : window.location.hash);
@@ -47,6 +49,17 @@ export default function AppWrapper() {
     const registerFlush = useCallback((flush: (() => void) | null) => {
         flushRef.current = flush;
     }, []);
+    const {
+        promptVisible,
+        updating,
+        error,
+        recovery,
+        applyUpdate,
+        deferUpdate,
+        reloadPage,
+    } = usePwaUpdate({
+        beforeApply: () => flushRef.current?.(),
+    });
 
     useEffect(() => {
         const update = () => {
@@ -66,6 +79,22 @@ export default function AppWrapper() {
         return () => window.removeEventListener("hashchange", update);
     }, []);
 
-    if (route.kind === "seeker") return <SeekerApp registerFlush={registerFlush} />;
-    return <HiderRoot route={route} />;
+    return (
+        <>
+            {route.kind === "seeker" ? (
+                <SeekerApp registerFlush={registerFlush} />
+            ) : (
+                <HiderRoot route={route} />
+            )}
+            <PwaUpdatePrompt
+                visible={promptVisible}
+                updating={updating}
+                error={error}
+                recovery={recovery}
+                onUpdate={applyUpdate}
+                onDefer={deferUpdate}
+                onReload={reloadPage}
+            />
+        </>
+    );
 }

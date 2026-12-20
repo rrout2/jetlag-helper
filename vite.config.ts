@@ -4,6 +4,9 @@ import { VitePWA, type VitePWAOptions } from "vite-plugin-pwa";
 
 const pwaManifest: Partial<VitePWAOptions> = {
     registerType: "prompt",
+    // The app registers through virtual:pwa-register/react so it owns the
+    // Update/Later prompt instead of injecting an automatic registration.
+    injectRegister: false,
     includeAssets: [
         "favicon.ico", "apple-touch-icon.png", "favicon.svg", "favicon-*.png",
         "data/sf-supervisor-districts.geojson",
