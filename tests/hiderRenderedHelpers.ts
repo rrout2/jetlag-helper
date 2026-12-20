@@ -26,8 +26,26 @@ export async function waitForPinState(
     state: "candidate" | "confirmed" | "denied" | "locating" | "none" | "unavailable"
 ): Promise<void> {
     await page.locator(
-        `[data-testid="hider-pin-status"][data-pin-state="${state}"]`
+        `[data-testid="hider-question-view"][data-pin-state="${state}"]`
     ).waitFor();
+}
+
+/** Expand a collapsed details disclosure before reading its contents. */
+export async function revealDetails(page: Page, testId: string): Promise<void> {
+    const details = page.locator(`[data-testid="${testId}"]`).first();
+    await details.waitFor({ state: "attached" });
+    const open = await details.evaluate((node) =>
+        node instanceof HTMLDetailsElement ? node.open : false
+    );
+    if (!open) {
+        await details.locator("summary").first().click();
+    }
+}
+
+/** Read the collapsed private-pin coordinates after opening their details. */
+export async function readPinCoords(page: Page): Promise<string> {
+    await revealDetails(page, "hider-location-details");
+    return page.locator('[data-testid="hider-pin-coords"]').innerText();
 }
 
 export async function confirmPinCandidate(page: Page): Promise<void> {
@@ -126,7 +144,10 @@ export async function confirmAndCaptureMessage(
     answer: "keep" | "exclude",
     reference: string
 ): Promise<string> {
-    await page.locator(`[data-testid="hider-answer-${answer}"]`).click();
+    const option = page.locator(`[data-testid="hider-answer-${answer}"]`);
+    if (await option.count()) {
+        await option.click();
+    }
     await page.locator('[data-testid="hider-confirm-answer"]').click();
     await page.locator(
         `[data-testid="hider-confirmed-answer"][data-confirmed="${answer}"]`

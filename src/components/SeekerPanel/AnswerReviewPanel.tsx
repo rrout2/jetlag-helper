@@ -49,7 +49,6 @@ export default function AnswerReviewPanel({
         const description = describeQuestion(resolution.finalized.question);
         const question = (
             <div className={styles.card} data-testid="answer-review-question">
-                <span className={styles.cardLabel}>Finalized question</span>
                 <strong className={styles.cardTitle}>{description.title}</strong>
                 {description.lines.map((line) => (
                     <span key={line} className={styles.cardLine}>
@@ -60,7 +59,7 @@ export default function AnswerReviewPanel({
         );
         const answer = (
             <div className={styles.card} data-testid="answer-review-answer">
-                <span className={styles.cardLabel}>Proposed answer</span>
+                <span className={styles.cardLabel}>{description.title}</span>
                 <strong className={styles.answerText}>
                     {replyLabel(description.kind, resolution.answer)}
                 </strong>
@@ -90,8 +89,11 @@ export default function AnswerReviewPanel({
                 )}
                 {step === LAST_STEP && (
                     <>
-                        {question}
                         {answer}
+                        <details className={styles.details}>
+                            <summary>Question details</summary>
+                            {question}
+                        </details>
                         <ReviewImpact
                             outcome={previewOutcome}
                             testIdPrefix="answer-review"
@@ -115,7 +117,6 @@ export default function AnswerReviewPanel({
                                 <ReviewIcon name="record" />
                                 <span>Record answer</span>
                             </button>
-                            <p className={styles.hint}>Nothing is recorded yet.</p>
                         </div>
                     </>
                 )}

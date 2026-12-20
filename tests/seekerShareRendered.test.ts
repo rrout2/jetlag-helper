@@ -304,6 +304,7 @@ test("Seeker pending queue keeps exact references across multiple questions, man
             await page.getByTestId("pending-panel-detail").innerText(),
             /37\.77490, -122\.41940/
         );
+        await page.getByTestId("pending-enter-answer").click();
         await page.getByTestId("pending-answer-exclude").click();
         await advance(page);
         // Choosing an answer previews its real map effect without recording.
@@ -351,6 +352,7 @@ test("Seeker pending queue keeps exact references across multiple questions, man
         await markSameDocument(page);
         await openAnswerReview(page, secondAnswerLink);
         await assertSameDocument(page);
+        await page.getByText("Question details", { exact: true }).click();
         assert.match(
             await page.getByTestId("answer-review-question").innerText(),
             /Center: 37\.77490, -122\.41940/

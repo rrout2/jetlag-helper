@@ -133,23 +133,23 @@ export default function PendingQuestionPanel({
 }: PendingQuestionPanelProps) {
     const title = pendingQuestionTitle(pending.question);
     const answers = pendingAnswerLabels(pending.question);
-    const [step, setStep] = useState(0);
+    const [step, setStep] = useState<"question" | "answer" | "impact">("question");
 
     useEffect(() => {
-        setStep(0);
+        setStep("question");
     }, [pending.id]);
 
     function chooseAnswer(answer: QuestionAnswer) {
         onPreviewAnswerChange?.(answer);
-        setStep(1);
+        setStep("impact");
     }
 
     function changeStep(index: number) {
         if (index <= 0) {
-            setStep(0);
+            setStep("answer");
             return;
         }
-        if (previewAnswer !== null) setStep(1);
+        if (previewAnswer !== null) setStep("impact");
     }
 
     return (
@@ -168,23 +168,20 @@ export default function PendingQuestionPanel({
                     {replacementNotice}
                 </p>
             )}
-            <GuidedStep
-                steps={STEPS}
-                current={step}
-                onStep={changeStep}
-                prompt={PROMPTS[step]}
-            />
-            <div className={styles.card}>
-                <span className={styles.cardLabel}>Question</span>
+            {step !== "question" && (
+                <GuidedStep steps={STEPS} current={step === "answer" ? 0 : 1} onStep={changeStep}
+                    prompt={PROMPTS[step === "answer" ? 0 : 1]} />
+            )}
+            {step !== "impact" && <div className={styles.card}>
                 <strong className={styles.cardTitle}>{title}</strong>
                 <span className={styles.cardLine} data-testid="pending-panel-detail">
                     {pendingQuestionDetail(pending.question)}
                 </span>
-            </div>
-            <p className={styles.hint} data-testid="pending-panel-hint">
+            </div>}
+            {step === "question" && <p className={styles.hint} data-testid="pending-panel-hint">
                 Asked {askedAtText(pending.askedAt)}
-            </p>
-            {step === 0 && (
+            </p>}
+            {step === "answer" && (
                 <div
                     className={styles.answerGrid}
                     role="group"
@@ -201,7 +198,6 @@ export default function PendingQuestionPanel({
                         >
                             <ReviewIcon name={answer === "keep" ? "check" : "cross"} />
                             <span className={styles.answerChoiceStack}>
-                                <span className={styles.answerChoiceLabel}>Answer</span>
                                 <strong className={styles.answerChoiceStrong}>
                                     {answers[answer]}
                                 </strong>
@@ -210,10 +206,10 @@ export default function PendingQuestionPanel({
                     ))}
                 </div>
             )}
-            {step === 1 && previewAnswer !== null && (
+            {step === "impact" && previewAnswer !== null && (
                 <>
                     <div className={styles.card}>
-                        <span className={styles.cardLabel}>Answer</span>
+                        <span className={styles.cardLabel}>{title}</span>
                         <strong className={styles.answerText}>
                             {answers[previewAnswer]}
                         </strong>
@@ -233,13 +229,28 @@ export default function PendingQuestionPanel({
                             <ReviewIcon name="record" />
                             <span>Record answer</span>
                         </button>
-                        <p className={styles.hint}>Nothing is recorded yet.</p>
                     </div>
                 </>
             )}
-            {step === 0 && handoff}
-            {step === 0 && onStartCorrection && (
-                <div className={styles.actionRow}>
+            {step === "question" && (
+                <>
+                    {handoff}
+                    <button type="button" className={styles.textButton} data-testid="pending-enter-answer"
+                        onClick={() => setStep("answer")}>
+                        <ReviewIcon name="record" /> Enter answer
+                    </button>
+                </>
+            )}
+            {step === "answer" && (
+                <button type="button" className={styles.textButton} onClick={() => {
+                    onPreviewAnswerChange?.(null);
+                    setStep("question");
+                }}>
+                    <ReviewIcon name="back" /> Back to question
+                </button>
+            )}
+            {step === "question" && <div className={styles.footer}>
+                {onStartCorrection && (
                     <button
                         type="button"
                         className={styles.textButton}
@@ -250,9 +261,7 @@ export default function PendingQuestionPanel({
                         <ReviewIcon name="edit" />
                         <span>Correct</span>
                     </button>
-                </div>
-            )}
-            <div className={styles.footer}>
+                )}
                 <button
                     type="button"
                     className={styles.textButton}
@@ -273,7 +282,7 @@ export default function PendingQuestionPanel({
                     <ReviewIcon name="back" />
                     <span>Map</span>
                 </button>
-            </div>
+            </div>}
         </div>
     );
 }

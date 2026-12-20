@@ -137,6 +137,7 @@ test("correction before and after replacement mints new references, retires old 
         await markSameDocument(page);
         await openAnswerReview(page, thirdAnswer);
         await assertSameDocument(page);
+        await page.getByText("Question details", { exact: true }).click();
         assert.match(
             await page.getByTestId("answer-review-question").innerText(),
             /Radius: 3 miles/

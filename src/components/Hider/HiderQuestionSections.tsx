@@ -14,7 +14,6 @@ import {
     describeQuestion,
 } from "../../utils/shareMessages";
 import type { MapStyleId } from "../../utils/mapStyles";
-import PanelIcon from "../PanelIcon";
 import panelStyles from "../SeekerPanel/panel.module.css";
 import TextHandoff from "../TextHandoff/TextHandoff";
 import type { HiderStep } from "./hiderQuestionUi";
@@ -56,56 +55,79 @@ export type HiderQuestionPanelProps = {
     onToggleMapStyle: () => void;
 };
 
+function SuggestionChangedNotice({ visible }: { visible: boolean }) {
+    if (!visible) return null;
+    return (
+        <p
+            className={panelStyles.hint}
+            role="status"
+            data-testid="hider-suggestion-changed"
+        >
+            Suggestion changed · answer unchanged.
+        </p>
+    );
+}
+
+function PrivateNote() {
+    return (
+        <p className={styles.privateNote}>
+            Private · stays on this device and never enters the reply.
+        </p>
+    );
+}
+
+/** Technical question details stay collapsed behind one disclosure. */
 export function QuestionDetails({
     finalized,
 }: Pick<HiderQuestionPanelProps, "finalized">) {
     const description = describeQuestion(finalized.question);
     const question = finalized.question;
     return (
-        <section className={styles.section} data-testid="hider-question-details">
-            <h2 className={styles.sectionHeading}>
-                <PanelIcon name={question.kind} />
-                Question details
-            </h2>
-            <strong className={styles.questionTitle}>{description.title}</strong>
-            {description.lines.map((line) => (
-                <p
-                    key={line}
-                    className={
-                        isQuestionCoordinateLine(line)
-                            ? `${styles.detailLine} ${styles.coordLine}`
-                            : styles.detailLine
-                    }
-                    data-testid="hider-question-line"
-                >
-                    {line}
-                </p>
-            ))}
-            {question.kind === "radar" && (
-                <div className={styles.factRow}>
-                    <span className={styles.factLabel}>Asked radius</span>
-                    <span className={styles.factValue} data-testid="hider-radar-radius">
-                        {question.radiusMiles} {question.radiusMiles === 1 ? "mile" : "miles"}
-                    </span>
-                </div>
-            )}
-            {question.kind === "matching" && (
-                <div className={styles.factRow}>
-                    <span className={styles.factLabel}>Selected {question.selection.type}</span>
-                    <span
-                        className={styles.factValue}
-                        data-testid="hider-matching-selection"
+        <details className={styles.details} data-testid="hider-question-details">
+            <summary className={styles.detailsSummary}>Question details</summary>
+            <div className={styles.detailsBody}>
+                {description.lines.map((line) => (
+                    <p
+                        key={line}
+                        className={
+                            isQuestionCoordinateLine(line)
+                                ? `${styles.detailLine} ${styles.coordLine}`
+                                : styles.detailLine
+                        }
+                        data-testid="hider-question-line"
                     >
-                        {question.selection.name}
-                    </span>
-                </div>
-            )}
-            {question.kind === "thermometer" && (
-                <p className={styles.detailLine} data-testid="hider-thermometer-divider-note">
-                    Geographic equal-distance divider shown on the map.
-                </p>
-            )}
-        </section>
+                        {line}
+                    </p>
+                ))}
+                {question.kind === "radar" && (
+                    <div className={styles.factRow}>
+                        <span className={styles.factLabel}>Asked radius</span>
+                        <span
+                            className={styles.factValue}
+                            data-testid="hider-radar-radius"
+                        >
+                            {question.radiusMiles} {question.radiusMiles === 1 ? "mile" : "miles"}
+                        </span>
+                    </div>
+                )}
+                {question.kind === "matching" && (
+                    <div className={styles.factRow}>
+                        <span className={styles.factLabel}>Selected {question.selection.type}</span>
+                        <span
+                            className={styles.factValue}
+                            data-testid="hider-matching-selection"
+                        >
+                            {question.selection.name}
+                        </span>
+                    </div>
+                )}
+                {question.kind === "thermometer" && (
+                    <p className={styles.detailLine} data-testid="hider-thermometer-divider-note">
+                        Geographic equal-distance divider shown on the map.
+                    </p>
+                )}
+            </div>
+        </details>
     );
 }
 
@@ -158,10 +180,6 @@ export function PinSection({
     ) : null;
     return (
         <section className={styles.section} data-testid="hider-pin-section">
-            <h2 className={styles.sectionHeading}>
-                <HiderIcon name="pin" />
-                Hider location · private
-            </h2>
             <div
                 className={styles.pinStatus}
                 data-testid="hider-pin-status"
@@ -169,11 +187,6 @@ export function PinSection({
                 aria-live="polite"
             >
                 <span className={styles.pinStateLabel}>{status.title}</span>
-                {status.point && (
-                    <span className={styles.coordLine} data-testid="hider-pin-coords">
-                        {formatClueCoordinates(status.point)}
-                    </span>
-                )}
                 {status.detail && (
                     <span className={styles.pinSource}>{status.detail}</span>
                 )}
@@ -198,7 +211,7 @@ export function PinSection({
                             data-testid="hider-adjust-pin"
                         >
                             <HiderIcon name="edit" />
-                            Adjust on map
+                            Adjust
                         </button>
                     )}
                     <button
@@ -208,7 +221,7 @@ export function PinSection({
                         data-testid="hider-cancel-pin"
                     >
                         <HiderIcon name="close" />
-                        Cancel pin
+                        Cancel
                     </button>
                     {manualButton}
                 </div>
@@ -221,7 +234,7 @@ export function PinSection({
                         data-testid="hider-correct-pin"
                     >
                         <HiderIcon name="edit" />
-                        Correct pin
+                        Change pin
                     </button>
                     <button
                         type="button"
@@ -247,13 +260,24 @@ export function PinSection({
                     {manualButton}
                 </div>
             )}
-            <p className={styles.privateNote}>
-                Private · stays on this device and never enters the reply.
-            </p>
+            <details className={styles.details} data-testid="hider-location-details">
+                <summary className={styles.detailsSummary}>
+                    {status.point ? "Pin details" : "Privacy"}
+                </summary>
+                <div className={styles.detailsBody}>
+                    {status.point && (
+                        <span className={styles.coordLine} data-testid="hider-pin-coords">
+                            {formatClueCoordinates(status.point)}
+                        </span>
+                    )}
+                    <PrivateNote />
+                </div>
+            </details>
         </section>
     );
 }
 
+/** Compact private-pin row on the answer screen; details stay collapsed. */
 export function LocationSummary({
     hiderLocation,
     onStartPlacement,
@@ -262,132 +286,66 @@ export function LocationSummary({
     HiderQuestionPanelProps,
     "hiderLocation" | "onStartPlacement" | "onClearLocation"
 >) {
-    if (hiderLocation === null) {
-        return (
-            <div className={styles.locationSummary} data-testid="hider-location-summary">
-                <div
-                    className={styles.pinStatus}
-                    data-testid="hider-pin-status"
-                    data-pin-state="none"
-                    aria-live="polite"
-                >
-                    <span className={styles.pinStateLabel}>
-                        <HiderIcon name="pin" />
-                        No Hider location saved
-                    </span>
-                </div>
-                <div className={styles.summaryActions}>
+    return (
+        <div className={styles.locationSummary} data-testid="hider-location-summary">
+            <div
+                className={styles.pinStatus}
+                data-testid="hider-pin-status"
+                data-pin-state={hiderLocation ? "confirmed" : "none"}
+                aria-live="polite"
+            >
+                <span className={styles.pinStateLabel}>
+                    <HiderIcon name="pin" />
+                    {hiderLocation ? "Private pin set" : "No pin · answer manually"}
+                </span>
+            </div>
+            <div className={styles.summaryActions}>
+                {hiderLocation ? (
+                    <>
+                        <button
+                            type="button"
+                            className={`${panelStyles.button} ${styles.actionButton}`}
+                            onClick={onStartPlacement}
+                            aria-label="Change location"
+                            data-testid="hider-correct-pin"
+                        >
+                            <HiderIcon name="edit" />
+                            Change
+                        </button>
+                        <button
+                            type="button"
+                            className={`${panelStyles.text} ${styles.actionButton}`}
+                            onClick={onClearLocation}
+                            data-testid="hider-clear-pin"
+                        >
+                            <HiderIcon name="close" />
+                            Clear
+                        </button>
+                    </>
+                ) : (
                     <button
                         type="button"
-                        className={`${panelStyles.text} ${styles.actionButton}`}
+                        className={`${panelStyles.button} ${styles.actionButton}`}
                         onClick={onStartPlacement}
                         data-testid="hider-set-pin"
                     >
                         <HiderIcon name="pin" />
                         Set location
                     </button>
-                </div>
+                )}
             </div>
-        );
-    }
-    return (
-        <div className={styles.locationSummary} data-testid="hider-location-summary">
-            <div
-                className={styles.pinStatus}
-                data-testid="hider-pin-status"
-                data-pin-state="confirmed"
-                aria-live="polite"
-            >
-                <span className={styles.pinStateLabel}>
-                    <HiderIcon name="pin" />
-                    Confirmed Hider pin
-                </span>
-                <span className={styles.coordLine} data-testid="hider-pin-coords">
-                    {formatClueCoordinates(hiderLocation)}
-                </span>
-            </div>
-            <div className={styles.summaryActions}>
-                <button
-                    type="button"
-                    className={`${panelStyles.text} ${styles.actionButton}`}
-                    onClick={onStartPlacement}
-                    data-testid="hider-correct-pin"
-                >
-                    <HiderIcon name="edit" />
-                    Correct pin
-                </button>
-                <button
-                    type="button"
-                    className={`${panelStyles.text} ${styles.actionButton}`}
-                    onClick={onClearLocation}
-                    data-testid="hider-clear-pin"
-                >
-                    <HiderIcon name="close" />
-                    Clear pin
-                </button>
-            </div>
-        </div>
-    );
-}
-
-export function AssistanceSection({
-    assistance,
-}: Pick<HiderQuestionPanelProps, "assistance">) {
-    const suggestionLabel = assistance.suggestion === null
-        ? null
-        : hiderAnswerLabel(assistance.kind, assistance.suggestion);
-    return (
-        <section
-            className={styles.section}
-            data-testid="hider-assistance"
-            data-suggestion={assistance.suggestion ?? "none"}
-        >
-            <h2 className={styles.sectionHeading}>Map assistance</h2>
-            {suggestionLabel ? (
-                <p className={styles.suggestion} data-testid="hider-suggestion">
-                    Suggested answer: <strong>{suggestionLabel}</strong>
-                </p>
-            ) : (
-                <p className={styles.suggestion} data-testid="hider-suggestion">
-                    No suggestion available
-                </p>
-            )}
-            {assistance.explanation && (
-                <p
-                    className={panelStyles.hint}
-                    data-testid="hider-assistance-explanation"
-                >
-                    {assistance.explanation}
-                </p>
-            )}
-            {assistance.kind === "matching" && (
-                <div className={styles.matchDetails}>
-                    <div className={styles.factRow}>
-                        <span className={styles.factLabel}>Seeker selected</span>
-                        <span
-                            className={styles.factValue}
-                            data-testid="hider-matching-selection-name"
-                        >
-                            {assistance.assistance.label}
+            {hiderLocation && (
+                <details className={styles.details} data-testid="hider-location-details">
+                    <summary className={styles.detailsSummary}>Pin details</summary>
+                    <div className={styles.detailsBody}>
+                        <span className={styles.coordLine} data-testid="hider-pin-coords">
+                            {formatClueCoordinates(hiderLocation)}
                         </span>
+                        <PrivateNote />
                     </div>
-                    {assistance.assistance.hiderMatch && (
-                        <div className={styles.factRow}>
-                            <span className={styles.factLabel}>Your nearest match</span>
-                            <span
-                                className={styles.factValue}
-                                data-testid="hider-matching-match"
-                            >
-                                {assistance.assistance.hiderMatch.label}
-                            </span>
-                        </div>
-                    )}
-                </div>
+                </details>
             )}
-            <p className={panelStyles.hint}>
-                Advisory only · choosing never confirms an answer.
-            </p>
-        </section>
+        </div>
     );
 }
 
@@ -398,7 +356,6 @@ export function AnswerSection({
     approval,
     suggestionChanged,
     onSelectAnswer,
-    onConfirmAnswer,
 }: Pick<
     HiderQuestionPanelProps,
     | "finalized"
@@ -407,88 +364,162 @@ export function AnswerSection({
     | "approval"
     | "suggestionChanged"
     | "onSelectAnswer"
-    | "onConfirmAnswer"
 >) {
     const kind = finalized.question.kind;
     const options = hiderAnswerOptions(kind);
+    const suggestedLabel = assistance.suggestion === null
+        ? null
+        : hiderAnswerLabel(kind, assistance.suggestion);
+    const showDetails = assistance.kind === "matching" ||
+        assistance.explanation !== null;
     return (
         <section className={styles.section} data-testid="hider-answer-section">
-            <h2 className={styles.sectionHeading}>Your answer</h2>
             <div
-                className={styles.answerOptions}
-                role="group"
-                aria-label="Choose an answer"
+                className={styles.assistance}
+                data-testid="hider-assistance"
+                data-suggestion={assistance.suggestion ?? "none"}
             >
-                {options.map((option) => {
-                    const selected = answerState.selected === option.answer;
-                    const confirmed = approval?.answer === option.answer;
-                    const suggested = assistance.suggestion === option.answer;
-                    const badges = [
-                        suggested ? "Suggested" : null,
-                        selected ? "Selected" : null,
-                        confirmed ? "Confirmed" : null,
-                    ].filter(Boolean);
-                    return (
-                        <button
-                            key={option.answer}
-                            type="button"
-                            className={`${panelStyles.button} ${styles.answerOption}`}
-                            aria-pressed={selected}
-                            onClick={() => onSelectAnswer(option.answer)}
-                            data-testid={`hider-answer-${option.answer}`}
-                            data-selected={selected ? "true" : "false"}
-                            data-suggested={suggested ? "true" : "false"}
-                            data-confirmed={confirmed ? "true" : "false"}
-                        >
-                            <span className={styles.optionLabel}>
-                                <HiderIcon name={option.answer === "keep" ? "check" : "close"} />
-                                <strong>{option.label}</strong>
-                            </span>
-                            <span className={styles.answerState}>
-                                {badges.join(" · ")}
-                            </span>
-                        </button>
-                    );
-                })}
+                {assistance.suggestion === null && (
+                    <p className={styles.suggestion} data-testid="hider-suggestion">
+                        No suggestion available
+                    </p>
+                )}
+                <div
+                    className={styles.answerOptions}
+                    role="group"
+                    aria-label="Choose an answer"
+                >
+                    {options.map((option) => {
+                        const selected = answerState.selected === option.answer;
+                        const confirmed = approval?.answer === option.answer;
+                        const suggested = assistance.suggestion === option.answer;
+                        return (
+                            <button
+                                key={option.answer}
+                                type="button"
+                                className={`${panelStyles.button} ${styles.answerOption}`}
+                                aria-pressed={selected}
+                                onClick={() => onSelectAnswer(option.answer)}
+                                data-testid={`hider-answer-${option.answer}`}
+                                data-selected={selected ? "true" : "false"}
+                                data-suggested={suggested ? "true" : "false"}
+                                data-confirmed={confirmed ? "true" : "false"}
+                            >
+                                <span className={styles.optionLabel}>
+                                    <HiderIcon name={option.answer === "keep" ? "check" : "close"} />
+                                    <strong>{option.label}</strong>
+                                </span>
+                                {suggested && suggestedLabel && (
+                                    <span
+                                        className={styles.suggestedInline}
+                                        data-testid="hider-suggestion"
+                                    >
+                                        Suggested answer: {suggestedLabel}
+                                    </span>
+                                )}
+                            </button>
+                        );
+                    })}
+                </div>
             </div>
+            <SuggestionChangedNotice visible={suggestionChanged} />
+            {showDetails && (
+                <details className={styles.details} data-testid="hider-assistance-details">
+                    <summary className={styles.detailsSummary}>Details</summary>
+                    <div className={styles.detailsBody}>
+                        {assistance.kind === "matching" && (
+                            <div className={styles.matchDetails}>
+                                <div className={styles.factRow}>
+                                    <span className={styles.factLabel}>Seeker selected</span>
+                                    <span
+                                        className={styles.factValue}
+                                        data-testid="hider-matching-selection-name"
+                                    >
+                                        {assistance.assistance.label}
+                                    </span>
+                                </div>
+                                {assistance.assistance.hiderMatch && (
+                                    <div className={styles.factRow}>
+                                        <span className={styles.factLabel}>Your nearest match</span>
+                                        <span
+                                            className={styles.factValue}
+                                            data-testid="hider-matching-match"
+                                        >
+                                            {assistance.assistance.hiderMatch.label}
+                                        </span>
+                                    </div>
+                                )}
+                            </div>
+                        )}
+                        {assistance.explanation && (
+                            <p
+                                className={panelStyles.hint}
+                                data-testid="hider-assistance-explanation"
+                            >
+                                {assistance.explanation}
+                            </p>
+                        )}
+                        <p className={panelStyles.hint}>
+                            Suggestion only · confirm before sharing.
+                        </p>
+                    </div>
+                </details>
+            )}
+        </section>
+    );
+}
+
+export function ConfirmSection({
+    finalized,
+    answerState,
+    approval,
+    suggestionChanged,
+    onConfirmAnswer,
+    onChangeAnswer,
+}: Pick<
+    HiderQuestionPanelProps,
+    | "finalized"
+    | "answerState"
+    | "approval"
+    | "suggestionChanged"
+    | "onConfirmAnswer"
+    | "onChangeAnswer"
+>) {
+    const selected = answerState.selected;
+    if (selected === null) return null;
+    const kind = finalized.question.kind;
+    return (
+        <section className={styles.section} data-testid="hider-confirm-section">
             <p
-                className={styles.confirmedText}
+                className={styles.confirmChoice}
                 data-testid="hider-confirmed-answer"
                 data-confirmed={approval ? approval.answer : "none"}
                 aria-live="polite"
             >
-                {approval ? (
-                    <>
-                        Confirmed answer:{" "}
-                        <span className={styles.confirmedTextStrong}>
-                            {hiderAnswerLabel(kind, approval.answer)}
-                        </span>
-                    </>
-                ) : (
-                    "No confirmed answer yet. Confirm before sharing."
-                )}
+                {hiderAnswerLabel(kind, selected)}
             </p>
+            <SuggestionChangedNotice visible={suggestionChanged} />
             <div className={styles.confirmRow}>
                 <button
                     type="button"
+                    autoFocus
                     className={`${styles.confirmButton} ${styles.actionButton}`}
-                    disabled={answerState.selected === null}
                     onClick={onConfirmAnswer}
                     data-testid="hider-confirm-answer"
                 >
                     <HiderIcon name="check" />
                     Confirm answer
                 </button>
-            </div>
-            {suggestionChanged && (
-                <p
-                    className={panelStyles.hint}
-                    role="status"
-                    data-testid="hider-suggestion-changed"
+                <button
+                    type="button"
+                    className={`${panelStyles.button} ${styles.actionButton}`}
+                    onClick={onChangeAnswer}
+                    data-testid="hider-change-answer"
                 >
-                    Suggestion changed · confirmed answer unchanged.
-                </p>
-            )}
+                    <HiderIcon name="edit" />
+                    Change answer
+                </button>
+            </div>
         </section>
     );
 }
@@ -505,10 +536,6 @@ export function ShareSection({
     if (!approval) return null;
     return (
         <section className={styles.section} data-testid="hider-share-section">
-            <h2 className={styles.sectionHeading}>
-                <HiderIcon name="share" />
-                Share answer
-            </h2>
             <p
                 className={styles.confirmedText}
                 data-testid="hider-confirmed-answer"
@@ -520,15 +547,7 @@ export function ShareSection({
                     {hiderAnswerLabel(finalized.question.kind, approval.answer)}
                 </span>
             </p>
-            {suggestionChanged && (
-                <p
-                    className={panelStyles.hint}
-                    role="status"
-                    data-testid="hider-suggestion-changed"
-                >
-                    Suggestion changed · confirmed answer unchanged.
-                </p>
-            )}
+            <SuggestionChangedNotice visible={suggestionChanged} />
             <TextHandoff
                 shareKey={`${finalized.reference}:${approval.answer}`}
                 shareLabel="Share answer"
@@ -537,7 +556,7 @@ export function ShareSection({
             />
             <button
                 type="button"
-                className={`${panelStyles.button} ${styles.changeAnswer}`}
+                className={`${panelStyles.text} ${styles.changeAnswer}`}
                 onClick={onChangeAnswer}
                 data-testid="hider-change-answer"
             >

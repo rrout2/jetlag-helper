@@ -12,6 +12,7 @@ import {
     readExchange,
     resolveGeolocation,
 } from "./exchangeHarness.ts";
+import { readPinCoords, revealDetails, waitForPinState } from "./hiderRenderedHelpers.ts";
 import { launchPage } from "./thermometerHost.ts";
 
 const CENTER = { latitude: 37.7749, longitude: -122.4194 };
@@ -44,6 +45,7 @@ test("a Radar question link prefills, confirms pin and answer separately, and sh
             await page.locator('[data-testid="hider-question-view"]').getAttribute("data-question-kind"),
             "radar"
         );
+        await revealDetails(page, "hider-question-details");
         assert.match(
             await page.locator('[data-testid="hider-question-details"]').innerText(),
             /Radius: 0\.2 miles/
@@ -98,11 +100,15 @@ test("a Radar question link prefills, confirms pin and answer separately, and sh
             null
         );
 
-        // Selecting overrides the suggestion but never confirms or enables share.
+        // Selecting advances to confirmation without confirming or enabling share.
         await page.locator('[data-testid="hider-answer-exclude"]').click();
         assert.equal(
-            await page.locator('[data-testid="hider-answer-exclude"]').getAttribute("aria-pressed"),
-            "true"
+            await page.locator('[data-testid="hider-question-panel"]').getAttribute("data-hider-step"),
+            "confirm"
+        );
+        assert.match(
+            await page.locator('[data-testid="hider-confirmed-answer"]').innerText(),
+            /Outside/
         );
         assert.equal(
             await page.locator('[data-testid="hider-confirmed-answer"]').getAttribute("data-confirmed"),
@@ -150,11 +156,11 @@ test("a Radar question link prefills, confirms pin and answer separately, and sh
         await page.locator('[data-testid="hider-confirmed-answer"][data-confirmed="keep"]').waitFor();
 
         // Correcting the pin from inside to outside never replaces the confirmed answer.
-        await page.locator('[data-testid="hider-correct-pin"]').click();
+        await page.getByRole("button", { name: "Edit Location" }).click();
         await page.mouse.click(700, 420);
         await page.locator('[data-testid="hider-pin-status"][data-pin-state="candidate"]').waitFor();
         await page.locator('[data-testid="hider-confirm-pin"]').click();
-        await page.locator('[data-testid="hider-pin-status"][data-pin-state="confirmed"]').waitFor();
+        await waitForPinState(page, "confirmed");
         assert.equal(
             await page.locator('[data-testid="hider-question-view"]').getAttribute("data-confirmed-answer"),
             "keep"
@@ -179,7 +185,7 @@ test("a Radar question link prefills, confirms pin and answer separately, and sh
         );
         await page.locator('[data-testid="hider-pin"]').waitFor({ timeout: 4000 });
         assert.equal(
-            await page.locator('[data-testid="hider-confirmed-answer"]').getAttribute("data-confirmed"),
+            await page.locator('[data-testid="hider-question-view"]').getAttribute("data-confirmed-answer"),
             "none"
         );
         assert.equal(await page.locator('[data-testid="hider-answer-handoff-share"]').count(), 0);
@@ -218,6 +224,7 @@ test("Matching unknown revision opens manual answering with features and labels"
             await page.locator('[data-testid="hider-question-view"]').getAttribute("data-question-kind"),
             "matching"
         );
+        await revealDetails(page, "hider-question-details");
         assert.match(
             await page.locator('[data-testid="hider-question-details"]').innerText(),
             /Category: Hospitals/
@@ -226,6 +233,7 @@ test("Matching unknown revision opens manual answering with features and labels"
         await page.locator('[data-testid="hider-confirm-pin"]').click();
         await page.locator('[data-testid="hider-pin-status"][data-pin-state="confirmed"]').waitFor();
         await page.locator('[data-testid="hider-suggestion"]').filter({ hasText: "No suggestion available" }).waitFor();
+        await revealDetails(page, "hider-assistance-details");
         assert.match(
             await page.locator('[data-testid="hider-assistance-explanation"]').innerText(),
             /revision/i
@@ -266,6 +274,7 @@ test("Thermometer question link shows endpoints and manual answers without a pin
             await page.locator('[data-testid="hider-question-view"]').getAttribute("data-question-kind"),
             "thermometer"
         );
+        await revealDetails(page, "hider-question-details");
         assert.match(
             await page.locator('[data-testid="hider-question-details"]').innerText(),
             /Start: 37\.77490, -122\.43000/
@@ -364,15 +373,12 @@ test("a phone placement crosshair confirms a manual pin while pending and ignore
         await page.locator('[data-testid="hider-confirm-pin"]').click();
         await page.locator('[data-testid="hider-pin-status"][data-pin-state="confirmed"]').waitFor();
         await page.locator('[data-testid="hider-crosshair"]').waitFor({ state: "detached" });
-        const confirmed = await page.locator('[data-testid="hider-pin-coords"]').innerText();
+        const confirmed = await readPinCoords(page);
 
         // A late GPS fix must not replace the manually confirmed pin.
         await resolveGeolocation(page, PIN);
         await page.waitForTimeout(150);
-        assert.equal(
-            await page.locator('[data-testid="hider-pin-coords"]').innerText(),
-            confirmed
-        );
+        assert.equal(await readPinCoords(page), confirmed);
         assert.equal(
             await page.locator('[data-testid="hider-pin-status"]').getAttribute("data-pin-state"),
             "confirmed"

@@ -18,7 +18,7 @@ import {
     advanceRadarToPreview,
     askRadarReady,
     confirmMatchingSelection,
-    waitEnabled,
+    openSharingFromPreview,
 } from "./seekerRenderedHelpers.ts";
 
 const POINT = { latitude: 37.7749, longitude: -122.4194 };
@@ -305,7 +305,7 @@ test("Matching share freezes the exact selection and captured map revision", { t
             .getByTestId("matching-panel")
             .getAttribute("data-selection");
         await confirmMatchingSelection(page);
-        await waitEnabled(page, "text-handoff-share");
+        await openSharingFromPreview(page);
         await page.getByTestId("text-handoff-share").click();
         await advance(page);
         await page.getByTestId("pending-panel").waitFor();

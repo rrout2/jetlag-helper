@@ -51,3 +51,33 @@
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
 }
+
+/* Longer journeys show one back action instead of wrapping the trail. */
+.segments {
+    display: flex;
+    gap: var(--space-1);
+    margin: 0 0 var(--space-1);
+    padding: 0;
+    list-style: none;
+}
+.segments li {
+    flex: 1;
+    height: 3px;
+    background: var(--seeker-accent);
+}
+.segments li[aria-current] ~ li { background: var(--seeker-line); }
+.prompt {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+.prompt button {
+    flex: 0 0 var(--seeker-touch);
+    height: var(--seeker-touch);
+    display: grid;
+    place-items: center;
+    border: 0;
+    border-radius: var(--seeker-radius);
+    background: var(--seeker-hover);
+    cursor: pointer;
+}

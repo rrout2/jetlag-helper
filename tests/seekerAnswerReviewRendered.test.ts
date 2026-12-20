@@ -176,6 +176,7 @@ test("dismissing answer review during correction keeps the draft open and leaves
             await page.getByTestId("answer-review-panel").getAttribute("data-review-status"),
             "ready"
         );
+        await page.getByText("Question details", { exact: true }).click();
         assert.match(
             await page.getByTestId("answer-review-question").innerText(),
             /Radius: 1 mile/,

@@ -1,6 +1,7 @@
 import type { CluePoint } from "../../utils/clues.ts";
 import type { HiderPlacementSource } from "../../utils/hiderPlacement.ts";
 import type { MapStyleId } from "../../utils/mapStyles.ts";
+import type { QuestionContent } from "../../utils/shareLinks.ts";
 import type { LocationStatus } from "../../utils/pointPlacement.ts";
 
 export type HiderPinPresentation = {
@@ -9,6 +10,19 @@ export type HiderPinPresentation = {
     detail: string | null;
     point: CluePoint | null;
 };
+
+/** One short, plain-language question for the sheet heading. */
+export function hiderShortQuestion(question: QuestionContent): string {
+    if (question.kind === "radar") {
+        return `Inside the ${question.radiusMiles}-mile radar?`;
+    }
+    if (question.kind === "matching") {
+        return question.selection.type === "district"
+            ? `Is your district ${question.selection.name}?`
+            : `Is ${question.selection.name} your nearest match?`;
+    }
+    return "Are you closer to the finish?";
+}
 
 export function formatClueCoordinates(point: CluePoint): string {
     return `${point.latitude.toFixed(5)}, ${point.longitude.toFixed(5)}`;
@@ -39,8 +53,8 @@ export function hiderPinStatus(
                 state: "candidate",
                 title: "Pin candidate",
                 detail: candidateSource === "device"
-                    ? "Suggested from your device location. Confirm it or adjust it before assistance uses it."
-                    : "Placed on the map. Confirm it before assistance uses it.",
+                    ? "From your device location."
+                    : "Placed on the map.",
                 point: candidate,
             };
         }
@@ -48,7 +62,7 @@ export function hiderPinStatus(
             return {
                 state: "locating",
                 title: "Finding your location…",
-                detail: "You can place the pin manually on the map while we look for a fix.",
+                detail: "Or place the pin manually on the map.",
                 point: null,
             };
         }
@@ -86,7 +100,7 @@ export function hiderPinStatus(
     return {
         state: "none",
         title: "No Hider location saved",
-        detail: "Set a pin to get map assistance, or answer manually without one.",
+        detail: "Set a pin for map help, or answer manually.",
         point: null,
     };
 }

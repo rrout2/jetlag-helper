@@ -12,6 +12,8 @@ import {
     clearPin,
     confirmPinCandidate,
     parseCoords,
+    readPinCoords,
+    revealDetails,
     waitForPinState,
 } from "./hiderRenderedHelpers.ts";
 import { launchPage } from "./thermometerHost.ts";
@@ -38,6 +40,7 @@ test("denied or unavailable fixes allow manual placement and a late fix cannot r
         assert.equal(await page.locator('[data-testid="hider-answer-keep"]').isEnabled(), true);
         assert.equal(await page.locator('[data-testid="hider-answer-exclude"]').isEnabled(), true);
         assert.equal(await page.locator('[data-testid="hider-suggestion"]').innerText(), "No suggestion available");
+        await revealDetails(page, "hider-assistance-details");
         assert.match(
             await page.locator('[data-testid="hider-assistance-explanation"]').innerText(),
             /Hider location/
@@ -48,10 +51,10 @@ test("denied or unavailable fixes allow manual placement and a late fix cannot r
         // Manual placement works immediately while location is denied.
         await page.mouse.click(700, 470);
         await waitForPinState(page, "candidate");
-        const deniedCandidate = await page.locator('[data-testid="hider-pin-coords"]').innerText();
+        const deniedCandidate = await readPinCoords(page);
         await confirmPinCandidate(page);
         await page.locator('[data-testid="hider-pin"]').waitFor({ timeout: 4000 });
-        assert.equal(await page.locator('[data-testid="hider-pin-coords"]').innerText(), deniedCandidate);
+        assert.equal(await readPinCoords(page), deniedCandidate);
 
         // Unavailable location also keeps the manual path available.
         await clearPin(page);
@@ -83,11 +86,11 @@ test("denied or unavailable fixes allow manual placement and a late fix cannot r
 
         await page.mouse.click(710, 500);
         await waitForPinState(page, "candidate");
-        const manualCoords = await page.locator('[data-testid="hider-pin-coords"]').innerText();
+        const manualCoords = await readPinCoords(page);
         await resolveGeolocation(page, { latitude: 37.775, longitude: -122.4195 });
         await page.waitForTimeout(120);
         assert.equal(
-            await page.locator('[data-testid="hider-pin-coords"]').innerText(),
+            await readPinCoords(page),
             manualCoords,
             "the late device fix does not replace the manual candidate"
         );
@@ -148,7 +151,7 @@ test("a confirmed pin survives reload and new links, correction needs confirmati
             await page.locator('[data-testid="hider-question-view"]').getAttribute("data-suggested-answer"),
             "keep"
         );
-        const initialCoords = await page.locator('[data-testid="hider-pin-coords"]').innerText();
+        const initialCoords = await readPinCoords(page);
         assert.deepEqual(parseCoords(initialCoords), {
             latitude: 37.7749,
             longitude: -122.4194,
@@ -176,7 +179,7 @@ test("a confirmed pin survives reload and new links, correction needs confirmati
         await page.locator('[data-testid="hider-question-view"]').waitFor();
         await waitForPinState(page, "confirmed");
         await page.locator('[data-testid="hider-pin"]').waitFor({ timeout: 4000 });
-        assert.equal(await page.locator('[data-testid="hider-pin-coords"]').innerText(), initialCoords);
+        assert.equal(await readPinCoords(page), initialCoords);
         assert.equal(
             await page.locator('[data-testid="hider-question-view"]').getAttribute("data-confirmed-answer"),
             "none"
@@ -187,7 +190,7 @@ test("a confirmed pin survives reload and new links, correction needs confirmati
         // New question link keeps the confirmed pin but starts with no confirmed answer.
         await openQuestion(device, createRadarQuestion("radar-pin-lifecycle-2", center, 0.05));
         await waitForPinState(page, "confirmed");
-        assert.equal(await page.locator('[data-testid="hider-pin-coords"]').innerText(), initialCoords);
+        assert.equal(await readPinCoords(page), initialCoords);
         assert.equal(
             await page.locator('[data-testid="hider-question-view"]').getAttribute("data-suggested-answer"),
             "keep"
@@ -199,11 +202,11 @@ test("a confirmed pin survives reload and new links, correction needs confirmati
         await page.locator('[data-testid="hider-confirmed-answer"][data-confirmed="keep"]').waitFor();
 
         // Starting correction requires explicit confirmation; cancelling keeps the old point.
-        await page.locator('[data-testid="hider-correct-pin"]').click();
+        await page.getByRole("button", { name: "Edit Location" }).click();
         await waitForPinState(page, "candidate");
-        assert.equal(await page.locator('[data-testid="hider-pin-coords"]').innerText(), initialCoords);
+        assert.equal(await readPinCoords(page), initialCoords);
         await page.mouse.click(720, 500);
-        const rejectedCandidate = await page.locator('[data-testid="hider-pin-coords"]').innerText();
+        const rejectedCandidate = await readPinCoords(page);
         assert.notEqual(rejectedCandidate, initialCoords);
         assert.deepEqual(
             await page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? "null"), HIDER_LOCATION_STORAGE_KEY),
@@ -212,13 +215,21 @@ test("a confirmed pin survives reload and new links, correction needs confirmati
         );
         await page.locator('[data-testid="hider-cancel-pin"]').click();
         await waitForPinState(page, "confirmed");
-        assert.equal(await page.locator('[data-testid="hider-pin-coords"]').innerText(), initialCoords);
+        assert.deepEqual(
+            await page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? "null"), HIDER_LOCATION_STORAGE_KEY),
+            { longitude: -122.4194, latitude: 37.7749 },
+            "cancelling keeps the old saved point"
+        );
+        assert.equal(
+            await page.locator('[data-testid="hider-question-view"]').getAttribute("data-suggested-answer"),
+            "keep"
+        );
 
         // Replacing the saved point needs confirmation; confirmed answer stays untouched.
-        await page.locator('[data-testid="hider-correct-pin"]').click();
+        await page.getByRole("button", { name: "Edit Location" }).click();
         await waitForPinState(page, "candidate");
         await page.mouse.click(720, 500);
-        const newCandidate = await page.locator('[data-testid="hider-pin-coords"]').innerText();
+        const newCandidate = await readPinCoords(page);
         assert.notEqual(newCandidate, initialCoords);
         assert.equal(
             await page.locator('[data-testid="hider-question-view"]').getAttribute("data-suggested-answer"),
@@ -226,7 +237,6 @@ test("a confirmed pin survives reload and new links, correction needs confirmati
             "the confirmed old pin still drives assistance while correction is unconfirmed"
         );
         await confirmPinCandidate(page);
-        assert.equal(await page.locator('[data-testid="hider-pin-coords"]').innerText(), newCandidate);
         const savedCorrection = await page.evaluate(
             (key) => JSON.parse(localStorage.getItem(key) ?? "null") as {
                 longitude: number;
@@ -251,10 +261,13 @@ test("a confirmed pin survives reload and new links, correction needs confirmati
             "a pin correction never silently replaces the confirmed answer"
         );
         await page.locator('[data-testid="hider-suggestion-changed"]').waitFor();
+        await page.locator('[data-testid="hider-answer-keep"]').click();
         await page.locator('[data-testid="hider-confirm-answer"]').click();
+        await page.locator('[data-testid="hider-confirmed-answer"][data-confirmed="keep"]').waitFor();
         assert.equal(await page.locator('[data-testid="hider-answer-handoff-share"]').isEnabled(), true);
 
         // Clearing removes only the private point; confirmed answer remains until rerun/revise.
+        await page.locator('[data-testid="hider-change-answer"]').click();
         await clearPin(page);
         await page.locator('[data-testid="hider-pin"]').waitFor({ state: "detached" });
         assert.equal(
@@ -278,7 +291,7 @@ test("a confirmed pin survives reload and new links, correction needs confirmati
         await openQuestion(device, createRadarQuestion("radar-pin-lifecycle-3", center, 0.05));
         await waitForPinState(page, "candidate");
         assert.equal(await page.locator('[data-testid="hider-pin"]').count(), 0);
-        assert.deepEqual(parseCoords(await page.locator('[data-testid="hider-pin-coords"]').innerText()), {
+        assert.deepEqual(parseCoords(await readPinCoords(page)), {
             latitude: 37.75,
             longitude: -122.4,
         });

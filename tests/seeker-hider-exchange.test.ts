@@ -1,3 +1,5 @@
+import { revealDetails } from "./hiderRenderedHelpers.ts";
+import { openSharingFromPreview } from "./seekerRenderedHelpers.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Page } from "playwright-core";
@@ -110,7 +112,7 @@ async function askRadarAndShare(page: Page): Promise<string> {
     await waitEnabled(page, "radar-confirm-center");
     await page.getByTestId("radar-confirm-center").click();
     await advance(page);
-    await waitEnabled(page, "text-handoff-share");
+    await openSharingFromPreview(page);
     return shareHandoff(page, "text-handoff-share");
 }
 
@@ -132,7 +134,7 @@ async function askMatchingAndShare(page: Page): Promise<string> {
     await waitEnabled(page, "matching-confirm-selection");
     await page.getByTestId("matching-confirm-selection").click();
     await advance(page);
-    await waitEnabled(page, "text-handoff-share");
+    await openSharingFromPreview(page);
     return shareHandoff(page, "text-handoff-share");
 }
 
@@ -167,7 +169,7 @@ async function askThermometerAndShare(page: Page): Promise<string> {
     await page.getByTestId("thermometer-confirm-finish-location").click();
     await advance(page);
     await page.getByTestId("thermometer-outcomes").waitFor();
-    await waitEnabled(page, "text-handoff-share");
+    await openSharingFromPreview(page);
     return shareHandoff(page, "text-handoff-share");
 }
 
@@ -181,6 +183,7 @@ async function openHiderQuestion(
         window.location.href = href;
     }, questionLink);
     await hiderPage.getByTestId("hider-question-view").waitFor();
+    await revealDetails(hiderPage, "hider-question-details");
 }
 
 async function confirmHiderPinAndAnswer(
@@ -206,12 +209,15 @@ async function confirmHiderPinAndAnswer(
     );
     const suggestion = await hiderPage.getByTestId("hider-suggestion").innerText();
     await hiderPage.getByTestId(`hider-answer-${answer}`).click();
+    assert.equal(await hiderPage.getByTestId("hider-answer-handoff-copy").count(), 0);
+    assert.equal(await hiderPage.getByTestId("hider-question-panel").getAttribute("data-hider-step"), "confirm");
     await hiderPage.getByTestId("hider-confirm-answer").click();
     await hiderPage
         .locator(
             `[data-testid="hider-confirmed-answer"][data-confirmed="${answer}"]`
         )
         .waitFor();
+    assert.equal(await hiderPage.getByTestId("hider-confirm-answer").count(), 0);
     return suggestion;
 }
 
@@ -382,6 +388,7 @@ test("rendered Radar exchange: real question link to Hider answer, Seeker review
                 .getAttribute("data-question-kind"),
             "radar"
         );
+        await seekerPage.getByText("Question details", { exact: true }).click();
         assert.match(
             await seekerPage.getByTestId("answer-review-question").innerText(),
             /Center: 37\.77490, -122\.41940[\s\S]*Radius: 1 mile/
@@ -520,6 +527,7 @@ test("rendered Matching exchange: real question link freezes selection and revis
             .getByTestId("remaining-percent")
             .innerText();
         await openSeekerAnswerLink(seekerPage, answerLink);
+        await seekerPage.getByText("Question details", { exact: true }).click();
         assert.match(
             await seekerPage.getByTestId("answer-review-question").innerText(),
             /Category: Hospitals[\s\S]*Selected landmark: CPMC Davies Campus/
@@ -624,6 +632,7 @@ test("rendered Thermometer exchange: real question link to Hider answer, Seeker 
             .getByTestId("remaining-percent")
             .innerText();
         await openSeekerAnswerLink(seekerPage, answerLink);
+        await seekerPage.getByText("Question details", { exact: true }).click();
         assert.match(
             await seekerPage.getByTestId("answer-review-question").innerText(),
             /Start: 37\.77490, -122\.41940[\s\S]*Finish: /

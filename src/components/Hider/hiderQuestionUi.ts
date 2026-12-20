@@ -2,10 +2,8 @@ import type { CluePoint } from "../../utils/clues.ts";
 import type { LocationStatus } from "../../utils/pointPlacement.ts";
 import type { PanelPlacement } from "../SeekerPanel/SeekerPanel";
 
-const CROSSHAIR_DIRECTION_ADJUSTING =
-    "Move the map under the crosshair to adjust your pin, then confirm.";
-const CROSSHAIR_DIRECTION_PLACING =
-    "Move the map under the crosshair, then confirm your pin.";
+const CROSSHAIR_DIRECTION_ADJUSTING = "Move map to adjust pin, then confirm.";
+const CROSSHAIR_DIRECTION_PLACING = "Move map under crosshair, then confirm.";
 const CROSSHAIR_CONFIRM_LABEL = "Confirm pin";
 export const HIDER_CONFIRM_PIN_TEST_ID = "hider-confirm-pin";
 export const HIDER_CANCEL_PIN_TEST_ID = "hider-cancel-pin";
@@ -16,16 +14,22 @@ export type HiderQuestionPinState =
     | "none"
     | LocationStatus;
 
-export type HiderStep = "location" | "answer" | "share";
+export type HiderStep = "location" | "answer" | "confirm" | "share";
+type HiderFlowStep = Exclude<HiderStep, "confirm">;
 
-export const HIDER_STEP_LABELS: Record<HiderStep, string> = {
+export const HIDER_STEP_LABELS: Record<HiderFlowStep, string> = {
     location: "Location",
     answer: "Answer",
     share: "Share",
 };
 
+/** Confirmation is part of the answer decision, not a separate progress stop. */
+export function hiderFlowStepFor(screen: HiderStep): HiderFlowStep {
+    return screen === "confirm" ? "answer" : screen;
+}
+
 /** A manual answer skips the private location step completely. */
-export function hiderFlowSteps(hasLocationStep: boolean): HiderStep[] {
+export function hiderFlowSteps(hasLocationStep: boolean): HiderFlowStep[] {
     return hasLocationStep ? ["location", "answer", "share"] : ["answer", "share"];
 }
 

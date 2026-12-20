@@ -1,4 +1,3 @@
-import PreviewActions from "../GuidedQuestion/PreviewActions";
 import { useEffect, useRef, useState } from "react";
 import { parseRadarRadius, type Clue, type CluePoint } from "../../utils/clues";
 import {
@@ -16,14 +15,18 @@ import type {
 import type { PendingQuestion } from "../../utils/pendingQuestions";
 import { PendingList } from "../SeekerPanel/PendingPanel";
 import { GuidedStep } from "../GuidedStep";
+import FinalizeFlow from "../GuidedQuestion/FinalizeFlow";
 import ActionIcon from "../GuidedQuestion/ActionIcon";
 import {
     RADAR_STEP_IDS,
-    guidedStepIndex,
+    finishStepPrompt,
+    guidedTrail,
+    isFinishStep,
     nextRadarStepAfterOrigin,
     nextRadarStepAfterRadius,
     radarPrompt,
     radarStepLabels,
+    type FinishStepId,
     type RadarStepId,
 } from "../GuidedQuestion/steps";
 import { formatRemainingPercent } from "../RemainingAreaBadge/RemainingAreaBadge";
@@ -173,7 +176,7 @@ function RadiusEdit({ clue, name, onUpdateClue }: {
 
 function RadarForm(props: CluePanelProps) {
     const customRadius = useRef<HTMLInputElement>(null);
-    const [step, setStep] = useState<RadarStepId>("radius");
+    const [step, setStep] = useState<RadarStepId | FinishStepId>("radius");
     const previousPlacing = useRef(props.isPlacingRadar);
     const previousCenter = useRef(props.radarCenter);
     const radius = parseRadarRadius(props.radarRadius);
@@ -183,8 +186,9 @@ function RadarForm(props: CluePanelProps) {
     const canSave = props.radarCenter !== null && !props.isPlacingRadar &&
         radius !== null && (editing || props.preview !== null);
     const selected = PRESETS.some(([preset]) => preset === radius) ? radius : null;
-    const currentIndex = guidedStepIndex(RADAR_STEP_IDS, step);
-    const prompt = radarPrompt(step);
+    const trail = guidedTrail(RADAR_STEP_IDS, radarStepLabels(), step);
+    const currentIndex = trail.current;
+    const prompt = isFinishStep(step) ? finishStepPrompt(step) : radarPrompt(step);
 
     useEffect(() => {
         const wasPlacing = previousPlacing.current;
@@ -272,10 +276,11 @@ function RadarForm(props: CluePanelProps) {
             data-guided-step={step}
         >
             <GuidedStep
-                steps={radarStepLabels()}
+                branching={isFinishStep(step)}
+                steps={trail.steps}
                 current={currentIndex}
                 onStep={(index) => {
-                    const next = RADAR_STEP_IDS[index];
+                    const next = trail.stepAt(index);
                     if (next) setStep(next);
                 }}
                 prompt={prompt}
@@ -523,28 +528,43 @@ function RadarForm(props: CluePanelProps) {
                             </div>
                         </>
                     ) : (
-                        <PreviewActions
-                            handoff={props.handoff}
-                            answer={props.previewAnswer}
-                            options={{ keep: ["Inside", "radar-save-inside"], exclude: ["Outside", "radar-save-outside"] }}
-                            disabled={!canSave}
-                            onRecord={save}
-                        >
-                            <div className={guided.secondaryActions}>
-                                <button
-                                    type="button"
-                                    className={`${styles.button} ${guided.action}`}
-                                    disabled={!canSave}
-                                    onClick={() => canSave && props.onSetAsideRadar()}
-                                    data-testid="radar-save-pending"
-                                >
-                                    <ActionIcon name="clock" />
-                                    Save for later
-                                </button>
-                            </div>
-                        </PreviewActions>
+                        <div className={guided.actionRow}>
+                            <button
+                                type="button"
+                                className={`${styles.button} ${guided.action} ${guided.primary} ${guided.fill}`}
+                                disabled={!canSave}
+                                onClick={() => canSave && setStep("actions")}
+                                data-testid="guided-preview-continue"
+                            >
+                                <ActionIcon name="next" />
+                                Continue
+                            </button>
+                        </div>
                     )}
                 </div>
+            )}
+
+            {!editing && !correcting && isFinishStep(step) && (
+                <FinalizeFlow
+                    step={step}
+                    onStep={setStep}
+                    handoff={props.handoff}
+                    question={previewQuestion}
+                    answer={props.previewAnswer}
+                    options={{
+                        keep: ["Inside", "radar-save-inside"],
+                        exclude: ["Outside", "radar-save-outside"],
+                    }}
+                    preview={props.preview}
+                    disabled={!canSave}
+                    onAnswerChange={props.onPreviewAnswerChange}
+                    onRecord={save}
+                    saveLater={{
+                        testId: "radar-save-pending",
+                        disabled: !canSave,
+                        onClick: () => canSave && props.onSetAsideRadar(),
+                    }}
+                />
             )}
 
             <div className={styles.footer}>

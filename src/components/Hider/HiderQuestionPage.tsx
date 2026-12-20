@@ -31,7 +31,6 @@ import { landmarkCoordinates } from "../../utils/landmarkLayers";
 import { DEFAULT_MAP_STYLE, mapStyleUrl, type MapStyleId } from "../../utils/mapStyles";
 import { useCrosshairPlacement } from "../../utils/pointPlacement";
 import type { QuestionLink } from "../../utils/shareLinks";
-import { describeQuestion } from "../../utils/shareMessages";
 import MapCrosshair from "../MapCrosshair/MapCrosshair";
 import SeekerPanel, { type PanelPlacement } from "../SeekerPanel/SeekerPanel";
 import HiderMapOverlays from "./HiderMapOverlays";
@@ -41,6 +40,7 @@ import {
     hiderQuestionPinState,
     type HiderStep,
 } from "./hiderQuestionUi";
+import { hiderShortQuestion } from "./hiderQuestionText";
 import styles from "./Hider.module.css";
 
 const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN as string;
@@ -64,7 +64,7 @@ export default function HiderQuestionPage({ link }: HiderQuestionPageProps) {
         [link]
     );
     const question = finalized.question;
-    const description = useMemo(() => describeQuestion(question), [question]);
+    const questionTitle = useMemo(() => hiderShortQuestion(question), [question]);
 
     const [viewState, setViewState] = useState(DEFAULT_VIEW_STATE);
     const [mapStyle, setMapStyle] = useState<MapStyleId>(DEFAULT_MAP_STYLE);
@@ -214,6 +214,7 @@ export default function HiderQuestionPage({ link }: HiderQuestionPageProps) {
 
     const selectAnswer = useCallback((answer: "keep" | "exclude") => {
         setAnswerState((current) => selectHiderAnswer(current, answer));
+        setScreen("confirm");
     }, []);
 
     const confirmAnswer = useCallback(() => {
@@ -258,7 +259,11 @@ export default function HiderQuestionPage({ link }: HiderQuestionPageProps) {
         locationStatus
     );
     const activeScreen: HiderStep =
-        screen === "share" && approval === null ? "answer" : screen;
+        screen === "share" && approval === null
+            ? "answer"
+            : screen === "confirm" && answerState.selected === null
+              ? "answer"
+              : screen;
 
     return (
         <div
@@ -315,7 +320,7 @@ export default function HiderQuestionPage({ link }: HiderQuestionPageProps) {
                         view="hider"
                         variant="hider"
                         kicker="Hider question"
-                        title={description.title}
+                        title={questionTitle}
                         closeLabel="Close question panel"
                         onClose={() => setPanelOpen(false)}
                         placement={placement}

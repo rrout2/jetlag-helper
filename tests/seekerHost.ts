@@ -1341,6 +1341,7 @@ async function answerPending(
     action: Extract<SeekerAction, { op: "answerPending" }>
 ) {
     await openPending(page, action.index);
+    await page.getByTestId("pending-enter-answer").click();
     await page.getByTestId(`pending-answer-${action.answer}`).click();
     await page.getByTestId("pending-record-answer").click();
     await page.getByTestId("answer-summary").waitFor();

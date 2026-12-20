@@ -312,3 +312,11 @@
         transition: none;
     }
 }
+
+.details summary {
+    cursor: pointer;
+    min-height: var(--seeker-touch);
+    line-height: var(--seeker-touch);
+    color: var(--seeker-muted);
+    font-size: var(--type-sm);
+}

@@ -4,7 +4,7 @@ import type { Page } from "playwright-core";
 
 import { buildAnswerLink } from "../src/utils/shareLinks.ts";
 import { deployedUrl } from "./exchangeHarness.ts";
-import { advance } from "./seekerRenderedHelpers.ts";
+import { advance, advanceRadarToPreview } from "./seekerRenderedHelpers.ts";
 import { launchPage } from "./thermometerHost.ts";
 
 const CENTER = { latitude: 37.7749, longitude: -122.4194 };
@@ -92,6 +92,11 @@ test("pending manual answer previews the real map effect before recording at 320
         await page.getByTestId("pending-panel").waitFor();
         await assertNoHorizontalScroll(page, "pending-panel");
 
+        assert.equal(await page.getByTestId("pending-answer-exclude").count(), 0);
+        await page.getByTestId("pending-enter-answer").click();
+        assert.equal(await page.getByTestId("text-handoff-share").count(), 0);
+        assert.equal(await page.getByTestId("pending-record-answer").count(), 0);
+        await assertNoHorizontalScroll(page, "pending-panel");
         await page.getByTestId("pending-answer-exclude").click();
         await advance(page);
         assert.equal(await page.getByTestId("pending-panel").count(), 1);
@@ -180,6 +185,8 @@ test("incoming answer review previews the real map effect before recording at 32
         await page.getByTestId("answer-review-panel").waitFor();
         await advance(page);
         assert.equal(await page.getByTestId("answer-review-panel").count(), 1);
+        assert.equal(await page.getByTestId("answer-review-question").isVisible(), false);
+        await page.getByText("Question details", { exact: true }).click();
         assert.match(
             await page.getByTestId("answer-review-question").innerText(),
             /Center: 37\.77490, -122\.41940[\s\S]*Radius: 1 mile/
@@ -231,6 +238,42 @@ test("incoming answer review previews the real map effect before recording at 32
         assert.equal(recorded?.clues.length, 1);
         assert.equal(recorded?.pendingQuestions.length, 0);
         assert.equal(await page.getByTestId("answer-summary").getAttribute("data-answer"), "keep");
+    } finally {
+        await device.context.close();
+        await device.browser.close();
+    }
+});
+
+test("Radar keeps preview, sharing, answer selection and recording separate at 320px", { timeout: 60_000 }, async () => {
+    const device = await launchPage({
+        viewport: { width: 320, height: 568 },
+        geolocation: { mode: "fixed", point: CENTER },
+    });
+    const page = device.page;
+    try {
+        await page.getByTestId("nav-ask").click();
+        await page.getByTestId("ask-radar").click();
+        await advance(page);
+        await advanceRadarToPreview(page);
+        await assertNoHorizontalScroll(page, "radar-form");
+        assert.equal(await page.getByTestId("record-manually").count(), 0);
+        assert.equal(await page.getByTestId("text-handoff-share").count(), 0);
+        await page.getByTestId("guided-preview-continue").click();
+        await assertNoHorizontalScroll(page, "guided-actions");
+        assert.equal(await page.getByTestId("radar-outcomes").count(), 0);
+        await page.getByTestId("record-manually").click();
+        await assertNoHorizontalScroll(page, "guided-manual");
+        assert.equal(await page.getByTestId("radar-save-outside").count(), 0);
+        await page.getByTestId("guided-manual-exclude").click();
+        await assertNoHorizontalScroll(page, "guided-confirm");
+        assert.equal(await page.getByTestId("guided-confirm-answer").innerText(), "Outside");
+        assert.equal(await page.getByTestId("guided-manual-keep").count(), 0);
+        assert.equal(await page.getByTestId("text-handoff-share").count(), 0);
+        assert.equal((await storedGame(page))?.clues.length ?? 0, 0);
+        await page.getByTestId("radar-save-outside").click();
+        await advance(page);
+        await page.getByTestId("answer-summary").waitFor();
+        assert.equal(await page.getByTestId("answer-summary").getAttribute("data-answer"), "exclude");
     } finally {
         await device.context.close();
         await device.browser.close();

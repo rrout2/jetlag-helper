@@ -15,6 +15,7 @@ import {
 import {
     confirmPinCandidate,
     placeFreshDevicePin,
+    revealDetails,
     waitForPinState,
 } from "./hiderRenderedHelpers.ts";
 import { launchPage } from "./thermometerHost.ts";
@@ -61,6 +62,7 @@ test("Matching district question links use controlled map data for Same, Differe
         await waitForPinState(page, "candidate");
         await confirmPinCandidate(page);
         await page.locator('[data-testid="hider-suggestion"]').filter({ hasText: /Suggested answer: Same/ }).waitFor();
+        await revealDetails(page, "hider-assistance-details");
         assert.equal(
             await page.locator('[data-testid="hider-question-view"]').getAttribute("data-suggested-answer"),
             "keep"
@@ -87,6 +89,7 @@ test("Matching district question links use controlled map data for Same, Differe
         // Different uses district containment for the confirmed pin.
         await placeFreshDevicePin(page, DISTRICT_PIN_TWO);
         await page.locator('[data-testid="hider-suggestion"]').filter({ hasText: /Suggested answer: Different/ }).waitFor();
+        await revealDetails(page, "hider-assistance-details");
         assert.equal(
             await page.locator('[data-testid="hider-question-view"]').getAttribute("data-suggested-answer"),
             "exclude"
@@ -118,6 +121,7 @@ test("Matching district question links use controlled map data for Same, Differe
         ));
         await waitForPinState(page, "confirmed");
         await page.locator('[data-testid="hider-suggestion"]').filter({ hasText: /Suggested answer: Same/ }).waitFor();
+        await revealDetails(page, "hider-assistance-details");
         assert.equal(
             await page.locator('[data-testid="hider-question-view"]').getAttribute("data-suggested-answer"),
             "keep"
@@ -145,6 +149,7 @@ test("Matching district question links use controlled map data for Same, Differe
         ));
         await waitForPinState(page, "confirmed");
         await page.locator('[data-testid="hider-suggestion"]').filter({ hasText: "No suggestion available" }).waitFor();
+        await revealDetails(page, "hider-assistance-details");
         const boundaryExplanation = page.locator('[data-testid="hider-assistance-explanation"]');
         await boundaryExplanation.filter({ hasText: /boundary/i }).waitFor();
         assert.match(await boundaryExplanation.innerText(), /District 1 and District 2/);
@@ -160,6 +165,7 @@ test("Matching district question links use controlled map data for Same, Differe
 
         // A pin outside all district boundaries is also inconclusive, never Different.
         await placeFreshDevicePin(page, DISTRICT_OUTSIDE);
+        await revealDetails(page, "hider-assistance-details");
         await page.locator('[data-testid="hider-assistance-explanation"]')
             .filter({ hasText: /outside the Matching district boundaries/i })
             .waitFor();
@@ -184,6 +190,7 @@ test("Matching district question links use controlled map data for Same, Differe
         ));
         await waitForPinState(page, "confirmed");
         await page.locator('[data-testid="hider-suggestion"]').filter({ hasText: "No suggestion available" }).waitFor();
+        await revealDetails(page, "hider-assistance-details");
         const missingExplanation = page.locator('[data-testid="hider-assistance-explanation"]');
         await missingExplanation.filter({ hasText: /missing or unusable/i }).waitFor();
         assert.equal(await page.locator('[data-testid="hider-district-label"]').count(), 0);

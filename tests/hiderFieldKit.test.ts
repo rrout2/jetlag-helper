@@ -21,6 +21,8 @@ import {
 } from "./hiderQuestionFixtures.ts";
 import {
     confirmPinCandidate,
+    readPinCoords,
+    revealDetails,
     waitForExchange,
     waitForPinState,
 } from "./hiderRenderedHelpers.ts";
@@ -129,17 +131,18 @@ test("phone question view keeps map space while placing, wraps long details and 
         await waitForPinState(page, "confirmed");
         await page.locator('[data-testid="hider-crosshair"]').waitFor({ state: "detached" });
         await assertPinTouchTargets(page, ["hider-correct-pin", "hider-clear-pin"]);
-        const confirmedCoords = await page.locator('[data-testid="hider-pin-coords"]').innerText();
+        const confirmedCoords = await readPinCoords(page);
         await resolveGeolocation(page, CHINESE_HOSPITAL_PIN);
         await page.waitForTimeout(120);
         assert.equal(
-            await page.locator('[data-testid="hider-pin-coords"]').innerText(),
+            await readPinCoords(page),
             confirmedCoords,
             "a late fix never replaces the manually confirmed pin"
         );
 
-        // Long question details wrap inside the phone panel.
+        // Long question details stay collapsed and wrap inside the phone panel.
         await page.locator('[data-testid="hider-question-details"]').waitFor();
+        await revealDetails(page, "hider-question-details");
         assert.match(
             await page.locator('[data-testid="hider-question-details"]').innerText(),
             new RegExp("Extremely Long Community Health Campus Name")
@@ -285,6 +288,7 @@ test("wide question view keeps the panel beside usable map space, supports keybo
         const closeBox = await page.getByRole("button", { name: "Close question panel" }).boundingBox();
         assert.ok(closeBox && closeBox.width >= 44 && closeBox.height >= 44);
         await assertPinTouchTargets(page, ["hider-confirm-pin", "hider-cancel-pin"]);
+        await revealDetails(page, "hider-question-details");
         assert.match(
             await page.locator('[data-testid="hider-question-details"]').innerText(),
             /Extremely Long Community Health Campus Name/
@@ -335,9 +339,9 @@ test("wide question view keeps the panel beside usable map space, supports keybo
             null
         );
 
-        await page.locator('[data-testid="hider-answer-keep"]').click();
         const answerBox = await page.locator('[data-testid="hider-answer-keep"]').boundingBox();
         assert.ok(answerBox && answerBox.height >= 44, "answer control has a touch target");
+        await page.locator('[data-testid="hider-answer-keep"]').click();
         await page.locator('[data-testid="hider-confirm-answer"]').click();
         await page.locator('[data-testid="hider-confirmed-answer"][data-confirmed="keep"]').waitFor();
 

@@ -18,6 +18,7 @@ import {
     clearPin,
     confirmPinCandidate,
     placeFreshDevicePin,
+    revealDetails,
     waitForPinState,
 } from "./hiderRenderedHelpers.ts";
 import { configureGeolocation } from "./exchangeHarness.ts";
@@ -40,6 +41,7 @@ test("Matching landmark question links cover conclusive, override, revision, unr
 
         // Same.
         await page.locator('[data-testid="hider-suggestion"]').filter({ hasText: /Suggested answer: Same/ }).waitFor();
+        await revealDetails(page, "hider-assistance-details");
         assert.equal(
             await page.locator('[data-testid="hider-question-view"]').getAttribute("data-suggested-answer"),
             "keep"
@@ -67,6 +69,7 @@ test("Matching landmark question links cover conclusive, override, revision, unr
         }));
         await waitForPinState(page, "confirmed");
         await page.locator('[data-testid="hider-suggestion"]').filter({ hasText: /Suggested answer: Different/ }).waitFor();
+        await revealDetails(page, "hider-assistance-details");
         assert.equal(
             await page.locator('[data-testid="hider-question-view"]').getAttribute("data-suggested-answer"),
             "exclude"
@@ -96,6 +99,7 @@ test("Matching landmark question links cover conclusive, override, revision, unr
         }));
         await waitForPinState(page, "confirmed");
         await page.locator('[data-testid="hider-suggestion"]').filter({ hasText: /Suggested answer: Different/ }).waitFor();
+        await revealDetails(page, "hider-assistance-details");
         assert.equal(
             await page.locator('[data-testid="hider-matching-selection-name"]').innerText(),
             overrideLabel
@@ -112,6 +116,7 @@ test("Matching landmark question links cover conclusive, override, revision, unr
         }));
         await waitForPinState(page, "confirmed");
         await page.locator('[data-testid="hider-suggestion"]').filter({ hasText: "No suggestion available" }).waitFor();
+        await revealDetails(page, "hider-assistance-details");
         assert.equal(
             await page.locator('[data-testid="hider-question-view"]').getAttribute("data-suggested-answer"),
             "none"
@@ -134,6 +139,7 @@ test("Matching landmark question links cover conclusive, override, revision, unr
         }));
         await waitForPinState(page, "confirmed");
         await page.locator('[data-testid="hider-suggestion"]').filter({ hasText: "No suggestion available" }).waitFor();
+        await revealDetails(page, "hider-assistance-details");
         assert.match(
             await page.locator('[data-testid="hider-assistance-explanation"]').innerText(),
             /different revision/i
@@ -167,6 +173,7 @@ test("Matching landmark question links cover conclusive, override, revision, unr
         }));
         await waitForPinState(page, "confirmed");
         await page.locator('[data-testid="hider-suggestion"]').filter({ hasText: "No suggestion available" }).waitFor();
+        await revealDetails(page, "hider-assistance-details");
         assert.match(
             await page.locator('[data-testid="hider-assistance-explanation"]').innerText(),
             /Missing Clinic[\s\S]*could not be found|could not be found[\s\S]*Missing Clinic/i
@@ -193,6 +200,7 @@ test("Matching landmark question links cover conclusive, override, revision, unr
         assert.equal(await page.locator('[data-testid="hider-pin"]').count(), 0);
         await page.locator('[data-testid="hider-answer-manually"]').click();
         await page.locator('[data-testid="hider-suggestion"]').filter({ hasText: "No suggestion available" }).waitFor();
+        await revealDetails(page, "hider-assistance-details");
         assert.match(
             await page.locator('[data-testid="hider-assistance-explanation"]').innerText(),
             /Add and confirm your Hider location/
@@ -214,6 +222,7 @@ test("Matching landmark question links cover conclusive, override, revision, unr
         await openQuestion(device, tieQuestion);
         await waitForPinState(page, "confirmed");
         await page.locator('[data-testid="hider-suggestion"]').filter({ hasText: "No suggestion available" }).waitFor();
+        await revealDetails(page, "hider-assistance-details");
         const tieExplanation = await page.locator('[data-testid="hider-assistance-explanation"]').innerText();
         assert.match(tieExplanation, /More than one landmark is equally near/);
         assert.ok(tieExplanation.includes(AQUARIUMS[0].name ?? ""), tieExplanation);

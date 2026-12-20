@@ -72,12 +72,22 @@ export async function advanceRadarToPreview(page: Page, radius?: string) {
         .waitFor();
 }
 
+export async function openSharingFromPreview(page: Page) {
+    await page.getByTestId("guided-preview-continue").waitFor();
+    assert.equal(await page.getByTestId("text-handoff-share").count(), 0);
+    assert.equal(await page.getByTestId("record-manually").count(), 0);
+    await page.getByTestId("guided-preview-continue").click();
+    await page.getByTestId("guided-open-share").click();
+    assert.equal(await page.getByTestId("record-manually").count(), 0);
+    await waitEnabled(page, "text-handoff-share");
+    await waitEnabled(page, "text-handoff-copy");
+}
+
 export async function waitRadarPreviewReady(page: Page) {
     await page
         .locator('[data-testid="radar-form"][data-guided-step="preview"]')
         .waitFor();
-    await waitEnabled(page, "text-handoff-share");
-    await waitEnabled(page, "text-handoff-copy");
+    await openSharingFromPreview(page);
 }
 
 export async function confirmMatchingSelection(page: Page) {

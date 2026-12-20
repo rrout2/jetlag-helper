@@ -210,11 +210,15 @@
 }
 
 .locationSummary .pinStatus {
-    flex: 1 1 150px;
+    flex: 1 1 120px;
     min-width: 0;
     padding: 0;
     border: 0;
     background: none;
+}
+
+.locationSummary .details {
+    flex: 1 0 100%;
 }
 
 .locationSummary .pinStateLabel {
@@ -297,11 +301,17 @@
     overflow-wrap: anywhere;
 }
 
+.assistance {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-width: 0;
+}
+
 .answerOptions {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: 1fr;
     gap: var(--space-2);
-    margin-top: var(--space-2);
 }
 
 .answerOption {
@@ -317,6 +327,13 @@
     white-space: normal;
 }
 
+.suggestedInline {
+    color: var(--seeker-accent);
+    font-size: var(--type-xs);
+    font-weight: 700;
+    line-height: 1.25;
+}
+
 .answerOption strong {
     font-size: var(--type-md);
     line-height: 1.2;
@@ -326,19 +343,8 @@
     color: var(--seeker-solid);
 }
 
-.answerState {
-    min-height: 1.2em;
-    color: inherit;
-    font-size: var(--type-xs);
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    line-height: 1.2;
-    text-transform: uppercase;
-}
-
-.answerOption[aria-pressed="true"] .answerState {
+.answerOption[aria-pressed="true"] .suggestedInline {
     color: var(--seeker-solid);
-    opacity: 0.78;
 }
 
 .confirmedText {
@@ -351,6 +357,15 @@
 .confirmedTextStrong {
     color: var(--seeker-accent);
     font-weight: 700;
+}
+
+.confirmChoice {
+    margin: 0;
+    color: var(--seeker-accent);
+    font-size: var(--type-xl);
+    font-weight: 700;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
 }
 
 .confirmRow {
@@ -422,10 +437,42 @@
 }
 
 .privateNote {
-    margin: var(--space-1) 0 0;
+    margin: 0;
     color: var(--seeker-muted);
     font-size: var(--type-xs);
     line-height: 1.45;
+}
+
+.details {
+    min-width: 0;
+    margin-top: var(--space-2);
+}
+
+.detailsSummary {
+    display: flex;
+    align-items: center;
+    min-height: var(--seeker-touch);
+    color: var(--seeker-muted);
+    font-size: var(--type-sm);
+    font-weight: 600;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+}
+
+.detailsSummary:focus-visible {
+    outline: 2px solid var(--seeker-focus);
+    outline-offset: 2px;
+}
+
+.detailsBody {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    min-width: 0;
+    padding: var(--space-2);
+    border: 1px solid var(--seeker-line);
+    border-radius: var(--seeker-radius);
+    background: color-mix(in srgb, var(--seeker-white) 3%, transparent);
 }
 
 .matchDetails {

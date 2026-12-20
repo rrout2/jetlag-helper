@@ -17,6 +17,7 @@ import {
     assertNoPrivateText,
     confirmAndCaptureMessage,
     confirmPinCandidate,
+    revealDetails,
     waitForPinState,
 } from "./hiderRenderedHelpers.ts";
 import { launchPage } from "./thermometerHost.ts";
@@ -68,6 +69,7 @@ test("Hider outgoing messages, copied text, and answer payloads expose only shar
         });
         await openQuestion(device, matching);
         await waitForPinState(page, "confirmed");
+        await revealDetails(page, "hider-assistance-details");
         await page.locator('[data-testid="hider-matching-match"]').filter({ hasText: CHINESE_HOSPITAL.name ?? "" }).waitFor();
         const matchingMessage = await confirmAndCaptureMessage(page, "exclude", matching.reference);
         assert.match(matchingMessage, /Category: Hospitals/);

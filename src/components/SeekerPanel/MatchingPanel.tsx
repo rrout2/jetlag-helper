@@ -1,4 +1,3 @@
-import PreviewActions from "../GuidedQuestion/PreviewActions";
 import { useEffect, useRef, useState } from "react";
 import { MapStatus, type MapStatusType } from "../../consts/mapLayers";
 import type { Clue } from "../../utils/clues";
@@ -7,16 +6,20 @@ import type { LocationStatus } from "../../utils/pointPlacement";
 import type { QuestionAnswer, QuestionPreview } from "../../utils/questionOutcome";
 import { formatRemainingPercent } from "../RemainingAreaBadge/RemainingAreaBadge";
 import { GuidedStep } from "../GuidedStep";
+import FinalizeFlow from "../GuidedQuestion/FinalizeFlow";
 import ActionIcon from "../GuidedQuestion/ActionIcon";
 import {
     MATCHING_STEP_IDS,
-    guidedStepIndex,
+    finishStepPrompt,
+    guidedTrail,
     initialMatchingStep,
+    isFinishStep,
     matchingPrompt,
     matchingSelectionAutoAdvances,
     matchingStepLabels,
     nextMatchingStepAfterCategory,
     nextMatchingStepAfterSelection,
+    type FinishStepId,
     type MatchingStepId,
 } from "../GuidedQuestion/steps";
 import MatchingCategorySearch from "./MatchingCategorySearch";
@@ -127,7 +130,9 @@ export default function MatchingPanel({
     onSaveEdits,
     onCancelEdit,
 }: MatchingPanelProps) {
-    const [step, setStep] = useState<MatchingStepId>(initialMatchingStep);
+    const [step, setStep] = useState<MatchingStepId | FinishStepId>(
+        initialMatchingStep
+    );
     const previousPlacing = useRef(isPlacing);
     const previousAnchor = useRef(anchor);
     const previousCategory = useRef(category);
@@ -135,8 +140,11 @@ export default function MatchingPanel({
     const distance = formatMiles(selection?.distanceMiles ?? null);
     const isDistrict = category === MapStatus.SUPERVISOR_DISTRICTS;
     const canSave = selection !== null && !isPlacing && preview !== null;
-    const currentIndex = guidedStepIndex(MATCHING_STEP_IDS, step);
-    const prompt = matchingPrompt(step, isDistrict);
+    const trail = guidedTrail(MATCHING_STEP_IDS, matchingStepLabels(isDistrict), step);
+    const currentIndex = trail.current;
+    const prompt = isFinishStep(step)
+        ? finishStepPrompt(step)
+        : matchingPrompt(step, isDistrict);
 
     useEffect(() => {
         const wasPlacing = previousPlacing.current;
@@ -149,7 +157,7 @@ export default function MatchingPanel({
         previousCategory.current = category;
         previousSelection.current = selectionKey;
 
-        const advances = matchingSelectionAutoAdvances({
+        const advances = !isFinishStep(step) && matchingSelectionAutoAdvances({
             step,
             wasPlacing,
             isPlacing,
@@ -209,10 +217,11 @@ export default function MatchingPanel({
             data-overridden={isOverridden ? "true" : "false"}
         >
             <GuidedStep
-                steps={matchingStepLabels(isDistrict)}
+                branching={isFinishStep(step)}
+                steps={trail.steps}
                 current={currentIndex}
                 onStep={(index) => {
-                    const next = MATCHING_STEP_IDS[index];
+                    const next = trail.stepAt(index);
                     if (next) setStep(next);
                 }}
                 prompt={prompt}
@@ -391,19 +400,6 @@ export default function MatchingPanel({
                             </p>
                         </div>
                     )}
-                    {isOverridden && !isPlacing && (
-                        <div className={guided.actionRow}>
-                            <button
-                                type="button"
-                                className={`${styles.button} ${guided.action}`}
-                                onClick={onUseNearest}
-                                data-testid="matching-use-nearest"
-                            >
-                                <ActionIcon name="target" />
-                                Use nearest
-                            </button>
-                        </div>
-                    )}
                     {correctingPending && replaceError && (
                         <p
                             className={styles.error}
@@ -440,28 +436,43 @@ export default function MatchingPanel({
                             </button>
                         </div>
                     ) : (
-                        <PreviewActions
-                            handoff={handoff}
-                            answer={previewAnswer}
-                            options={{ keep: ["Same", "matching-save-keep"], exclude: ["Different", "matching-save-exclude"] }}
-                            disabled={!canSave}
-                            onRecord={onSave}
-                        >
-                            <div className={guided.secondaryActions}>
-                                <button
-                                    type="button"
-                                    className={`${styles.button} ${guided.action}`}
-                                    disabled={!canSave}
-                                    onClick={onSetAside}
-                                    data-testid="matching-save-pending"
-                                >
-                                    <ActionIcon name="clock" />
-                                    Save for later
-                                </button>
-                            </div>
-                        </PreviewActions>
+                        <div className={guided.actionRow}>
+                            <button
+                                type="button"
+                                className={`${styles.button} ${guided.action} ${guided.primary} ${guided.fill}`}
+                                disabled={!canSave}
+                                onClick={() => canSave && setStep("actions")}
+                                data-testid="guided-preview-continue"
+                            >
+                                <ActionIcon name="next" />
+                                Continue
+                            </button>
+                        </div>
                     )}
                 </div>
+            )}
+
+            {!editing && !correctingPending && isFinishStep(step) && (
+                <FinalizeFlow
+                    step={step}
+                    onStep={setStep}
+                    handoff={handoff}
+                    question={previewQuestion}
+                    answer={previewAnswer}
+                    options={{
+                        keep: ["Same", "matching-save-keep"],
+                        exclude: ["Different", "matching-save-exclude"],
+                    }}
+                    preview={preview}
+                    disabled={!canSave}
+                    onAnswerChange={onPreviewAnswerChange}
+                    onRecord={onSave}
+                    saveLater={{
+                        testId: "matching-save-pending",
+                        disabled: !canSave,
+                        onClick: onSetAside,
+                    }}
+                />
             )}
 
             <div className={styles.footer}>

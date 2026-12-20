@@ -16,7 +16,7 @@ import {
     questionLink,
 } from "./hiderQuestionFixtures.ts";
 import { SAVE_DELAY_MS, launchIsolatedDevices, launchPage } from "./thermometerHost.ts";
-import { confirmMatchingSelection } from "./seekerRenderedHelpers.ts";
+import { confirmMatchingSelection, openSharingFromPreview } from "./seekerRenderedHelpers.ts";
 
 const POINT = { latitude: 37.7749, longitude: -122.4194 };
 
@@ -54,9 +54,8 @@ async function askRadarReady(page: Page) {
     await waitEnabled(page, "radar-confirm-center");
     await page.getByTestId("radar-confirm-center").click();
     await advance(page);
+    await page.getByTestId("guided-preview-continue").click();
     await waitEnabled(page, "radar-save-pending");
-    await waitEnabled(page, "text-handoff-copy");
-    await waitEnabled(page, "text-handoff-share");
 }
 
 async function forceStorageFailure(page: Page) {
@@ -332,6 +331,7 @@ test("a Matching correction survives reviewing and recording an unrelated reply,
     try {
         const page = devices.seeker.page;
         await askRadarReady(page);
+        await page.getByTestId("guided-open-share").click();
         await page.getByTestId("text-handoff-share").click();
         await advance(page);
         await page.getByTestId("pending-panel").waitFor();
@@ -351,7 +351,7 @@ test("a Matching correction survives reviewing and recording an unrelated reply,
             .click();
         await page.getByTestId("matching-selection-name").waitFor();
         await confirmMatchingSelection(page);
-        await waitEnabled(page, "text-handoff-copy");
+        await openSharingFromPreview(page);
         await page.getByTestId("text-handoff-share").click();
         await advance(page);
         await page.getByTestId("pending-panel").waitFor();

@@ -1,4 +1,3 @@
-import PreviewActions from "../GuidedQuestion/PreviewActions";
 import { useEffect, useRef, useState } from "react";
 
 import type { CluePoint } from "../../utils/clues";
@@ -11,17 +10,21 @@ import {
 } from "../../utils/thermometerQuestion";
 import { formatRemainingPercent } from "../RemainingAreaBadge/RemainingAreaBadge";
 import { GuidedStep } from "../GuidedStep";
+import FinalizeFlow from "../GuidedQuestion/FinalizeFlow";
 import ActionIcon from "../GuidedQuestion/ActionIcon";
 import {
     THERMOMETER_STEP_IDS,
-    guidedStepIndex,
+    finishStepPrompt,
+    guidedTrail,
     initialThermometerStep,
+    isFinishStep,
     nextThermometerStepAfterDistance,
     nextThermometerStepAfterFinish,
     nextThermometerStepAfterStart,
     thermometerPlacementAutoAdvances,
     thermometerPrompt,
     thermometerStepLabels,
+    type FinishStepId,
     type ThermometerStepId,
 } from "../GuidedQuestion/steps";
 import styles from "./panel.module.css";
@@ -156,7 +159,7 @@ export default function ThermometerPanel({
     onCancelEdit,
 }: ThermometerPanelProps) {
     const customTarget = useRef<HTMLInputElement>(null);
-    const [step, setStep] = useState<ThermometerStepId>(() =>
+    const [step, setStep] = useState<ThermometerStepId | FinishStepId>(() =>
         initialThermometerStep({ liveWalk, walkConfirmed })
     );
     const previousPlacing = useRef(placing);
@@ -164,8 +167,11 @@ export default function ThermometerPanel({
     const previousFinish = useRef(finish);
     const previousLiveWalk = useRef(liveWalk);
     const targetError = target.trim() !== "" && targetMiles === null;
-    const currentIndex = guidedStepIndex(THERMOMETER_STEP_IDS, step);
-    const prompt = thermometerPrompt(step, liveWalk);
+    const trail = guidedTrail(THERMOMETER_STEP_IDS, thermometerStepLabels(), step);
+    const currentIndex = trail.current;
+    const prompt = isFinishStep(step)
+        ? finishStepPrompt(step)
+        : thermometerPrompt(step, liveWalk);
 
     useEffect(() => {
         const oldPlacing = previousPlacing.current;
@@ -175,15 +181,17 @@ export default function ThermometerPanel({
         previousStart.current = start;
         previousFinish.current = finish;
         if (oldPlacing === null || placing !== null) return;
-        const next = thermometerPlacementAutoAdvances({
-            endpoint: oldPlacing,
-            step,
-            crosshairMode,
-            endpointChanged: oldPlacing === "start"
-                ? start !== oldStart
-                : finish !== oldFinish,
-            liveWalk,
-        });
+        const next = isFinishStep(step)
+            ? null
+            : thermometerPlacementAutoAdvances({
+                endpoint: oldPlacing,
+                step,
+                crosshairMode,
+                endpointChanged: oldPlacing === "start"
+                    ? start !== oldStart
+                    : finish !== oldFinish,
+                liveWalk,
+            });
         if (next) setStep(next);
     }, [placing, start, finish, crosshairMode, liveWalk, step]);
 
@@ -198,7 +206,9 @@ export default function ThermometerPanel({
                     : walkConfirmed ? "preview" : "finish");
         } else {
             setStep((current) =>
-                current === "finish" || current === "preview" ? "distance" : current);
+                current === "finish" || current === "preview" || isFinishStep(current)
+                    ? "distance"
+                    : current);
         }
     }, [liveWalk, walkConfirmed]);
 
@@ -304,15 +314,16 @@ export default function ThermometerPanel({
             data-guided-step={step}
         >
             <GuidedStep
-                steps={thermometerStepLabels()}
+                branching={isFinishStep(step)}
+                steps={trail.steps}
                 current={currentIndex}
                 onStep={(index) => {
-                    const next = THERMOMETER_STEP_IDS[index];
+                    const next = trail.stepAt(index);
                     if (next) setStep(next);
                 }}
                 prompt={prompt}
             />
-            {step !== "distance" && step !== "preview" && <>
+            {step !== "distance" && step !== "preview" && !isFinishStep(step) && <>
                 <p className={styles.direction} data-testid="thermometer-directions">
                     {direction}
                 </p>
@@ -753,29 +764,45 @@ export default function ThermometerPanel({
                             </button>
                         </div>
                     ) : (
-                        <PreviewActions
-                            handoff={handoff}
-                            answer={previewAnswer}
-                            options={{ keep: ["Hotter", "thermometer-save-hotter"], exclude: ["Colder", "thermometer-save-colder"] }}
-                            disabled={!canAnswer}
-                            onRecord={onAnswer}
-                        >
-                            {canAnswer && (
-                                <div className={guided.secondaryActions}>
-                                    <button
-                                        type="button"
-                                        className={`${styles.button} ${guided.action}`}
-                                        onClick={onSetAside}
-                                        data-testid="thermometer-set-aside"
-                                    >
-                                        <ActionIcon name="clock" />
-                                        Save for later
-                                    </button>
-                                </div>
-                            )}
-                        </PreviewActions>
+                        <div className={guided.actionRow}>
+                            <button
+                                type="button"
+                                className={`${styles.button} ${guided.action} ${guided.primary} ${guided.fill}`}
+                                disabled={!canAnswer}
+                                onClick={() => canAnswer && setStep("actions")}
+                                data-testid="guided-preview-continue"
+                            >
+                                <ActionIcon name="next" />
+                                Continue
+                            </button>
+                        </div>
                     )}
                 </div>
+            )}
+
+            {!editing && !correctingPending && isFinishStep(step) && (
+                <FinalizeFlow
+                    step={step}
+                    onStep={setStep}
+                    handoff={handoff}
+                    question="Is the Hider closer to the finish than the start?"
+                    answer={previewAnswer}
+                    options={{
+                        keep: ["Hotter", "thermometer-save-hotter"],
+                        exclude: ["Colder", "thermometer-save-colder"],
+                    }}
+                    preview={preview}
+                    disabled={!canAnswer}
+                    onAnswerChange={onPreviewAnswerChange}
+                    onRecord={onAnswer}
+                    saveLater={canAnswer
+                        ? {
+                            testId: "thermometer-set-aside",
+                            disabled: false,
+                            onClick: onSetAside,
+                        }
+                        : null}
+                />
             )}
 
             <div className={styles.footer}>
