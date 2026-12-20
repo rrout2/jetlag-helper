@@ -9,9 +9,19 @@ import {
     loadSavedState,
     saveDisplayPreferences,
     saveState,
+    savedStateForGame,
 } from "../src/utils/saveState.ts";
-import { areaContains, searchAreaForClues } from "../src/utils/clues.ts";
+import { areaContains, searchAreaForClues, type CluePoint } from "../src/utils/clues.ts";
 import { MapStatus } from "../src/consts/mapLayers.ts";
+import type { PendingQuestion } from "../src/utils/pendingQuestions.ts";
+import {
+    CURRENT_THERMOMETER_GEOMETRY_VERSION,
+    LEGACY_THERMOMETER_GEOMETRY_VERSION,
+} from "../src/utils/thermometerMetadata.ts";
+import {
+    thermometerQuestion,
+    thermometerSides,
+} from "../src/utils/thermometerQuestion.ts";
 import { DEFAULT_MAP_STYLE } from "../src/utils/mapStyles.ts";
 import { TEST_PLAYABLE_AREA as PLAYABLE } from "./playableFixture.ts";
 
@@ -61,6 +71,27 @@ test("a version 1 save is not migrated", (t) => {
         showEliminatedAreas: false,
     });
     assert.equal(loadSavedState(), null);
+});
+
+test("fresh saves over a legacy record are stamped current and reload", (t) => {
+    const stored = useStorage(t, {
+        version: 1,
+        eliminatedPolygons: [{ name: "old", coords: [] }],
+        showEliminatedAreas: false,
+    });
+    const radar = {
+        kind: "radar", id: "radar", label: "Radar", enabled: true, answer: "keep",
+        center: { longitude: -122.43, latitude: 37.76 }, radiusMiles: 1,
+        answeredAt: "2026-01-01T00:00:00.000Z",
+    };
+
+    assert.equal(saveState({ clues: [radar] }), true);
+
+    const raw = JSON.parse(stored.get(GAME_STORAGE_KEY) ?? "{}") as { version?: unknown };
+    assert.equal(raw.version, 2);
+    const saved = loadSavedState();
+    assert.ok(saved);
+    assert.deepEqual(saved.clues, [radar]);
 });
 
 test("unusable v2 clues are preserved for recovery without blocking valid clues", (t) => {
@@ -300,6 +331,87 @@ test("pending questions whose saved points are outside the globe are rejected", 
     );
 });
 
+test("answered references and retired question references survive a reload", (t) => {
+    useStorageEntries(t, {});
+    const clue = {
+        id: "recorded",
+        label: "Radar",
+        kind: "radar" as const,
+        answer: "keep" as const,
+        enabled: true,
+        center: { longitude: -122.43, latitude: 37.76 },
+        radiusMiles: 1,
+        answeredAt: "2026-01-01T10:00:00.000Z",
+        reference: "answered-ref",
+    };
+    saveState({
+        clues: [clue],
+        pendingQuestions: [],
+        retiredQuestionRefs: ["retired-ref"],
+    });
+    const saved = loadSavedState();
+    assert.ok(saved);
+    assert.equal(saved.clues[0].reference, "answered-ref");
+    assert.deepEqual(saved.retiredQuestionRefs, ["retired-ref"]);
+});
+
+test("a full game snapshot clears retired references omitted as empty and keeps unknown stored fields", (t) => {
+    const stored = useStorage(t, {
+        version: 2,
+        clues: [],
+        pendingQuestions: [],
+        retiredQuestionRefs: ["replaced-ref"],
+        draft: { kind: "radar", center: null, radius: "2" },
+    });
+
+    saveState(savedStateForGame({
+        clues: [],
+        pendingQuestions: [],
+        retiredQuestionRefs: [],
+    }));
+
+    const saved = loadSavedState();
+    assert.ok(saved);
+    assert.equal(saved.retiredQuestionRefs, undefined);
+    const raw = JSON.parse(stored.get(GAME_STORAGE_KEY) ?? "{}") as Record<string, unknown>;
+    assert.equal("retiredQuestionRefs" in raw, false);
+    assert.deepEqual(raw.draft, { kind: "radar", center: null, radius: "2" });
+});
+
+test("a save over a newer-version record keeps its future tag and opaque fields", (t) => {
+    const stored = useStorage(t, {
+        version: 3,
+        clues: [],
+        futureField: { kept: true },
+    });
+
+    assert.equal(saveState({ clues: [] }), true);
+
+    const raw = JSON.parse(stored.get(GAME_STORAGE_KEY) ?? "{}") as Record<string, unknown>;
+    assert.equal(raw.version, 3);
+    assert.deepEqual(raw.futureField, { kept: true });
+});
+
+test("saveState reports storage failure instead of pretending it wrote", (t) => {
+    const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+    Object.defineProperty(globalThis, "localStorage", {
+        configurable: true,
+        value: {
+            getItem: () => null,
+            setItem: () => {
+                throw new Error("QuotaExceededError");
+            },
+        },
+    });
+    t.after(() => {
+        if (original) Object.defineProperty(globalThis, "localStorage", original);
+        else Reflect.deleteProperty(globalThis, "localStorage");
+    });
+    t.mock.method(console, "error", () => {});
+
+    assert.equal(saveState({ clues: [] }), false);
+});
+
 test("a saved view outside the globe falls back instead of breaking the map", (t) => {
     useStorageEntries(t, {
         [PREFERENCES_STORAGE_KEY]: {
@@ -322,4 +434,100 @@ test("a saved view outside the globe falls back instead of breaking the map", (t
         loadDisplayPreferences()?.viewState,
         DEFAULT_DISPLAY_PREFERENCES.viewState
     );
+});
+
+const THERMOMETER_START: CluePoint = { longitude: -122.49, latitude: 37.72 };
+const THERMOMETER_FINISH: CluePoint = { longitude: -122.37, latitude: 37.81 };
+const BETWEEN_DIVIDERS: CluePoint = {
+    longitude: -122.4720380931098,
+    latitude: 37.8,
+};
+
+function legacyThermometerSides() {
+    const sides = thermometerSides(
+        THERMOMETER_START,
+        THERMOMETER_FINISH,
+        LEGACY_THERMOMETER_GEOMETRY_VERSION
+    );
+    assert.ok(sides);
+    return sides;
+}
+
+test("a legacy thermometer clue keeps its original divider and geometry on reload", (t) => {
+    useStorageEntries(t, {});
+    const sides = legacyThermometerSides();
+    const clue = {
+        id: "legacy-thermo",
+        kind: "thermometer" as const,
+        label: "Thermometer · 1 mi",
+        answer: "keep" as const,
+        enabled: true,
+        answeredAt: "2026-01-01T10:00:00.000Z",
+        area: sides.finish,
+        location: { point: { ...THERMOMETER_FINISH }, label: "Finish" },
+        thermometer: {
+            start: { ...THERMOMETER_START },
+            finish: { ...THERMOMETER_FINISH },
+            target: 1,
+        },
+    };
+    saveState({ clues: [clue] });
+
+    const saved = loadSavedState();
+    assert.ok(saved);
+    assert.deepEqual(saved.clues, [clue]);
+    const remaining = searchAreaForClues(saved.clues, PLAYABLE).area;
+    assert.ok(remaining);
+    assert.equal(areaContains(remaining, BETWEEN_DIVIDERS), false);
+    assert.equal(areaContains(sides.finish, BETWEEN_DIVIDERS), false);
+    assert.equal(areaContains(remaining, { longitude: -122.36, latitude: 37.8 }), true);
+
+    // Recomputing alongside another clue still uses the stored legacy divider.
+    const wideRadar = {
+        id: "wide-radar",
+        kind: "radar" as const,
+        label: "Radar",
+        answer: "keep" as const,
+        enabled: true,
+        center: { longitude: -122.43, latitude: 37.76 },
+        radiusMiles: 100,
+    };
+    const combined = searchAreaForClues([...saved.clues, wideRadar], PLAYABLE).area;
+    assert.ok(combined);
+    assert.equal(areaContains(combined, BETWEEN_DIVIDERS), false);
+    assert.equal(areaContains(combined, { longitude: -122.36, latitude: 37.8 }), true);
+});
+
+test("a legacy awaiting Thermometer question reloads with geographic geometry", (t) => {
+    useStorageEntries(t, {});
+    const sides = legacyThermometerSides();
+    const pending: PendingQuestion = {
+        id: "legacy-pending",
+        askedAt: "2026-01-01T10:00:00.000Z",
+        question: {
+            kind: "thermometer",
+            area: sides.finish,
+            label: "Thermometer · 1 mi",
+            location: { point: { ...THERMOMETER_FINISH }, label: "Finish" },
+            thermometer: {
+                start: { ...THERMOMETER_START },
+                finish: { ...THERMOMETER_FINISH },
+                target: 1,
+            },
+        },
+    };
+    saveState({ clues: [], pendingQuestions: [pending] });
+
+    const saved = loadSavedState();
+    assert.ok(saved);
+    const [loaded] = saved.pendingQuestions ?? [];
+    assert.ok(loaded?.question.kind === "thermometer");
+    const expected = thermometerQuestion(THERMOMETER_START, THERMOMETER_FINISH, 1);
+    assert.ok(expected?.kind === "thermometer");
+    assert.deepEqual(loaded.question.area, expected.area);
+    assert.equal(
+        loaded.question.thermometer?.geometryVersion,
+        CURRENT_THERMOMETER_GEOMETRY_VERSION
+    );
+    assert.equal(areaContains(loaded.question.area, BETWEEN_DIVIDERS), true);
 });

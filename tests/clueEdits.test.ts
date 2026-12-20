@@ -2,13 +2,22 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { MapStatus } from "../src/consts/mapLayers.ts";
-import type { Area, Clue } from "../src/utils/clues.ts";
+import { areaContains, searchAreaForClues, type Area, type Clue, type CluePoint } from "../src/utils/clues.ts";
 import {
     applyQuestionEdit,
     matchingEditState,
     thermometerEditState,
 } from "../src/utils/clueEdits.ts";
+import {
+    CURRENT_THERMOMETER_GEOMETRY_VERSION,
+    LEGACY_THERMOMETER_GEOMETRY_VERSION,
+} from "../src/utils/thermometerMetadata.ts";
+import {
+    thermometerQuestion,
+    thermometerSides,
+} from "../src/utils/thermometerQuestion.ts";
 import type { ConfiguredQuestion } from "../src/utils/questionOutcome.ts";
+import { TEST_PLAYABLE_AREA } from "./playableFixture.ts";
 
 const AREA: Area = {
     type: "Polygon",
@@ -114,7 +123,10 @@ test("a thermometer edit persists its endpoints and target", () => {
     assert.equal(edited.kind, "thermometer");
     assert.deepEqual(
         edited.kind === "thermometer" ? edited.thermometer : null,
-        question.thermometer
+        {
+            ...question.thermometer,
+            geometryVersion: CURRENT_THERMOMETER_GEOMETRY_VERSION,
+        }
     );
 });
 
@@ -193,4 +205,112 @@ test("thermometer edits restore endpoints and target, with a safe fallback", () 
         finish: { longitude: 5, latitude: 6 },
         target: "1",
     });
+});
+
+const LEGACY_START: CluePoint = { longitude: -122.49, latitude: 37.72 };
+const LEGACY_FINISH: CluePoint = { longitude: -122.37, latitude: 37.81 };
+// Between the old projected divider and the geographic divider at 37.8 N.
+const BETWEEN_DIVIDERS: CluePoint = {
+    longitude: -122.4720380931098,
+    latitude: 37.8,
+};
+
+function legacyThermometer(): Extract<Clue, { kind: "thermometer" }> {
+    const sides = thermometerSides(
+        LEGACY_START,
+        LEGACY_FINISH,
+        LEGACY_THERMOMETER_GEOMETRY_VERSION
+    );
+    assert.ok(sides);
+    return {
+        id: "legacy-thermo",
+        kind: "thermometer",
+        label: "Thermometer · 1 mi",
+        answer: "keep",
+        enabled: true,
+        answeredAt: "2026-01-01T10:01:00.000Z",
+        area: sides.finish,
+        location: { point: { ...LEGACY_FINISH }, label: "Finish" },
+        thermometer: {
+            start: { ...LEGACY_START },
+            finish: { ...LEGACY_FINISH },
+            target: 1,
+        },
+    };
+}
+
+test("changing only the answer or target preserves a legacy thermometer geometry", () => {
+    const clue = legacyThermometer();
+    const geographicQuestion = thermometerQuestion(LEGACY_START, LEGACY_FINISH, 2);
+    assert.ok(geographicQuestion?.kind === "thermometer");
+
+    const targetOnly = applyQuestionEdit(clue, geographicQuestion);
+    assert.equal(targetOnly.kind, "thermometer");
+    if (targetOnly.kind !== "thermometer") return;
+    assert.deepEqual(targetOnly.area, clue.area);
+    assert.equal(targetOnly.thermometer?.target, 2);
+    assert.equal(targetOnly.thermometer?.geometryVersion, undefined);
+    assert.equal(areaContains(targetOnly.area, BETWEEN_DIVIDERS), false);
+
+    const answerOnly = applyQuestionEdit(clue, geographicQuestion, "exclude");
+    assert.equal(answerOnly.kind, "thermometer");
+    if (answerOnly.kind !== "thermometer") return;
+    assert.equal(answerOnly.answer, "exclude");
+    assert.deepEqual(answerOnly.area, clue.area);
+    const remaining = searchAreaForClues([answerOnly], TEST_PLAYABLE_AREA).area;
+    assert.ok(remaining);
+    assert.equal(
+        areaContains(remaining, BETWEEN_DIVIDERS),
+        true,
+        "the legacy start side still contains points between the old and new dividers"
+    );
+});
+
+test("correcting a thermometer endpoint rebuilds the clue with geographic geometry", () => {
+    const clue = legacyThermometer();
+    const correctedFinish: CluePoint = { longitude: -122.36, latitude: 37.8 };
+    const corrected = thermometerQuestion(LEGACY_START, correctedFinish, 2);
+    assert.ok(corrected?.kind === "thermometer");
+
+    const edited = applyQuestionEdit(clue, corrected);
+    assert.equal(edited.kind, "thermometer");
+    if (edited.kind !== "thermometer") return;
+    assert.equal(edited.id, clue.id);
+    assert.equal(edited.answeredAt, clue.answeredAt);
+    assert.deepEqual(edited.area, corrected.area);
+    assert.equal(
+        edited.thermometer?.geometryVersion,
+        CURRENT_THERMOMETER_GEOMETRY_VERSION
+    );
+    assert.deepEqual(edited.thermometer, corrected.thermometer);
+});
+
+test("a geographic thermometer edit keeps its version when endpoints stay fixed", () => {
+    const original = thermometerQuestion(LEGACY_START, LEGACY_FINISH, 1);
+    assert.ok(original?.kind === "thermometer");
+    const metadata = original.thermometer;
+    assert.equal(metadata?.geometryVersion, CURRENT_THERMOMETER_GEOMETRY_VERSION);
+    const clue: Extract<Clue, { kind: "thermometer" }> = {
+        id: "geo-thermo",
+        kind: "thermometer",
+        label: original.label ?? "Thermometer",
+        answer: "keep",
+        enabled: true,
+        answeredAt: "2026-01-01T10:01:00.000Z",
+        area: original.area,
+        location: original.location,
+        thermometer: metadata,
+    };
+    const next = thermometerQuestion(LEGACY_START, LEGACY_FINISH, 2);
+    assert.ok(next?.kind === "thermometer");
+
+    const edited = applyQuestionEdit(clue, next);
+    assert.equal(edited.kind, "thermometer");
+    if (edited.kind !== "thermometer") return;
+    assert.deepEqual(edited.area, clue.area);
+    assert.equal(edited.thermometer?.target, 2);
+    assert.equal(
+        edited.thermometer?.geometryVersion,
+        CURRENT_THERMOMETER_GEOMETRY_VERSION
+    );
 });

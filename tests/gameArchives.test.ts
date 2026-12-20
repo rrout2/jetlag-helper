@@ -21,11 +21,19 @@ import {
 } from "../src/utils/gameArchives.ts";
 import { DRAFT_STORAGE_KEY } from "../src/utils/questionDraft.ts";
 import {
+    HIDER_LOCATION_STORAGE_KEY,
+    loadHiderLocation,
+    saveHiderLocation,
+} from "../src/utils/hiderLocation.ts";
+import {
     ACTIVE_WALK_STORAGE_KEY,
     loadActiveWalk,
     saveActiveWalk,
 } from "../src/utils/liveWalk.ts";
-import type { Clue } from "../src/utils/clues.ts";
+import { areaContains, searchAreaForClues, type Clue, type CluePoint } from "../src/utils/clues.ts";
+import { LEGACY_THERMOMETER_GEOMETRY_VERSION } from "../src/utils/thermometerMetadata.ts";
+import { thermometerSides } from "../src/utils/thermometerQuestion.ts";
+import { TEST_PLAYABLE_AREA } from "./playableFixture.ts";
 
 const RADAR: Clue = {
     id: "clue-1",
@@ -153,6 +161,24 @@ test("restoring writes the archived record back as the active game", (t) => {
     assert.equal(restored.clues[0].id, "clue-1");
 });
 
+test("an archive built over a legacy-tagged record restores with the current version", (t) => {
+    useStorage(t, {
+        [GAME_STORAGE_KEY]: {
+            version: 1,
+            eliminatedPolygons: [{ name: "old", coords: [] }],
+        },
+    });
+
+    const archive = archiveGame({ clues: [RADAR] }, 0.5);
+    assert.ok(archive);
+    assert.equal(archive.game.version, 2);
+    assert.equal(restoreGameSnapshot(archive), true);
+
+    const restored = loadSavedState();
+    assert.ok(restored);
+    assert.deepEqual(restored.clues, [RADAR]);
+});
+
 test("archives are listed newest first, deleted one at a time, and invalid entries ignored", (t) => {
     useStorage(t);
     const older = archiveGame(
@@ -264,6 +290,18 @@ test("clearing local data removes an unfinished draft and the Ask hint", (t) => 
     assert.deepEqual([...stored.keys()], []);
 });
 
+test("clearing local data removes the private Hider location", (t) => {
+    const stored = useStorage(t, {
+        [GAME_STORAGE_KEY]: { version: 2, clues: [RADAR] },
+    });
+    saveHiderLocation({ longitude: -122.4194, latitude: 37.7749 });
+
+    clearLocalData();
+
+    assert.equal(loadHiderLocation(), null);
+    assert.equal(stored.has(HIDER_LOCATION_STORAGE_KEY), false);
+});
+
 test("archive dates are shown absolutely", () => {
     assert.equal(formatArchiveDate("2026-01-02T09:05:00"), "2026-01-02 09:05");
 });
@@ -301,4 +339,50 @@ test("archived clues are summarized with the shared hider wording", (t) => {
         { id: "clue-1", label: "Radar", answer: "Yes, inside" },
         { id: "match-1", label: "Hospitals", answer: "No, different" },
     ]);
+});
+
+test("a legacy thermometer clue restores from an archive with its original divider", (t) => {
+    const start: CluePoint = { longitude: -122.49, latitude: 37.72 };
+    const finish: CluePoint = { longitude: -122.37, latitude: 37.81 };
+    const between: CluePoint = {
+        longitude: -122.4720380931098,
+        latitude: 37.8,
+    };
+    const sides = thermometerSides(
+        start,
+        finish,
+        LEGACY_THERMOMETER_GEOMETRY_VERSION
+    );
+    assert.ok(sides);
+    const legacy: Clue = {
+        id: "legacy-thermo",
+        kind: "thermometer",
+        label: "Thermometer · 1 mi",
+        answer: "keep",
+        enabled: true,
+        answeredAt: "2026-01-01T10:00:00.000Z",
+        area: sides.finish,
+        location: { point: { ...finish }, label: "Finish" },
+        thermometer: {
+            start: { ...start },
+            finish: { ...finish },
+            target: 1,
+        },
+    };
+    useStorage(t, { [GAME_STORAGE_KEY]: { version: 2, clues: [legacy] } });
+
+    const archive = archiveGame({ clues: [legacy] }, 0.5);
+    assert.ok(archive);
+    assert.deepEqual(archive.game.clues, [legacy]);
+    saveArchives([archive]);
+    const [stored] = loadArchives();
+    assert.ok(stored);
+    assert.equal(restoreGameSnapshot(stored), true);
+
+    const restored = loadSavedState();
+    assert.ok(restored);
+    assert.deepEqual(restored.clues, [legacy]);
+    const result = searchAreaForClues(restored.clues, TEST_PLAYABLE_AREA).area;
+    assert.ok(result);
+    assert.equal(areaContains(result, between), false);
 });

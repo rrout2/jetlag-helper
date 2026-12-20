@@ -32,7 +32,15 @@ export function landmarkSourceKey(
     return `landmark:${layer}:${point.longitude}:${point.latitude}`;
 }
 
-/** Great-circle distance in miles, so the panel never shows degrees. */
+/**
+ * Great-circle distance in miles, so the panel never shows degrees.
+ *
+ * Uses the same spherical haversine rule as the shared
+ * `thermometerDistanceMiles` helper (Radar and Thermometer); their formulas
+ * are equivalent, and the material difference is the standard mean Earth-radius
+ * constant (~0.001%), which is immaterial for nearest-landmark selection and
+ * display rounding.
+ */
 export function pointDistanceMiles(a: CluePoint, b: CluePoint): number {
     const deltaLatitude = (b.latitude - a.latitude) * RADIANS_PER_DEGREE;
     const deltaLongitude = (b.longitude - a.longitude) * RADIANS_PER_DEGREE;

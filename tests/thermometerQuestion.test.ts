@@ -11,10 +11,20 @@ import {
     isThermometerDraft,
     parseThermometerTarget,
     sameThermometerDraft,
+    thermometerAnswerForPoint,
+    thermometerDistancesMiles,
     thermometerDistanceMiles,
+    thermometerDivider,
+    thermometerPointSide,
     thermometerQuestion,
     thermometerSides,
+    thermometerSuggestion,
 } from "../src/utils/thermometerQuestion.ts";
+import {
+    CURRENT_THERMOMETER_GEOMETRY_VERSION,
+    LEGACY_THERMOMETER_GEOMETRY_VERSION,
+    isThermometerMetadata,
+} from "../src/utils/thermometerMetadata.ts";
 import { TEST_PLAYABLE_AREA, squareMiles } from "./playableFixture.ts";
 
 const START: CluePoint = { longitude: -122.45, latitude: 37.77 };
@@ -73,12 +83,200 @@ test("hotter keeps the finish side and colder keeps the start side", () => {
 test("the dividing line separates the two endpoint sides", () => {
     const sides = thermometerSides(START, FINISH);
     assert.ok(sides);
-    const [a, b] = sides.divider;
+    const divider = sides.divider;
+    assert.ok(divider.length >= 2);
+    const a = divider[0];
+    const b = divider[divider.length - 1];
     const midpoint = (START.longitude + FINISH.longitude) / 2;
     // The line crosses the map bounds on both sides of the question.
     assert.ok(a.latitude !== b.latitude || a.longitude !== b.longitude);
     assert.ok(Math.min(a.longitude, b.longitude) <= midpoint);
     assert.ok(Math.max(a.longitude, b.longitude) >= midpoint);
+});
+
+test("the exported divider helper returns the same geographic boundary", () => {
+    const sides = thermometerSides(START, FINISH);
+    assert.ok(sides);
+    assert.deepEqual(thermometerDivider(START, FINISH), sides.divider);
+    assert.equal(thermometerDivider(START, { ...START }), null);
+
+    // New clues record the geographic rule; legacy metadata may omit its version.
+    const question = thermometerQuestion(START, FINISH, 1);
+    assert.ok(question?.kind === "thermometer");
+    assert.equal(
+        question.thermometer?.geometryVersion,
+        CURRENT_THERMOMETER_GEOMETRY_VERSION
+    );
+    assert.equal(
+        isThermometerMetadata({
+            start: START,
+            finish: FINISH,
+            target: 1,
+        }),
+        true
+    );
+    assert.equal(
+        isThermometerMetadata({
+            start: START,
+            finish: FINISH,
+            target: 1,
+            geometryVersion: LEGACY_THERMOMETER_GEOMETRY_VERSION,
+        }),
+        true
+    );
+    assert.equal(
+        isThermometerMetadata({
+            start: START,
+            finish: FINISH,
+            target: 1,
+            geometryVersion: 3,
+        }),
+        false
+    );
+});
+
+const DIAGONAL_START: CluePoint = { longitude: -122.49, latitude: 37.72 };
+const DIAGONAL_FINISH: CluePoint = { longitude: -122.37, latitude: 37.81 };
+// Halfway between the old projected divider and the geographic divider at 37.8 N.
+const PROJECTED_DISAGREEMENT: CluePoint = {
+    longitude: -122.4720380931098,
+    latitude: 37.8,
+};
+const NEAR_TIE: CluePoint = {
+    longitude: -122.43601845469107,
+    latitude: 37.77,
+};
+const EXACT_EQUALITY: CluePoint = {
+    longitude: (START.longitude + FINISH.longitude) / 2,
+    latitude: START.latitude,
+};
+
+test("geographic suggestion agrees with previews and recorded deductions", () => {
+    assert.equal(thermometerPointSide(START, FINISH, CLOSER_TO_FINISH), "finish");
+    assert.equal(thermometerPointSide(START, FINISH, CLOSER_TO_START), "start");
+    assert.equal(thermometerSuggestion(START, FINISH, CLOSER_TO_FINISH), "hotter");
+    assert.equal(thermometerSuggestion(START, FINISH, CLOSER_TO_START), "colder");
+    assert.equal(thermometerAnswerForPoint(START, FINISH, CLOSER_TO_FINISH), "keep");
+    assert.equal(thermometerAnswerForPoint(START, FINISH, CLOSER_TO_START), "exclude");
+
+    const distances = thermometerDistancesMiles(START, FINISH, CLOSER_TO_FINISH);
+    assert.ok(distances);
+    closeTo(distances.start, thermometerDistanceMiles(START, CLOSER_TO_FINISH));
+    closeTo(distances.finish, thermometerDistanceMiles(FINISH, CLOSER_TO_FINISH));
+    assert.equal(thermometerDistancesMiles(START, FINISH, { longitude: 999, latitude: 0 }), null);
+});
+
+test("the geographic divider disagrees with the old projected rule on the right side", () => {
+    const legacy = thermometerSides(
+        DIAGONAL_START,
+        DIAGONAL_FINISH,
+        LEGACY_THERMOMETER_GEOMETRY_VERSION
+    );
+    const geographic = thermometerSides(DIAGONAL_START, DIAGONAL_FINISH);
+    assert.ok(legacy);
+    assert.ok(geographic);
+
+    // The old Mercator bisector puts this point closer to the start; the
+    // unrounded geographic distance puts it closer to the finish.
+    assert.equal(areaContains(legacy.start, PROJECTED_DISAGREEMENT), true);
+    assert.equal(areaContains(legacy.finish, PROJECTED_DISAGREEMENT), false);
+    assert.equal(areaContains(geographic.start, PROJECTED_DISAGREEMENT), false);
+    assert.equal(areaContains(geographic.finish, PROJECTED_DISAGREEMENT), true);
+    assert.equal(thermometerSuggestion(
+        DIAGONAL_START,
+        DIAGONAL_FINISH,
+        PROJECTED_DISAGREEMENT
+    ), "hotter");
+    assert.equal(thermometerAnswerForPoint(
+        DIAGONAL_START,
+        DIAGONAL_FINISH,
+        PROJECTED_DISAGREEMENT
+    ), "keep");
+
+    const question = thermometerQuestion(DIAGONAL_START, DIAGONAL_FINISH, 1);
+    assert.ok(question);
+    const preview = previewQuestionOutcomes(question, [], TEST_PLAYABLE_AREA);
+    assert.equal(areaContains(preview.keep.area, PROJECTED_DISAGREEMENT), true);
+    assert.equal(areaContains(preview.exclude.area, PROJECTED_DISAGREEMENT), false);
+
+    for (const answer of ["keep", "exclude"] as const) {
+        const { clues } = recordQuestionAnswer(
+            question,
+            [],
+            TEST_PLAYABLE_AREA,
+            answer,
+            { id: `geo-${answer}`, answeredAt: "2026-01-01T00:00:00.000Z" }
+        );
+        const result = searchAreaForClues(clues, TEST_PLAYABLE_AREA).area;
+        assert.ok(result);
+        assert.equal(
+            areaContains(result, PROJECTED_DISAGREEMENT),
+            answer === "keep",
+            `${answer} recorded deduction follows the geographic rule`
+        );
+    }
+});
+
+test("a near tie compares raw geographic distances instead of rounding to a tie", () => {
+    const distances = thermometerDistancesMiles(
+        DIAGONAL_START,
+        DIAGONAL_FINISH,
+        NEAR_TIE
+    );
+    assert.ok(distances);
+    assert.equal(distances.start.toFixed(3), distances.finish.toFixed(3));
+    assert.ok(Math.abs(distances.finish - distances.start) > 1e-9);
+    assert.equal(
+        thermometerSuggestion(DIAGONAL_START, DIAGONAL_FINISH, NEAR_TIE),
+        distances.finish < distances.start ? "hotter" : "colder"
+    );
+    assert.equal(
+        thermometerAnswerForPoint(DIAGONAL_START, DIAGONAL_FINISH, NEAR_TIE),
+        "keep"
+    );
+
+    const question = thermometerQuestion(DIAGONAL_START, DIAGONAL_FINISH, 1);
+    assert.ok(question);
+    const preview = previewQuestionOutcomes(question, [], TEST_PLAYABLE_AREA);
+    assert.equal(areaContains(preview.keep.area, NEAR_TIE), true);
+    assert.equal(areaContains(preview.exclude.area, NEAR_TIE), false);
+});
+
+test("exact equality has no suggestion and the divider counts under either answer", () => {
+    const distances = thermometerDistancesMiles(START, FINISH, EXACT_EQUALITY);
+    assert.ok(distances);
+    closeTo(distances.start, distances.finish, 1e-12);
+    assert.equal(thermometerPointSide(START, FINISH, EXACT_EQUALITY), null);
+    assert.equal(thermometerSuggestion(START, FINISH, EXACT_EQUALITY), null);
+    assert.equal(thermometerAnswerForPoint(START, FINISH, EXACT_EQUALITY), null);
+
+    const sides = thermometerSides(START, FINISH);
+    assert.ok(sides);
+    assert.equal(areaContains(sides.start, EXACT_EQUALITY), true);
+    assert.equal(areaContains(sides.finish, EXACT_EQUALITY), true);
+
+    const question = thermometerQuestion(START, FINISH, 1);
+    assert.ok(question);
+    const preview = previewQuestionOutcomes(question, [], TEST_PLAYABLE_AREA);
+    assert.equal(areaContains(preview.keep.area, EXACT_EQUALITY), true);
+    assert.equal(areaContains(preview.exclude.area, EXACT_EQUALITY), true);
+
+    for (const answer of ["keep", "exclude"] as const) {
+        const { clues } = recordQuestionAnswer(
+            question,
+            [],
+            TEST_PLAYABLE_AREA,
+            answer,
+            { id: `equal-${answer}`, answeredAt: "2026-01-01T00:00:00.000Z" }
+        );
+        const result = searchAreaForClues(clues, TEST_PLAYABLE_AREA).area;
+        assert.ok(result);
+        assert.equal(
+            areaContains(result, EXACT_EQUALITY),
+            true,
+            `${answer} keeps the equal-distance divider`
+        );
+    }
 });
 
 test("preview and recorded answers agree for Hotter and Colder", () => {

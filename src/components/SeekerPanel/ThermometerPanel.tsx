@@ -46,6 +46,11 @@ export type ThermometerPanelProps = {
     onAnswer: (answer: QuestionAnswer) => void;
     onSetAside: () => void;
     onDiscard: () => void;
+    /** Correct an awaiting question; the original stays open until replaced. */
+    correctingPending?: boolean;
+    replaceError?: string | null;
+    onReplacePending?: () => void;
+    onCancelCorrection?: () => void;
     /** The panel is correcting a recorded clue rather than configuring a draft. */
     editing: boolean;
     canSaveEdits: boolean;
@@ -124,6 +129,10 @@ export default function ThermometerPanel({
     onAnswer,
     onSetAside,
     onDiscard,
+    correctingPending = false,
+    replaceError = null,
+    onReplacePending,
+    onCancelCorrection,
     editing,
     canSaveEdits,
     onSaveEdits,
@@ -140,7 +149,9 @@ export default function ThermometerPanel({
             ? start && finish
                 ? "Correct the recorded walk and target. Save keeps its place in history; cancel leaves it unchanged."
                 : "Place both endpoints to correct the recorded walk."
-            : liveWalk
+            : correctingPending
+                ? "Correct the awaiting walk. Replace retires the original and gives you a new link."
+                : liveWalk
                 ? !finish
                     ? walkLocationHelp(walkLocationStatus)
                     : walkConfirmed
@@ -453,6 +464,16 @@ export default function ThermometerPanel({
                 </p>
             )}
 
+            {correctingPending && replaceError && (
+                <p
+                    className={styles.error}
+                    role="alert"
+                    data-testid="thermometer-replace-error"
+                >
+                    {replaceError}
+                </p>
+            )}
+
             <div
                 className={styles.answers}
                 role="group"
@@ -467,6 +488,16 @@ export default function ThermometerPanel({
                     >
                         <span>Save</span>
                         <strong>changes</strong>
+                    </button>
+                ) : correctingPending ? (
+                    <button
+                        type="button"
+                        disabled={!canAnswer}
+                        onClick={onReplacePending}
+                        data-testid="thermometer-replace-pending"
+                    >
+                        <span aria-hidden="true">Replace</span>
+                        <strong>Replace question</strong>
                     </button>
                 ) : (
                     <>
@@ -492,7 +523,7 @@ export default function ThermometerPanel({
                 )}
             </div>
 
-            {canAnswer && !editing && (
+            {canAnswer && !editing && !correctingPending && (
                 <div className={styles.actions}>
                     <button
                         type="button"
@@ -509,16 +540,32 @@ export default function ThermometerPanel({
                 <button
                     type="button"
                     className={styles.text}
-                    onClick={editing ? onCancelEdit : liveWalk ? onCancelWalk : onDiscard}
+                    onClick={
+                        editing
+                            ? onCancelEdit
+                            : correctingPending
+                                ? onCancelCorrection
+                                : liveWalk
+                                    ? onCancelWalk
+                                    : onDiscard
+                    }
                     data-testid={
                         editing
                             ? "thermometer-cancel-edit"
-                            : liveWalk
-                                ? "thermometer-cancel-walk"
-                                : "thermometer-discard-draft"
+                            : correctingPending
+                                ? "thermometer-cancel-correction"
+                                : liveWalk
+                                    ? "thermometer-cancel-walk"
+                                    : "thermometer-discard-draft"
                     }
                 >
-                    {editing ? "Cancel edit" : liveWalk ? "Cancel walk" : "Discard draft"}
+                    {editing
+                        ? "Cancel edit"
+                        : correctingPending
+                            ? "Cancel correction"
+                            : liveWalk
+                                ? "Cancel walk"
+                                : "Discard draft"}
                 </button>
             </div>
         </div>

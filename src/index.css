@@ -27,6 +27,8 @@
     --seeker-line: rgba(242, 239, 228, 0.18);
     --seeker-strong: rgba(242, 239, 228, 0.34);
     --seeker-accent: #d8c88a;
+    --seeker-accent-hover: #f0e0a4;
+    --seeker-white: #fff;
     --seeker-error: #f2a9a0;
     --seeker-warning: #c99a4a;
 }

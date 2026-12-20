@@ -12,13 +12,32 @@ import { candidateForSelection } from "./landmarkMatching.ts";
 import { voronoiCells } from "./voronoi.ts";
 import { DEFAULT_MAP_STYLE, isMapStyleId, type MapStyleId } from "./mapStyles.ts";
 import { isMatchingMetadata } from "./matchingMetadata.ts";
-import { isPendingQuestion, type PendingQuestion } from "./pendingQuestions.ts";
+import {
+    isPendingQuestion,
+    upgradePendingQuestion,
+    type PendingQuestion,
+} from "./pendingQuestions.ts";
+import { isQuestionReference } from "./shareLinks.ts";
 import { isThermometerMetadata } from "./thermometerMetadata.ts";
 
 export const GAME_STORAGE_KEY = "jetlag-helper-state";
 export const PREFERENCES_STORAGE_KEY = "jetlag-helper-preferences";
 const RECOVERY_KEY = `${GAME_STORAGE_KEY}-recovery`;
 export const CURRENT_SAVE_VERSION = 2;
+
+/**
+ * Stamp fresh snapshots with this build's schema. A newer numeric version is
+ * kept so opaque fields from a future record retain their tag, while legacy or
+ * malformed tags cannot leave fresh data unreadable by this build.
+ */
+export function saveVersionForWrite(stored: Record<string, unknown> | null): number {
+    const version = stored?.version;
+    return typeof version === "number" &&
+        Number.isInteger(version) &&
+        version > CURRENT_SAVE_VERSION
+        ? version
+        : CURRENT_SAVE_VERSION;
+}
 
 type ViewState = { longitude: number; latitude: number; zoom?: number };
 
@@ -32,7 +51,29 @@ export type SavedState = {
     clues: Clue[];
     /** Configured questions waiting for a reply; they never constrain the search. */
     pendingQuestions?: PendingQuestion[];
+    /** References retired by replacement so old answer links cannot apply. */
+    retiredQuestionRefs?: string[];
 };
+
+/** The active game as the Seeker owns it, before empty optional fields are elided. */
+export type ActiveGameState = {
+    clues: Clue[];
+    pendingQuestions: PendingQuestion[];
+    retiredQuestionRefs: string[];
+};
+
+/** Canonical stored shape for the active game snapshot. */
+export function savedStateForGame({
+    clues,
+    pendingQuestions,
+    retiredQuestionRefs,
+}: ActiveGameState): Omit<SavedState, "version"> {
+    return {
+        clues,
+        pendingQuestions,
+        ...(retiredQuestionRefs.length > 0 ? { retiredQuestionRefs } : {}),
+    };
+}
 
 export type DisplayPreferences = {
     isDarkMode: boolean;
@@ -64,6 +105,9 @@ function isSavedClue(value: unknown): value is Clue {
     if (!clue || typeof clue.id !== "string" || typeof clue.label !== "string" ||
         typeof clue.enabled !== "boolean" || (clue.answer !== "keep" && clue.answer !== "exclude") ||
         !isAnswerTimestamp(clue.answeredAt)) {
+        return false;
+    }
+    if (clue.reference !== undefined && !isQuestionReference(clue.reference)) {
         return false;
     }
     if (clue.kind === "radar") {
@@ -122,17 +166,21 @@ export function loadSavedState(): SavedState | null {
         const clues = data.clues.filter(isSavedClue) as Clue[];
         if (clues.length !== data.clues.length) preserveRejectedSave(raw);
         const pendingQuestions: PendingQuestion[] = Array.isArray(data.pendingQuestions)
-            ? data.pendingQuestions.filter(isPendingQuestion)
+            ? data.pendingQuestions.filter(isPendingQuestion).map(upgradePendingQuestion)
             : [];
         if (pendingQuestions.length !== (data.pendingQuestions?.length ?? 0)) {
             preserveRejectedSave(raw);
         }
         clues.forEach(restoreLandmarkBounds);
         pendingQuestions.forEach(({ question }) => restoreLandmarkBounds(question));
+        const retiredQuestionRefs: string[] = Array.isArray(data.retiredQuestionRefs)
+            ? data.retiredQuestionRefs.filter(isQuestionReference)
+            : [];
         return {
             version: CURRENT_SAVE_VERSION,
             clues,
             pendingQuestions,
+            ...(retiredQuestionRefs.length > 0 ? { retiredQuestionRefs } : {}),
         };
     } catch (error) {
         console.error("Failed to load state:", error);
@@ -140,16 +188,31 @@ export function loadSavedState(): SavedState | null {
     }
 }
 
-export function saveState(state: Omit<SavedState, "version">) {
+/**
+ * Keep stored fields added by newer records without letting an older known
+ * field survive a full snapshot that intentionally omits it as empty.
+ */
+function retainedStoredFields(stored: Record<string, unknown> | null): Record<string, unknown> {
+    const retained = { ...(stored ?? {}) };
+    delete retained.clues;
+    delete retained.pendingQuestions;
+    delete retained.retiredQuestionRefs;
+    delete retained.version;
+    return retained;
+}
+
+export function saveState(state: Omit<SavedState, "version">): boolean {
     try {
         const stored = loadSavedGameRecord();
         localStorage.setItem(GAME_STORAGE_KEY, JSON.stringify({
-            ...(stored ?? {}),
+            ...retainedStoredFields(stored),
             ...state,
-            version: stored?.version ?? CURRENT_SAVE_VERSION,
+            version: saveVersionForWrite(stored),
         }));
+        return true;
     } catch (e) {
         console.error("Failed to save state:", e);
+        return false;
     }
 }
 
@@ -211,11 +274,13 @@ export function loadDisplayPreferences(): DisplayPreferences | null {
     }
 }
 
-export function saveDisplayPreferences(preferences: DisplayPreferences) {
+export function saveDisplayPreferences(preferences: DisplayPreferences): boolean {
     try {
         localStorage.setItem(PREFERENCES_STORAGE_KEY, JSON.stringify(preferences));
+        return true;
     } catch (e) {
         console.error("Failed to save display preferences:", e);
+        return false;
     }
 }
 

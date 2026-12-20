@@ -3,18 +3,31 @@ import test from "node:test";
 
 import type { Polygon } from "geojson";
 
-import type { Area, Clue } from "../src/utils/clues.ts";
-import { searchAreaForClues } from "../src/utils/clues.ts";
+import type { Area, Clue, CluePoint } from "../src/utils/clues.ts";
+import { areaContains, searchAreaForClues } from "../src/utils/clues.ts";
 import type { ConfiguredQuestion } from "../src/utils/questionOutcome.ts";
 import {
     addPendingQuestion,
     answerPendingQuestion,
+    createPendingQuestion,
+    finalizeConfiguredQuestion,
     isPendingQuestion,
     pendingAnswerLabels,
+    pendingFinalizedQuestion,
     removePendingQuestion,
+    replacePendingQuestion,
     restorePendingQuestion,
+    upgradePendingQuestion,
     type PendingQuestion,
 } from "../src/utils/pendingQuestions.ts";
+import {
+    CURRENT_THERMOMETER_GEOMETRY_VERSION,
+    LEGACY_THERMOMETER_GEOMETRY_VERSION,
+} from "../src/utils/thermometerMetadata.ts";
+import {
+    thermometerQuestion,
+    thermometerSides,
+} from "../src/utils/thermometerQuestion.ts";
 
 function rect(west: number, south: number, east: number, north: number): Polygon {
     return {
@@ -227,6 +240,151 @@ test("saved pending questions are validated before use", () => {
     assert.equal(isPendingQuestion({ id: "p1", question: radar("No time") }), false);
 });
 
+test("new pending questions freeze the shareable payload under their reference", () => {
+    const radarQuestion = radar("Shared");
+    const [pending] = addPendingQuestion([], radarQuestion, {
+        id: "ref-radar",
+        askedAt: "2026-01-01T10:00:00.000Z",
+    });
+    assert.deepEqual(pending.finalized, {
+        reference: "ref-radar",
+        question: {
+            kind: "radar",
+            center: { longitude: 2, latitude: 5 },
+            radiusMiles: 1,
+        },
+    });
+    assert.equal(isPendingQuestion(pending), true);
+
+    const matching: ConfiguredQuestion = {
+        kind: "matching",
+        area: rect(0, 0, 2, 2),
+        label: "General Hospital",
+        sourceKey: "landmark:6:-122.4:37.7",
+        matching: {
+            category: 6,
+            sourceKey: "landmark:6:-122.4:37.7",
+            label: "General Hospital",
+            anchor: { longitude: -122.4, latitude: 37.7 },
+            revision: "hospitals-r1",
+        },
+    };
+    const finalized = finalizeConfiguredQuestion(matching, "ref-matching");
+    assert.deepEqual(finalized, {
+        reference: "ref-matching",
+        question: {
+            kind: "matching",
+            category: 6,
+            selection: {
+                type: "landmark",
+                id: "landmark:6:-122.4:37.7",
+                name: "General Hospital",
+            },
+            revision: "hospitals-r1",
+        },
+    });
+
+    const thermometer: ConfiguredQuestion = {
+        kind: "thermometer",
+        area: rect(0, 0, 2, 2),
+        thermometer: {
+            start: { longitude: -122.41, latitude: 37.78 },
+            finish: { longitude: -122.45, latitude: 37.76 },
+            target: 2,
+        },
+    };
+    assert.deepEqual(finalizeConfiguredQuestion(thermometer, "ref-thermo"), {
+        reference: "ref-thermo",
+        question: {
+            kind: "thermometer",
+            start: { longitude: -122.41, latitude: 37.78 },
+            finish: { longitude: -122.45, latitude: 37.76 },
+        },
+    });
+});
+
+test("old pending questions fall back to a payload with an unknown matching revision", () => {
+    const legacy: PendingQuestion = {
+        id: "legacy-ref",
+        askedAt: "2026-01-01T10:00:00.000Z",
+        question: {
+            kind: "matching",
+            area: rect(0, 0, 2, 2),
+            label: "District 9",
+            sourceKey: "district-9",
+            matching: {
+                category: 5,
+                sourceKey: "district-9",
+                label: "District 9",
+                anchor: { longitude: -122.4, latitude: 37.7 },
+            },
+        },
+    };
+    assert.deepEqual(pendingFinalizedQuestion(legacy), {
+        reference: "legacy-ref",
+        question: {
+            kind: "matching",
+            category: 5,
+            selection: { type: "district", id: "district-9", name: "District 9" },
+            revision: null,
+        },
+    });
+
+    const corrupted = {
+        ...legacy,
+        finalized: {
+            reference: "another-ref",
+            question: { kind: "radar", center: { longitude: 0, latitude: 0 }, radiusMiles: 1 },
+        },
+    };
+    assert.equal(isPendingQuestion(corrupted), false);
+});
+
+test("replacing a pending question retires the original and adds the new reference together", () => {
+    const original = createPendingQuestion(radar("Original"), {
+        id: "old-ref",
+        askedAt: "2026-01-01T10:00:00.000Z",
+    });
+    const other = createPendingQuestion(radar("Other"), {
+        id: "other-ref",
+        askedAt: "2026-01-01T10:05:00.000Z",
+    });
+    const replacement = replacePendingQuestion(
+        [original, other],
+        "old-ref",
+        radar("Corrected"),
+        { id: "new-ref", askedAt: "2026-01-01T10:10:00.000Z" }
+    );
+    assert.ok(replacement);
+    assert.deepEqual(replacement.replacement.id, "new-ref");
+    assert.deepEqual(replacement.replacement.finalized?.reference, "new-ref");
+    assert.deepEqual(replacement.pending.map(({ id }) => id), ["other-ref", "new-ref"]);
+    assert.deepEqual(replacement.pending.map(({ question }) => question.label), [
+        "Other",
+        "Corrected",
+    ]);
+    assert.equal(replacePendingQuestion([other], "old-ref", radar("Late")), null);
+});
+
+test("answering a pending question records its reference on the clue", () => {
+    const pending = [
+        createPendingQuestion(radar("Referenced"), {
+            id: "answer-ref",
+            askedAt: "2026-01-01T10:00:00.000Z",
+        }),
+    ];
+    const result = answerPendingQuestion(
+        pending,
+        "answer-ref",
+        [],
+        PLAYABLE,
+        "keep",
+        { id: "clue-ref", answeredAt: "2026-01-01T11:00:00.000Z" }
+    );
+    assert.ok(result);
+    assert.equal(result.clues[0].reference, "answer-ref");
+});
+
 test("a saved matching question keeps the metadata needed to reopen it", () => {
     const question = {
         kind: "matching" as const,
@@ -258,4 +416,62 @@ test("a saved matching question keeps the metadata needed to reopen it", () => {
         }),
         false
     );
+});
+
+const THERMOMETER_START: CluePoint = { longitude: -122.49, latitude: 37.72 };
+const THERMOMETER_FINISH: CluePoint = { longitude: -122.37, latitude: 37.81 };
+const BETWEEN_DIVIDERS: CluePoint = {
+    longitude: -122.4720380931098,
+    latitude: 37.8,
+};
+
+function legacyThermometerPending(): PendingQuestion {
+    const sides = thermometerSides(
+        THERMOMETER_START,
+        THERMOMETER_FINISH,
+        LEGACY_THERMOMETER_GEOMETRY_VERSION
+    );
+    assert.ok(sides);
+    return {
+        id: "legacy-thermo",
+        askedAt: "2026-01-01T10:00:00.000Z",
+        question: {
+            kind: "thermometer",
+            area: sides.finish,
+            label: "Thermometer · 1 mi",
+            location: { point: { ...THERMOMETER_FINISH }, label: "Finish" },
+            thermometer: {
+                start: { ...THERMOMETER_START },
+                finish: { ...THERMOMETER_FINISH },
+                target: 1,
+            },
+        },
+    };
+}
+
+test("a legacy awaiting Thermometer question is recorded with the geographic rule", () => {
+    const pending = legacyThermometerPending();
+    const upgraded = upgradePendingQuestion(pending);
+    assert.notEqual(upgraded.question, pending.question);
+
+    const answer = answerPendingQuestion(
+        [pending],
+        pending.id,
+        [],
+        PLAYABLE,
+        "keep",
+        { id: "legacy-answer", answeredAt: "2026-01-01T11:00:00.000Z" }
+    );
+    assert.ok(answer);
+    const clue = answer.clues[0];
+    assert.equal(clue.kind, "thermometer");
+    if (clue.kind !== "thermometer") return;
+    const expected = thermometerQuestion(THERMOMETER_START, THERMOMETER_FINISH, 1);
+    assert.ok(expected?.kind === "thermometer");
+    assert.deepEqual(clue.area, expected.area);
+    assert.equal(
+        clue.thermometer?.geometryVersion,
+        CURRENT_THERMOMETER_GEOMETRY_VERSION
+    );
+    assert.equal(areaContains(clue.area, BETWEEN_DIVIDERS), true);
 });

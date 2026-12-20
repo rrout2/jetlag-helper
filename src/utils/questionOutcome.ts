@@ -6,9 +6,13 @@ import {
     type Clue,
     type CluePoint,
 } from "./clues.ts";
-import type { MatchingMetadata } from "./matchingMetadata.ts";
+import {
+    matchingMetadataForClue,
+    type MatchingMetadata,
+} from "./matchingMetadata.ts";
 import { QUESTION_KIND_LABELS } from "./questionLabels.ts";
 import type { ThermometerMetadata } from "./thermometerMetadata.ts";
+import { upgradeThermometerQuestion } from "./thermometerQuestion.ts";
 
 /**
  * A question before it becomes a clue. Radar keeps its center and radius so a
@@ -107,7 +111,9 @@ export function clueFromQuestion(
             area: question.area,
             sourceKey: question.sourceKey,
             location: question.location,
-            matching: question.matching,
+            matching: question.matching
+                ? matchingMetadataForClue(question.matching)
+                : undefined,
         };
     }
 
@@ -182,18 +188,23 @@ export function previewQuestionOutcomes(
  * impact without recomputing the previous game state.
  */
 export function recordQuestionAnswer(
-    question: ConfiguredQuestion,
+    inputQuestion: ConfiguredQuestion,
     clues: readonly Clue[],
     playableArea: Area,
     answer: QuestionAnswer,
     {
         id = crypto.randomUUID(),
         answeredAt = new Date().toISOString(),
-    }: { id?: string; answeredAt?: string } = {}
+        reference,
+    }: { id?: string; answeredAt?: string; reference?: string } = {}
 ): { clues: Clue[]; record: AnswerRecord } {
+    const question = upgradeThermometerQuestion(inputQuestion);
     const preview = previewQuestionOutcomes(question, clues, playableArea);
     const outcome = preview[answer];
-    const clue = clueFromQuestion(question, id, answeredAt, answer);
+    const baseClue = clueFromQuestion(question, id, answeredAt, answer);
+    const clue: Clue = reference === undefined
+        ? baseClue
+        : { ...baseClue, reference };
 
     return {
         clues: [...clues, clue],

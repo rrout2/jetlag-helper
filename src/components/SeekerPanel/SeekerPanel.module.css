@@ -166,7 +166,7 @@
 }
 
 .sheet .placementConfirm:hover {
-    background: #f0e0a4;
+    background: var(--seeker-accent-hover);
 }
 
 .placementCancel:hover {
@@ -175,6 +175,12 @@
 
 [data-has-pending="true"] .sheet {
     --pending-height: calc(var(--seeker-touch) + var(--space-2));
+}
+
+/* Hider questions have no bottom navigation, so the sheet docks to the safe
+   area and reserves a usable strip of map above it. */
+.sheet[data-variant="hider"] {
+    --pending-height: 0px;
 }
 
 @media (max-width: 719px) {
@@ -193,6 +199,15 @@
 
     .sheet[data-placing] .body {
         padding: var(--space-2);
+    }
+
+    .sheet[data-variant="hider"] {
+        --dock: calc(var(--space-2) + env(safe-area-inset-bottom));
+        max-height: min(56dvh, calc(100dvh - 120px - var(--dock)));
+    }
+
+    .sheet[data-variant="hider"][data-placing="true"] {
+        max-height: calc(100dvh - 120px - var(--dock));
     }
 }
 
@@ -213,6 +228,10 @@
         left: var(--space-3);
         width: min(360px, 40vw);
         max-height: calc(100dvh - 98px - var(--pending-height, 0px) - env(safe-area-inset-bottom));
+    }
+
+    .sheet[data-variant="hider"] {
+        max-height: calc(100dvh - var(--space-6) - env(safe-area-inset-bottom));
     }
 
     .handle {

@@ -29,6 +29,11 @@ export type MatchingPanelProps = {
     onSetAside: () => void;
     /** Leave the question without recording it. */
     onDiscardDraft: () => void;
+    /** Correct an awaiting question; the original stays open until replaced. */
+    correctingPending?: boolean;
+    replaceError?: string | null;
+    onReplacePending?: () => void;
+    onCancelCorrection?: () => void;
     /** The panel is correcting a recorded clue rather than a draft. */
     editing: boolean;
     canSaveEdits: boolean;
@@ -96,6 +101,10 @@ export default function MatchingPanel({
     onSave,
     onSetAside,
     onDiscardDraft,
+    correctingPending = false,
+    replaceError = null,
+    onReplacePending,
+    onCancelCorrection,
     editing,
     canSaveEdits,
     onSaveEdits,
@@ -117,9 +126,11 @@ export default function MatchingPanel({
             <p className={styles.direction} data-testid="matching-directions">
                 {editing
                     ? "Correct the recorded question. Save keeps its place in history; cancel leaves it unchanged."
-                    : isDistrict
-                        ? "Use the district that contains your point."
-                        : "Choose the category on your card to find the nearest landmark’s region."}
+                    : correctingPending
+                        ? "Correct the awaiting question. Replace retires the original and gives you a new link."
+                        : isDistrict
+                            ? "Use the district that contains your point."
+                            : "Choose the category on your card to find the nearest landmark’s region."}
             </p>
             <MatchingCategorySearch
                 values={category === null ? [] : [category]}
@@ -272,6 +283,15 @@ export default function MatchingPanel({
                             </p>
                         </div>
                     )}
+                    {correctingPending && replaceError && (
+                        <p
+                            className={styles.error}
+                            role="alert"
+                            data-testid="matching-replace-error"
+                        >
+                            {replaceError}
+                        </p>
+                    )}
                     <div
                         className={styles.answers}
                         role="group"
@@ -286,6 +306,16 @@ export default function MatchingPanel({
                             >
                                 <span>Save</span>
                                 <strong>changes</strong>
+                            </button>
+                        ) : correctingPending ? (
+                            <button
+                                type="button"
+                                disabled={!canSave}
+                                onClick={onReplacePending}
+                                data-testid="matching-replace-pending"
+                            >
+                                <span aria-hidden="true">Replace</span>
+                                <strong>Replace question</strong>
                             </button>
                         ) : ([
                             ["keep", "Yes, same"],
@@ -303,7 +333,7 @@ export default function MatchingPanel({
                             </button>
                         ))}
                     </div>
-                    {!editing && (
+                    {!editing && !correctingPending && (
                         <div className={styles.setAside}>
                             <button
                                 type="button"
@@ -325,10 +355,26 @@ export default function MatchingPanel({
                 <button
                     type="button"
                     className={styles.cancelDraft}
-                    onClick={editing ? onCancelEdit : onDiscardDraft}
-                    data-testid={editing ? "matching-cancel-edit" : "matching-discard-draft"}
+                    onClick={
+                        editing
+                            ? onCancelEdit
+                            : correctingPending
+                                ? onCancelCorrection
+                                : onDiscardDraft
+                    }
+                    data-testid={
+                        editing
+                            ? "matching-cancel-edit"
+                            : correctingPending
+                                ? "matching-cancel-correction"
+                                : "matching-discard-draft"
+                    }
                 >
-                    {editing ? "Cancel edit" : "Discard draft"}
+                    {editing
+                        ? "Cancel edit"
+                        : correctingPending
+                            ? "Cancel correction"
+                            : "Discard draft"}
                 </button>
             </div>
         </div>
