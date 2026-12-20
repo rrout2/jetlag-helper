@@ -1,69 +1,60 @@
-# React + TypeScript + Vite
+# Jet Lag Helper
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Jet Lag Helper is a map companion for *Jet Lag: The Game* hide-and-seek rounds in San Francisco. The Seeker uses answers to narrow the search area, and the Hider can open shared questions and send back confirmed answers.
 
-Currently, two official plugins are available:
+## Seeker
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+1. Open **Ask** and choose a question type.
 
-## Expanding the ESLint configuration
+   | Question | What it asks |
+   | --- | --- |
+   | **Radar** | Is the Hider inside or outside a circle centered on a point you pick? |
+   | **Matching** | Does the Hider have the same nearest landmark in the selected category, or the same supervisor district? |
+   | **Thermometer** | Is the Hider closer to the finish (**Hotter**) or the start (**Colder**) of your walk? |
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
+2. Set up the question. For Thermometer, you can track the walk with your browser’s location or place the endpoints manually.
+3. Enter the answer yourself, mark the question **Awaiting answer** to record it later, or use **Share question** to send a link to the Hider. When the Hider sends back an answer link, open it to review the answer before recording it.
+4. Review the shaded map and remaining-area percentage. Open **Clues** to edit answers or toggle clues as you go.
 
-```js
-export default tseslint.config([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
+The playable area covers San Francisco’s populated land, including Treasure Island and Yerba Buena Island. See the [map data sources](public/data/SOURCE.md) for boundary details.
 
-      // Remove tseslint.configs.recommended and replace with this
-      ...tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      ...tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      ...tseslint.configs.stylisticTypeChecked,
+Your active game, saved draft, preferences, and past games are stored in the current browser. In Settings, use **Start new game** to archive the current round and **Past games** to restore an earlier one.
 
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+## Hider
+
+1. Open the Seeker’s question link. To get an answer suggestion, confirm a pin for your hiding spot. The pin stays in your browser and is kept for later questions until you change or clear it.
+2. Choose an answer, select **Confirm answer**, then use **Share answer** or **Copy message** to send the answer link back to the Seeker. You can also answer manually without setting a pin.
+
+## Run locally
+
+Use Node.js 24 and npm. Copy the following into `.env.local` in the repository root and replace `your_public_mapbox_token` with your Mapbox public access token.
+
+```dotenv
+VITE_MAPBOX_TOKEN=your_public_mapbox_token
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
-
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
-
-export default tseslint.config([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+```sh
+npm ci
+npm run dev
 ```
+
+Open `http://localhost:5173/jetlag-helper/` or use the URL printed by Vite.
+
+## Build and test
+
+```sh
+npx playwright-core install chromium
+npm run build
+node --test tests/*.test.ts
+npm run preview
+```
+
+The Node test suite includes browser tests that use Chromium and the build in `dist/`. For the Tear suite, run the following command. It builds with a placeholder Mapbox token and uses a stub basemap.
+
+```sh
+npm run test:tear
+```
+
+Pushes to `main` trigger the [GitHub Pages deployment](.github/workflows/deploy-vite.yaml), which builds with the repository’s `VITE_MAPBOX_TOKEN` secret and publishes `dist/` under `/jetlag-helper/`.
+
+Follow [Field Kit](DESIGN.md) for interface changes.
