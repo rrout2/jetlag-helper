@@ -4,6 +4,7 @@ import type { Clue } from "../src/utils/clues.ts";
 import {
     ANSWER_LABELS,
     ANSWER_OPERATIONS,
+    ANSWER_OPTION_LABELS,
     QUESTION_KIND_LABELS,
     clueTitle,
     isQuestionKind,
@@ -38,6 +39,14 @@ test("the hider's words are shared by the pending list, result and log", () => {
     });
     assert.equal(replyLabel("matching", "exclude"), "No, different");
     assert.equal(replyLabel("thermometer", "keep"), "Hotter");
+});
+
+test("short Hider answer-option labels stay distinct from replies and operations", () => {
+    assert.deepEqual(ANSWER_OPTION_LABELS, {
+        radar: { keep: "Inside", exclude: "Outside" },
+        matching: { keep: "Same", exclude: "Different" },
+        thermometer: { keep: "Hotter", exclude: "Colder" },
+    });
 });
 
 test("the geometric operation keeps its established wording per type", () => {

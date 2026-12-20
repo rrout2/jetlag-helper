@@ -9,6 +9,7 @@ import {
     loadSavedState,
     saveDisplayPreferences,
     saveState,
+    savedStateForGame,
 } from "../src/utils/saveState.ts";
 import { areaContains, searchAreaForClues, type CluePoint } from "../src/utils/clues.ts";
 import { MapStatus } from "../src/consts/mapLayers.ts";
@@ -70,6 +71,27 @@ test("a version 1 save is not migrated", (t) => {
         showEliminatedAreas: false,
     });
     assert.equal(loadSavedState(), null);
+});
+
+test("fresh saves over a legacy record are stamped current and reload", (t) => {
+    const stored = useStorage(t, {
+        version: 1,
+        eliminatedPolygons: [{ name: "old", coords: [] }],
+        showEliminatedAreas: false,
+    });
+    const radar = {
+        kind: "radar", id: "radar", label: "Radar", enabled: true, answer: "keep",
+        center: { longitude: -122.43, latitude: 37.76 }, radiusMiles: 1,
+        answeredAt: "2026-01-01T00:00:00.000Z",
+    };
+
+    assert.equal(saveState({ clues: [radar] }), true);
+
+    const raw = JSON.parse(stored.get(GAME_STORAGE_KEY) ?? "{}") as { version?: unknown };
+    assert.equal(raw.version, 2);
+    const saved = loadSavedState();
+    assert.ok(saved);
+    assert.deepEqual(saved.clues, [radar]);
 });
 
 test("unusable v2 clues are preserved for recovery without blocking valid clues", (t) => {
@@ -331,6 +353,43 @@ test("answered references and retired question references survive a reload", (t)
     assert.ok(saved);
     assert.equal(saved.clues[0].reference, "answered-ref");
     assert.deepEqual(saved.retiredQuestionRefs, ["retired-ref"]);
+});
+
+test("a full game snapshot clears retired references omitted as empty and keeps unknown stored fields", (t) => {
+    const stored = useStorage(t, {
+        version: 2,
+        clues: [],
+        pendingQuestions: [],
+        retiredQuestionRefs: ["replaced-ref"],
+        draft: { kind: "radar", center: null, radius: "2" },
+    });
+
+    saveState(savedStateForGame({
+        clues: [],
+        pendingQuestions: [],
+        retiredQuestionRefs: [],
+    }));
+
+    const saved = loadSavedState();
+    assert.ok(saved);
+    assert.equal(saved.retiredQuestionRefs, undefined);
+    const raw = JSON.parse(stored.get(GAME_STORAGE_KEY) ?? "{}") as Record<string, unknown>;
+    assert.equal("retiredQuestionRefs" in raw, false);
+    assert.deepEqual(raw.draft, { kind: "radar", center: null, radius: "2" });
+});
+
+test("a save over a newer-version record keeps its future tag and opaque fields", (t) => {
+    const stored = useStorage(t, {
+        version: 3,
+        clues: [],
+        futureField: { kept: true },
+    });
+
+    assert.equal(saveState({ clues: [] }), true);
+
+    const raw = JSON.parse(stored.get(GAME_STORAGE_KEY) ?? "{}") as Record<string, unknown>;
+    assert.equal(raw.version, 3);
+    assert.deepEqual(raw.futureField, { kept: true });
 });
 
 test("saveState reports storage failure instead of pretending it wrote", (t) => {

@@ -161,6 +161,24 @@ test("restoring writes the archived record back as the active game", (t) => {
     assert.equal(restored.clues[0].id, "clue-1");
 });
 
+test("an archive built over a legacy-tagged record restores with the current version", (t) => {
+    useStorage(t, {
+        [GAME_STORAGE_KEY]: {
+            version: 1,
+            eliminatedPolygons: [{ name: "old", coords: [] }],
+        },
+    });
+
+    const archive = archiveGame({ clues: [RADAR] }, 0.5);
+    assert.ok(archive);
+    assert.equal(archive.game.version, 2);
+    assert.equal(restoreGameSnapshot(archive), true);
+
+    const restored = loadSavedState();
+    assert.ok(restored);
+    assert.deepEqual(restored.clues, [RADAR]);
+});
+
 test("archives are listed newest first, deleted one at a time, and invalid entries ignored", (t) => {
     useStorage(t);
     const older = archiveGame(

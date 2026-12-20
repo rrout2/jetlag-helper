@@ -168,6 +168,41 @@ function clamp(value: number, minimum: number, maximum: number): number {
 }
 
 /**
+ * The one oriented geographic bisector primitive: its unit normal points
+ * toward the start side, so positive projection is the start half. Both the
+ * point comparison and the drawn/deducted divider use this orientation.
+ */
+type GeographicBisector = {
+    /** Unit normal oriented toward `start`. */
+    normal: Vec3;
+};
+
+function geographicBisector(
+    start: CluePoint,
+    finish: CluePoint
+): GeographicBisector | null {
+    if (!endpointsAreSeparated(start, finish)) return null;
+    const startVector = toUnitVector(start);
+    const finishVector = toUnitVector(finish);
+    const normal = normalize([
+        startVector[0] - finishVector[0],
+        startVector[1] - finishVector[1],
+        startVector[2] - finishVector[2],
+    ]);
+    return normal ? { normal } : null;
+}
+
+function sideForBisector(
+    bisector: GeographicBisector,
+    point: CluePoint
+): ThermometerPointSide | null {
+    if (!isGeoPoint(point)) return null;
+    const projection = dot(toUnitVector(point), bisector.normal);
+    if (Math.abs(projection) <= SIDE_EQUALITY_EPSILON) return null;
+    return projection > 0 ? "start" : "finish";
+}
+
+/**
  * The shared exact comparison for a Hider pin, previews and recorded answers.
  * `start` and `finish` are the geographic endpoint distances; equality returns
  * null without rounding or an uncertainty buffer.
@@ -177,18 +212,8 @@ export function thermometerPointSide(
     finish: CluePoint,
     point: CluePoint
 ): ThermometerPointSide | null {
-    if (!endpointsAreSeparated(start, finish) || !isGeoPoint(point)) return null;
-    const startVector = toUnitVector(start);
-    const finishVector = toUnitVector(finish);
-    const normal = normalize([
-        startVector[0] - finishVector[0],
-        startVector[1] - finishVector[1],
-        startVector[2] - finishVector[2],
-    ]);
-    if (!normal) return null;
-    const projection = dot(toUnitVector(point), normal);
-    if (Math.abs(projection) <= SIDE_EQUALITY_EPSILON) return null;
-    return projection > 0 ? "start" : "finish";
+    const bisector = geographicBisector(start, finish);
+    return bisector ? sideForBisector(bisector, point) : null;
 }
 
 export function thermometerSuggestion(
@@ -325,17 +350,10 @@ function geographicThermometerSides(
     start: CluePoint,
     finish: CluePoint
 ): ThermometerSides | null {
-    if (!endpointsAreSeparated(start, finish)) return null;
-    const startVector = toUnitVector(start);
-    const finishVector = toUnitVector(finish);
-    const normal = normalize([
-        startVector[0] - finishVector[0],
-        startVector[1] - finishVector[1],
-        startVector[2] - finishVector[2],
-    ]);
-    if (!normal) return null;
+    const bisector = geographicBisector(start, finish);
+    if (!bisector) return null;
 
-    const intersections = boundaryIntersections(normal);
+    const intersections = boundaryIntersections(bisector.normal);
     if (!intersections || intersections.length !== 2) return null;
     const divider = sampleGeographicDivider(intersections[0], intersections[1]);
     if (!divider) return null;
@@ -343,8 +361,8 @@ function geographicThermometerSides(
     if (!rings) return null;
 
     const [ringA, ringB] = rings;
-    const sideA = ringSide(ringA, start, finish);
-    const sideB = ringSide(ringB, start, finish);
+    const sideA = ringSide(ringA, bisector);
+    const sideB = ringSide(ringB, bisector);
     if (!sideA || !sideB || sideA === sideB) return null;
     const startPoints = sideA === "start" ? ringA : ringB;
     const finishPoints = sideA === "finish" ? ringA : ringB;
@@ -554,8 +572,7 @@ function cornerPointsBetween(from: number, to: number): CluePoint[] {
 
 function ringSide(
     ring: readonly CluePoint[],
-    start: CluePoint,
-    finish: CluePoint
+    bisector: GeographicBisector
 ): ThermometerPointSide | null {
     for (const corner of BOUNDS_CORNERS) {
         if (!ring.some((point) =>
@@ -564,7 +581,7 @@ function ringSide(
         )) {
             continue;
         }
-        const side = thermometerPointSide(start, finish, corner);
+        const side = sideForBisector(bisector, corner);
         if (side) return side;
     }
     return null;

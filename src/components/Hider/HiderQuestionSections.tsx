@@ -222,6 +222,9 @@ export function PinSection({
 export function AssistanceSection({
     assistance,
 }: Pick<HiderQuestionPanelProps, "assistance">) {
+    const suggestionLabel = assistance.suggestion === null
+        ? null
+        : hiderAnswerLabel(assistance.kind, assistance.suggestion);
     return (
         <section
             className={styles.section}
@@ -229,9 +232,9 @@ export function AssistanceSection({
             data-suggestion={assistance.suggestion ?? "none"}
         >
             <h2 className={styles.sectionHeading}>Map assistance</h2>
-            {assistance.suggestionLabel ? (
+            {suggestionLabel ? (
                 <p className={styles.suggestion} data-testid="hider-suggestion">
-                    Suggested answer: <strong>{assistance.suggestionLabel}</strong>
+                    Suggested answer: <strong>{suggestionLabel}</strong>
                 </p>
             ) : (
                 <p className={styles.suggestion} data-testid="hider-suggestion">

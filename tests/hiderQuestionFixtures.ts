@@ -1,4 +1,3 @@
-import assert from "node:assert/strict";
 import type { Page } from "playwright-core";
 
 import { AQUARIUMS, HOSPITALS } from "../src/consts/coordinates.ts";
@@ -11,19 +10,9 @@ import {
 } from "../src/utils/matchingRevision.ts";
 import {
     buildQuestionLink,
-    parseAnswerLink,
     type FinalizedQuestion,
-    type QuestionAnswer,
 } from "../src/utils/shareLinks.ts";
-import {
-    DEPLOYED_BASE_PATH,
-    MAP_URL,
-    configureGeolocation,
-    findDeployedLinks,
-    readExchange,
-    type ExchangeSnapshot,
-    type GeoPoint,
-} from "./exchangeHarness.ts";
+import { MAP_URL, type GeoPoint } from "./exchangeHarness.ts";
 
 export const TIE_POINT: GeoPoint = {
     latitude: 37.789000000033994,
@@ -159,106 +148,6 @@ export async function openQuestion(
         `[data-testid="hider-question-view"][data-reference="${finalized.reference}"]`
     ).waitFor();
     return link;
-}
-
-export async function waitForPinState(
-    page: Page,
-    state: "candidate" | "confirmed" | "denied" | "locating" | "none" | "unavailable"
-): Promise<void> {
-    await page.locator(
-        `[data-testid="hider-pin-status"][data-pin-state="${state}"]`
-    ).waitFor();
-}
-
-export async function confirmPinCandidate(page: Page): Promise<void> {
-    await page.locator('[data-testid="hider-confirm-pin"]').click();
-    await waitForPinState(page, "confirmed");
-}
-
-export async function clearPin(page: Page): Promise<void> {
-    await page.locator('[data-testid="hider-clear-pin"]').click();
-    await waitForPinState(page, "none");
-}
-
-export async function placeFreshDevicePin(
-    page: Page,
-    point: GeoPoint
-): Promise<void> {
-    const status = page.locator('[data-testid="hider-pin-status"]');
-    if (await status.count()) {
-        const state = await status.getAttribute("data-pin-state");
-        if (state === "confirmed") {
-            await clearPin(page);
-        } else if (state !== "none") {
-            await page.locator('[data-testid="hider-cancel-pin"]').click();
-            await waitForPinState(page, "none");
-        }
-    }
-    await configureGeolocation(page, { mode: "fresh", point });
-    await page.locator('[data-testid="hider-set-pin"]').click();
-    await waitForPinState(page, "candidate");
-    await confirmPinCandidate(page);
-}
-
-export async function waitForExchange(
-    page: Page,
-    predicate: (snapshot: ExchangeSnapshot) => boolean,
-    label: string
-): Promise<ExchangeSnapshot> {
-    for (let attempt = 0; attempt < 80; attempt++) {
-        const snapshot = await readExchange(page);
-        if (predicate(snapshot)) return snapshot;
-        await new Promise((resolve) => setTimeout(resolve, 25));
-    }
-    assert.fail(`Timed out waiting for exchange ${label}.`);
-}
-
-export function decodeAnswerMessage(message: string): {
-    link: string;
-    payload: Record<string, unknown>;
-} {
-    const links = findDeployedLinks(message);
-    assert.equal(links.length, 1, "message contains one deployed-base link");
-    const link = links[0];
-    assert.equal(
-        link.startsWith(`${MAP_URL.origin}${DEPLOYED_BASE_PATH}#answer=`),
-        true,
-        "default outgoing answer links are absolute under the deployed base"
-    );
-    const parsed = parseAnswerLink(link);
-    assert.equal(parsed.ok, true, "answer link parses");
-    if (!parsed.ok) throw new Error("unreachable");
-    const url = new URL(link, MAP_URL);
-    assert.equal(url.search, "");
-    const fragment = url.hash.slice(1);
-    assert.equal(fragment.startsWith("answer="), true);
-    const payload = JSON.parse(
-        Buffer.from(fragment.slice("answer=".length), "base64url").toString("utf8")
-    ) as Record<string, unknown>;
-    return { link, payload };
-}
-
-export function assertAnswerPayload(
-    message: string,
-    expected: { reference: string; answer: QuestionAnswer }
-): Record<string, unknown> {
-    const { payload } = decodeAnswerMessage(message);
-    assert.deepEqual(payload, {
-        version: 1,
-        reference: expected.reference,
-        answer: expected.answer,
-    });
-    return payload;
-}
-
-export function assertNoPrivateText(message: string, forbidden: readonly string[]): void {
-    for (const token of forbidden) {
-        assert.equal(
-            message.includes(token),
-            false,
-            `outgoing message must not contain private value "${token}"`
-        );
-    }
 }
 
 export function makeDistrictFeatureCollection(

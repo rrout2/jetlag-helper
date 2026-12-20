@@ -1,6 +1,7 @@
-import { MapStatus, type MapStatusType } from "../consts/mapLayers.ts";
+import type { MapStatusType } from "../consts/mapLayers.ts";
 import type { CluePoint } from "./clues.ts";
 import { isGeoPoint } from "./geoPoint.ts";
+import { isLandmarkLayer } from "./landmarkLayers.ts";
 import { readStoredJson } from "./localJson.ts";
 import {
     isThermometerDraft,
@@ -42,10 +43,7 @@ export type MatchingDraft = {
 export type QuestionDraft = RadarDraft | ThermometerDraft | MatchingDraft;
 
 function isCategory(value: unknown): value is MapStatusType {
-    return typeof value === "number" &&
-        Number.isInteger(value) &&
-        value >= MapStatus.AQUARIUM &&
-        value <= MapStatus.FOREIGN_CONSULATES;
+    return isLandmarkLayer(value);
 }
 
 function isMatchingSelection(value: unknown): value is MatchingSelection {

@@ -7,10 +7,7 @@ import type { Feature, FeatureCollection, MultiPolygon, Polygon } from "geojson"
 import type { MapCoordinates } from "../src/consts/coordinates.ts";
 import { MapStatus } from "../src/consts/mapLayers.ts";
 import { landmarkSourceKey } from "../src/utils/landmarkMatching.ts";
-import {
-    evaluateMatchingAssistance,
-    resolveMatchingSelection,
-} from "../src/utils/matchingAssistance.ts";
+import { evaluateMatchingAssistance } from "../src/utils/matchingAssistance.ts";
 import {
     captureDistrictMatchingRevision,
     captureMatchingRevision,
@@ -278,62 +275,71 @@ test("selection capture claims a revision only when the exact selection resolves
     );
 });
 
-test("landmark resolution uses the exact selection key and renders the category", () => {
+test("landmark evaluation uses the exact selection key and renders the category", () => {
     const selectedLandmark = HOSPITALS[2];
-    const resolution = resolveMatchingSelection(
-        {
-            category: MapStatus.HOSPITALS,
-            sourceKey: landmarkSourceKey(MapStatus.HOSPITALS, selectedLandmark),
-            label: "Manual East Hospital override",
+    const revision = matchingRevision(MapStatus.HOSPITALS, HOSPITALS, null);
+    const result = evaluateMatchingAssistance({
+        category: MapStatus.HOSPITALS,
+        sourceKey: landmarkSourceKey(MapStatus.HOSPITALS, selectedLandmark),
+        label: "Manual East Hospital override",
+        questionRevision: revision,
+        mapData: { landmarks: HOSPITALS },
+        hiderPoint: {
+            longitude: selectedLandmark.longitude,
+            latitude: selectedLandmark.latitude,
         },
-        { landmarks: HOSPITALS }
-    );
+    });
 
-    assert.equal(resolution.problem, null);
-    assert.equal(resolution.label, "Manual East Hospital override");
-    assert.ok(resolution.selection);
-    assert.equal(resolution.selection.kind, "landmark");
-    assert.equal(resolution.selection.sourceKey, landmarkSourceKey(MapStatus.HOSPITALS, selectedLandmark));
-    assert.deepEqual(resolution.selection.point, {
+    assert.equal(result.reason, null);
+    assert.equal(result.suggestion, "same");
+    assert.equal(result.label, "Manual East Hospital override");
+    assert.ok(result.selection);
+    assert.equal(result.selection.kind, "landmark");
+    assert.equal(result.selection.sourceKey, landmarkSourceKey(MapStatus.HOSPITALS, selectedLandmark));
+    assert.deepEqual(result.selection.point, {
         longitude: selectedLandmark.longitude,
         latitude: selectedLandmark.latitude,
     });
-    assert.equal(resolution.features.length, HOSPITALS.length);
+    assert.equal(result.features.length, HOSPITALS.length);
     assert.deepEqual(
-        resolution.features.filter((feature) => feature.selected).map((f) => f.sourceKey),
+        result.features.filter((feature) => feature.selected).map((f) => f.sourceKey),
         [landmarkSourceKey(MapStatus.HOSPITALS, selectedLandmark)]
     );
 });
 
 test("an unresolved landmark selection is not replaced by another landmark", () => {
+    const revision = matchingRevision(MapStatus.HOSPITALS, HOSPITALS, null);
     const missing = { longitude: 50, latitude: 50, name: "Missing Hospital" };
-    const resolution = resolveMatchingSelection(
-        {
-            category: MapStatus.HOSPITALS,
-            sourceKey: landmarkSourceKey(MapStatus.HOSPITALS, missing),
-            label: "Missing Hospital",
-        },
-        { landmarks: HOSPITALS }
-    );
+    const result = evaluateMatchingAssistance({
+        category: MapStatus.HOSPITALS,
+        sourceKey: landmarkSourceKey(MapStatus.HOSPITALS, missing),
+        label: "Missing Hospital",
+        questionRevision: revision,
+        mapData: { landmarks: HOSPITALS },
+        hiderPoint: { longitude: 0.01, latitude: 0.01 },
+    });
 
-    assert.equal(resolution.problem, "unresolved-selection");
-    assert.equal(resolution.selection, null);
-    assert.equal(resolution.label, "Missing Hospital");
-    assert.equal(resolution.features.length, HOSPITALS.length);
-    assert.equal(resolution.features.some((feature) => feature.selected), false);
+    assert.equal(result.reason, "unresolved-selection");
+    assert.equal(result.suggestion, null);
+    assert.equal(result.selection, null);
+    assert.equal(result.label, "Missing Hospital");
+    assert.equal(result.features.length, HOSPITALS.length);
+    assert.equal(result.features.some((feature) => feature.selected), false);
 });
 
-test("district resolution returns exact boundaries and reports unusable data", () => {
-    const resolution = resolveMatchingSelection(
-        {
-            category: MapStatus.SUPERVISOR_DISTRICTS,
-            sourceKey: "district-2",
-        },
-        { districts: TWO_DISTRICTS }
-    );
+test("district evaluation returns exact boundaries and reports unusable data", () => {
+    const revision = captureDistrictMatchingRevision(TWO_DISTRICTS) as string;
+    const resolution = evaluateMatchingAssistance({
+        category: MapStatus.SUPERVISOR_DISTRICTS,
+        sourceKey: "district-2",
+        questionRevision: revision,
+        mapData: { districts: TWO_DISTRICTS },
+        hiderPoint: { longitude: 0.5, latitude: 0.5 },
+    });
 
-    assert.equal(resolution.problem, null);
+    assert.equal(resolution.reason, null);
     assert.equal(resolution.label, "District 2");
+    assert.equal(resolution.suggestion, "different");
     assert.ok(resolution.selection);
     assert.equal(resolution.selection.kind, "district");
     assert.equal(resolution.selection.districtNumber, 2);
@@ -344,32 +350,40 @@ test("district resolution returns exact boundaries and reports unusable data", (
         ["district-2"]
     );
 
-    const missing = resolveMatchingSelection(
-        {
-            category: MapStatus.SUPERVISOR_DISTRICTS,
-            sourceKey: "district-9",
-            label: "District 9 override",
-        },
-        { districts: TWO_DISTRICTS }
-    );
-    assert.equal(missing.problem, "unresolved-selection");
+    const missing = evaluateMatchingAssistance({
+        category: MapStatus.SUPERVISOR_DISTRICTS,
+        sourceKey: "district-9",
+        label: "District 9 override",
+        questionRevision: revision,
+        mapData: { districts: TWO_DISTRICTS },
+        hiderPoint: { longitude: 0.5, latitude: 0.5 },
+    });
+    assert.equal(missing.reason, "unresolved-selection");
+    assert.equal(missing.suggestion, null);
     assert.equal(missing.selection, null);
     assert.equal(missing.label, "District 9 override");
     assert.equal(missing.features.length, 2);
 
-    assert.equal(
-        resolveMatchingSelection(
-            { category: MapStatus.NONE, sourceKey: "district-1" },
-            { districts: TWO_DISTRICTS }
-        ).problem,
-        "unsupported-category"
-    );
-    const noData = resolveMatchingSelection(
-        { category: MapStatus.SUPERVISOR_DISTRICTS, sourceKey: "district-1" },
-        { districts: [] }
-    );
-    assert.equal(noData.problem, "missing-map-data");
+    const unsupported = evaluateMatchingAssistance({
+        category: MapStatus.NONE,
+        sourceKey: "district-1",
+        questionRevision: revision,
+        mapData: { districts: TWO_DISTRICTS },
+        hiderPoint: { longitude: 0.5, latitude: 0.5 },
+    });
+    assert.equal(unsupported.reason, "unsupported-category");
+    assert.deepEqual(unsupported.features, []);
+    const noData = evaluateMatchingAssistance({
+        category: MapStatus.SUPERVISOR_DISTRICTS,
+        sourceKey: "district-1",
+        questionRevision: revision,
+        mapData: { districts: [] },
+        hiderPoint: { longitude: 0.5, latitude: 0.5 },
+    });
+    assert.equal(noData.reason, "missing-map-data");
     assert.deepEqual(noData.features, []);
+    assert.equal(noData.selection, null);
+    assert.equal(noData.localRevision, null);
 });
 
 test("a matching-revision landmark question suggests Same or Different", () => {

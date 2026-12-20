@@ -9,6 +9,7 @@ import {
 } from "./districtMatching.ts";
 import { isArea } from "./geoJson.ts";
 import { isGeoPoint, type GeoPoint } from "./geoPoint.ts";
+import { isLandmarkLayer } from "./landmarkLayers.ts";
 import { landmarkSourceKey } from "./landmarkMatching.ts";
 
 /**
@@ -71,10 +72,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function isLandmarkMatchingCategory(category: MapStatusType): boolean {
-    return Number.isInteger(category) &&
-        category >= MapStatus.AQUARIUM &&
-        category <= MapStatus.FOREIGN_CONSULATES &&
-        category !== MapStatus.SUPERVISOR_DISTRICTS;
+    return isLandmarkLayer(category) && category !== MapStatus.SUPERVISOR_DISTRICTS;
 }
 
 function districtFeatures(

@@ -1,4 +1,5 @@
 import { MapStatus, type MapStatusType } from "../consts/mapLayers.ts";
+import { isLandmarkLayer } from "./landmarkLayers.ts";
 import type { CluePoint } from "./clues.ts";
 import { isGeoPoint } from "./geoPoint.ts";
 import type { MatchingMetadata } from "./matchingMetadata.ts";
@@ -194,10 +195,7 @@ function isPointPayload(value: unknown): value is CluePoint {
 }
 
 function isMatchingCategory(value: unknown): value is MapStatusType {
-    return typeof value === "number" &&
-        Number.isInteger(value) &&
-        value >= MapStatus.AQUARIUM &&
-        value <= MapStatus.FOREIGN_CONSULATES;
+    return isLandmarkLayer(value);
 }
 
 function isLandmarkIdForCategory(id: string, category: MapStatusType): boolean {
@@ -223,6 +221,8 @@ function isSelectionName(value: unknown): value is string {
         !CONTROL_CHARACTER_PATTERN.test(value);
 }
 
+// Incoming link payloads are untrusted and bounded; stored Matching metadata
+// uses a deliberately more permissive validator to keep legacy saves loadable.
 function isRevision(value: unknown): value is string {
     return typeof value === "string" &&
         value.trim() !== "" &&

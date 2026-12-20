@@ -7,7 +7,10 @@ import {
 } from "./matchingAssistance.ts";
 import type { MatchingMapData } from "./matchingData.ts";
 import type { QuestionAnswer } from "./questionOutcome.ts";
-import type { QuestionKind } from "./questionLabels.ts";
+import {
+    ANSWER_OPTION_LABELS,
+    type QuestionKind,
+} from "./questionLabels.ts";
 import {
     parseRadarQuestion,
     radarMapGeometry,
@@ -34,56 +37,35 @@ export type HiderAnswerOption = {
     label: string;
 };
 
-const ANSWER_OPTIONS: Record<QuestionKind, readonly HiderAnswerOption[]> = {
-    radar: [
-        { answer: "keep", label: "Inside" },
-        { answer: "exclude", label: "Outside" },
-    ],
-    matching: [
-        { answer: "keep", label: "Same" },
-        { answer: "exclude", label: "Different" },
-    ],
-    thermometer: [
-        { answer: "keep", label: "Hotter" },
-        { answer: "exclude", label: "Colder" },
-    ],
-};
+const ANSWER_ORDER: readonly QuestionAnswer[] = ["keep", "exclude"];
 
 export function hiderAnswerOptions(kind: QuestionKind): readonly HiderAnswerOption[] {
-    return ANSWER_OPTIONS[kind];
+    return ANSWER_ORDER.map((answer) => ({
+        answer,
+        label: ANSWER_OPTION_LABELS[kind][answer],
+    }));
 }
 
 export function hiderAnswerLabel(kind: QuestionKind, answer: QuestionAnswer): string {
-    return ANSWER_OPTIONS[kind].find((option) => option.answer === answer)?.label ??
-        answer;
-}
-
-function hiderSuggestionLabel(
-    kind: QuestionKind,
-    answer: QuestionAnswer | null
-): string | null {
-    return answer === null ? null : hiderAnswerLabel(kind, answer);
+    return ANSWER_OPTION_LABELS[kind][answer];
 }
 
 export type HiderAssistance =
     | {
           kind: "radar";
           suggestion: QuestionAnswer | null;
-          suggestionLabel: string | null;
           explanation: string | null;
           geometry: RadarMapGeometry | null;
       }
     | {
           kind: "matching";
           suggestion: QuestionAnswer | null;
-          suggestionLabel: string | null;
           explanation: string | null;
           assistance: MatchingAssistance;
       }
     | {
           kind: "thermometer";
           suggestion: QuestionAnswer | null;
-          suggestionLabel: string | null;
           explanation: string | null;
           sides: ThermometerSides | null;
       };
@@ -102,7 +84,6 @@ function radarAssistance(
         return {
             kind: "radar",
             suggestion: result.answer,
-            suggestionLabel: hiderSuggestionLabel("radar", result.answer),
             explanation: null,
             geometry,
         };
@@ -110,7 +91,6 @@ function radarAssistance(
     return {
         kind: "radar",
         suggestion: null,
-        suggestionLabel: null,
         explanation: result.reason === "no-pin"
             ? "Add and confirm your Hider location to get a Radar suggestion. You can still choose Inside or Outside manually."
             : "This Radar question can’t be compared. Choose Inside or Outside manually.",
@@ -143,7 +123,6 @@ function matchingAssistance(
     return {
         kind: "matching",
         suggestion,
-        suggestionLabel: hiderSuggestionLabel("matching", suggestion),
         explanation: assistance.explanation,
         assistance,
     };
@@ -162,7 +141,6 @@ function thermometerAssistance(
         return {
             ...base,
             suggestion: null,
-            suggestionLabel: null,
             explanation:
                 "This Thermometer question can’t be compared. Choose Hotter or Colder manually.",
         };
@@ -171,7 +149,6 @@ function thermometerAssistance(
         return {
             ...base,
             suggestion: null,
-            suggestionLabel: null,
             explanation:
                 "Add and confirm your Hider location to get a Thermometer suggestion. You can still choose Hotter or Colder manually.",
         };
@@ -185,7 +162,6 @@ function thermometerAssistance(
         return {
             ...base,
             suggestion: null,
-            suggestionLabel: null,
             explanation:
                 "Your confirmed Hider location is equally distant from both endpoints. Choose Hotter or Colder manually.",
         };
@@ -193,7 +169,6 @@ function thermometerAssistance(
     return {
         ...base,
         suggestion: answer,
-        suggestionLabel: hiderSuggestionLabel("thermometer", answer),
         explanation: answer === "keep"
             ? "Your confirmed Hider location is nearer the finish."
             : "Your confirmed Hider location is nearer the start.",

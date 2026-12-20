@@ -287,15 +287,16 @@ test("Thermometer question link shows endpoints and manual answers without a pin
 test("an unreadable question route shows the Hider error without mounting the Seeker app", {
     timeout: 45_000,
 }, async () => {
-    const device = await launchPage();
+    const device = await launchPage({
+        url: new URL("#question=broken-payload", MAP_URL),
+        waitForCanvas: false,
+    });
     const { page } = device;
     try {
         const answerLink = buildAnswerLink(
             { reference: "answer-route-probe", answer: "keep" },
             { baseUrl: "/jetlag-helper/" }
         );
-        await page.evaluate(() => localStorage.clear());
-        await page.goto(new URL("#question=broken-payload", MAP_URL).href);
         await page.locator('[data-testid="hider-invalid-link"]').waitFor();
         assert.match(
             await page.locator('[data-testid="hider-invalid-link"]').innerText(),

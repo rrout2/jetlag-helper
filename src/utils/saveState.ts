@@ -25,6 +25,20 @@ export const PREFERENCES_STORAGE_KEY = "jetlag-helper-preferences";
 const RECOVERY_KEY = `${GAME_STORAGE_KEY}-recovery`;
 export const CURRENT_SAVE_VERSION = 2;
 
+/**
+ * Stamp fresh snapshots with this build's schema. A newer numeric version is
+ * kept so opaque fields from a future record retain their tag, while legacy or
+ * malformed tags cannot leave fresh data unreadable by this build.
+ */
+export function saveVersionForWrite(stored: Record<string, unknown> | null): number {
+    const version = stored?.version;
+    return typeof version === "number" &&
+        Number.isInteger(version) &&
+        version > CURRENT_SAVE_VERSION
+        ? version
+        : CURRENT_SAVE_VERSION;
+}
+
 type ViewState = { longitude: number; latitude: number; zoom?: number };
 
 /**
@@ -40,6 +54,26 @@ export type SavedState = {
     /** References retired by replacement so old answer links cannot apply. */
     retiredQuestionRefs?: string[];
 };
+
+/** The active game as the Seeker owns it, before empty optional fields are elided. */
+export type ActiveGameState = {
+    clues: Clue[];
+    pendingQuestions: PendingQuestion[];
+    retiredQuestionRefs: string[];
+};
+
+/** Canonical stored shape for the active game snapshot. */
+export function savedStateForGame({
+    clues,
+    pendingQuestions,
+    retiredQuestionRefs,
+}: ActiveGameState): Omit<SavedState, "version"> {
+    return {
+        clues,
+        pendingQuestions,
+        ...(retiredQuestionRefs.length > 0 ? { retiredQuestionRefs } : {}),
+    };
+}
 
 export type DisplayPreferences = {
     isDarkMode: boolean;
@@ -154,13 +188,26 @@ export function loadSavedState(): SavedState | null {
     }
 }
 
+/**
+ * Keep stored fields added by newer records without letting an older known
+ * field survive a full snapshot that intentionally omits it as empty.
+ */
+function retainedStoredFields(stored: Record<string, unknown> | null): Record<string, unknown> {
+    const retained = { ...(stored ?? {}) };
+    delete retained.clues;
+    delete retained.pendingQuestions;
+    delete retained.retiredQuestionRefs;
+    delete retained.version;
+    return retained;
+}
+
 export function saveState(state: Omit<SavedState, "version">): boolean {
     try {
         const stored = loadSavedGameRecord();
         localStorage.setItem(GAME_STORAGE_KEY, JSON.stringify({
-            ...(stored ?? {}),
+            ...retainedStoredFields(stored),
             ...state,
-            version: stored?.version ?? CURRENT_SAVE_VERSION,
+            version: saveVersionForWrite(stored),
         }));
         return true;
     } catch (e) {

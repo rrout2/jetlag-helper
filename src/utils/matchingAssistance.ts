@@ -58,7 +58,7 @@ export type MatchingResolutionProblem =
     | "missing-map-data"
     | "unresolved-selection";
 
-export type MatchingSelectionResolution = {
+type MatchingSelectionResolution = {
     category: MapStatusType;
     /** Readable Seeker selection, kept even when local resolution fails. */
     label: string;
@@ -193,17 +193,6 @@ function resolveFromData(
         features,
         problem: selectedFeature ? null : "unresolved-selection",
     };
-}
-
-/**
- * Resolve the Seeker's exact finalized selection against local map data and
- * list the relevant features for rendering. Never substitutes another feature.
- */
-export function resolveMatchingSelection(
-    selection: MatchingSelection,
-    mapData: MatchingMapData | null | undefined
-): MatchingSelectionResolution {
-    return resolveFromData(selection, loadCategoryData(selection.category, mapData));
 }
 
 function findHiderMatch(

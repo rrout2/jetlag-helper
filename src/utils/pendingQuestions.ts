@@ -2,6 +2,7 @@ import { MapStatus, type MapStatusType } from "../consts/mapLayers.ts";
 import type { Area, Clue, CluePoint } from "./clues.ts";
 import { isArea } from "./geoJson.ts";
 import { isGeoPoint } from "./geoPoint.ts";
+import { isLandmarkLayer } from "./landmarkLayers.ts";
 import { isMatchingMetadata } from "./matchingMetadata.ts";
 import {
     recordQuestionAnswer,
@@ -122,11 +123,8 @@ function inferMatchingCategory(sourceKey: string): MapStatusType | null {
     const match = /^landmark:(\d+):/.exec(sourceKey);
     if (!match) return null;
     const category = Number(match[1]);
-    return Number.isInteger(category) &&
-        category >= MapStatus.AQUARIUM &&
-        category <= MapStatus.FOREIGN_CONSULATES &&
-        category !== MapStatus.SUPERVISOR_DISTRICTS
-        ? (category as MapStatusType)
+    return isLandmarkLayer(category) && category !== MapStatus.SUPERVISOR_DISTRICTS
+        ? category
         : null;
 }
 

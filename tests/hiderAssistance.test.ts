@@ -3,6 +3,7 @@ import test from "node:test";
 
 import { areaContains, type CluePoint } from "../src/utils/clues.ts";
 import {
+    hiderAnswerLabel,
     hiderAnswerOptions,
     hiderAssistanceFor,
 } from "../src/utils/hiderAssistance.ts";
@@ -26,6 +27,11 @@ test("every supported question offers both legal manual answers", () => {
         { answer: "keep", label: "Hotter" },
         { answer: "exclude", label: "Colder" },
     ]);
+    for (const kind of ["radar", "matching", "thermometer"] as const) {
+        for (const option of hiderAnswerOptions(kind)) {
+            assert.equal(hiderAnswerLabel(kind, option.answer), option.label);
+        }
+    }
 });
 
 test("Radar assistance maps the shared suggestion and full-circle geometry without leaking the pin", () => {
@@ -38,7 +44,7 @@ test("Radar assistance maps the shared suggestion and full-circle geometry witho
     assert.equal(result.kind, "radar");
     if (result.kind !== "radar") return;
     assert.equal(result.suggestion, "keep");
-    assert.equal(result.suggestionLabel, "Inside");
+    assert.equal("suggestionLabel" in result, false);
     assert.equal(result.explanation, null);
     assert.deepEqual(
         result.geometry,
@@ -53,7 +59,6 @@ test("Radar assistance maps the shared suggestion and full-circle geometry witho
     assert.equal(noPin.kind, "radar");
     if (noPin.kind !== "radar") return;
     assert.equal(noPin.suggestion, null);
-    assert.equal(noPin.suggestionLabel, null);
     assert.match(noPin.explanation ?? "", /Hider location/);
 });
 
@@ -87,7 +92,6 @@ test("Thermometer assistance explains ties and missing pins and uses the geograp
     assert.equal(tie.kind, "thermometer");
     if (tie.kind !== "thermometer") return;
     assert.equal(tie.suggestion, null);
-    assert.equal(tie.suggestionLabel, null);
     assert.match(tie.explanation ?? "", /equally distant/);
     assert.deepEqual(tie.sides, thermometerSides(start, finish));
 
@@ -95,13 +99,11 @@ test("Thermometer assistance explains ties and missing pins and uses the geograp
     assert.equal(hotter.kind, "thermometer");
     if (hotter.kind !== "thermometer") return;
     assert.equal(hotter.suggestion, "keep");
-    assert.equal(hotter.suggestionLabel, "Hotter");
 
     const colder = hiderAssistanceFor(question, { longitude: -122.45, latitude: 37.76 }, null, TEST_PLAYABLE_AREA);
     assert.equal(colder.kind, "thermometer");
     if (colder.kind !== "thermometer") return;
     assert.equal(colder.suggestion, "exclude");
-    assert.equal(colder.suggestionLabel, "Colder");
 
     const noPin = hiderAssistanceFor(question, null, null, TEST_PLAYABLE_AREA);
     assert.equal(noPin.kind, "thermometer");
@@ -128,7 +130,6 @@ test("Matching assistance delegates to the shared revision comparison and keeps 
     assert.equal(result.kind, "matching");
     if (result.kind !== "matching") return;
     assert.equal(result.suggestion, null);
-    assert.equal(result.suggestionLabel, null);
     assert.equal(result.assistance.requiresManualChoice, true);
     assert.equal(result.assistance.reason, "unknown-revision");
     assert.match(result.explanation ?? "", /revision/i);

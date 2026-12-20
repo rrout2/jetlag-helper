@@ -16,12 +16,14 @@ import {
 import {
     CHINESE_HOSPITAL,
     CHINESE_HOSPITAL_PIN,
-    confirmPinCandidate,
     landmarkMatchingQuestion,
     questionLink,
+} from "./hiderQuestionFixtures.ts";
+import {
+    confirmPinCandidate,
     waitForExchange,
     waitForPinState,
-} from "./hider22Fixtures.ts";
+} from "./hiderRenderedHelpers.ts";
 import { launchPage } from "./thermometerHost.ts";
 
 const LONG_NAME =

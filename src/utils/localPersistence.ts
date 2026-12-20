@@ -69,10 +69,17 @@ export function createDelayedSaver<T>(
  * exposing a link. A commit clears the stale debounce timer and updates the
  * snapshot that pagehide writes, so writing storage directly is not enough.
  */
+export type DelayedSaveHandle<T> = {
+    /** Persist immediately before exposing state that depends on the save. */
+    commit(next: T): boolean;
+    /** Write the latest scheduled/committed snapshot without cancelling it. */
+    flush(): void;
+};
+
 export function useDelayedSave<T>(
     value: T,
     save: (value: T) => SaveOutcome
-): (next: T) => boolean {
+): DelayedSaveHandle<T> {
     const saveRef = useRef(save);
     saveRef.current = save;
     const [saver] = useState(() =>
@@ -97,5 +104,7 @@ export function useDelayedSave<T>(
         };
     }, [saver]);
 
-    return useCallback((next: T) => saver.commit(next), [saver]);
+    const commit = useCallback((next: T) => saver.commit(next), [saver]);
+    const flush = useCallback(() => saver.flush(), [saver]);
+    return { commit, flush };
 }

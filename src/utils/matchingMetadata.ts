@@ -1,5 +1,6 @@
-import { MapStatus, type MapStatusType } from "../consts/mapLayers.ts";
+import type { MapStatusType } from "../consts/mapLayers.ts";
 import { isGeoPoint } from "./geoPoint.ts";
+import { isLandmarkLayer } from "./landmarkLayers.ts";
 
 /**
  * Matching is configured from a location plus a selected category occurrence.
@@ -33,10 +34,7 @@ type MatchingMetadataInput = Omit<MatchingMetadata, "anchor" | "revision"> & {
 };
 
 function isCategory(value: unknown): value is MapStatusType {
-    return typeof value === "number" &&
-        Number.isInteger(value) &&
-        value >= MapStatus.AQUARIUM &&
-        value <= MapStatus.FOREIGN_CONSULATES;
+    return isLandmarkLayer(value);
 }
 
 export function isMatchingMetadata(value: unknown): value is MatchingMetadata {
@@ -47,6 +45,8 @@ export function isMatchingMetadata(value: unknown): value is MatchingMetadata {
         metadata.sourceKey.length > 0 &&
         typeof metadata.label === "string" &&
         (metadata.anchor === null || isGeoPoint(metadata.anchor)) &&
+        // Stored metadata stays permissive so legacy saves keep loading; the
+        // external link codec (shareLinks.isRevision) enforces stricter bounds.
         (metadata.revision === undefined ||
             metadata.revision === null ||
             (typeof metadata.revision === "string" && metadata.revision.trim().length > 0));

@@ -25,6 +25,13 @@ export const ANSWER_LABELS: Record<QuestionKind, AnswerWords> = {
     thermometer: { keep: "Hotter", exclude: "Colder" },
 };
 
+/** Short Hider answer-option labels, distinct from reply and clue wording. */
+export const ANSWER_OPTION_LABELS: Record<QuestionKind, AnswerWords> = {
+    radar: { keep: "Inside", exclude: "Outside" },
+    matching: { keep: "Same", exclude: "Different" },
+    thermometer: { keep: "Hotter", exclude: "Colder" },
+};
+
 /** The operation a clue keeps, matching the established clue-log wording. */
 export const ANSWER_OPERATIONS: Record<QuestionKind, AnswerWords> = {
     radar: { keep: "Inside", exclude: "Outside" },

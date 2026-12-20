@@ -8,11 +8,11 @@ import { readStoredJson, readStoredRecord } from "./localJson.ts";
 import { clearHiderLocation } from "./hiderLocation.ts";
 import { clearAskHintDismissed } from "./uiPreferences.ts";
 import {
-    CURRENT_SAVE_VERSION,
     GAME_STORAGE_KEY,
     clearDisplayPreferences,
     clearSavedGameRecord,
     loadSavedGameRecord,
+    saveVersionForWrite,
 } from "./saveState.ts";
 
 export const ARCHIVES_STORAGE_KEY = "jetlag-helper-archives";
@@ -96,7 +96,7 @@ export function archiveGame(
         game: {
             ...(stored ?? {}),
             ...game,
-            version: stored?.version ?? CURRENT_SAVE_VERSION,
+            version: saveVersionForWrite(stored),
         },
         draft,
         activeWalk,

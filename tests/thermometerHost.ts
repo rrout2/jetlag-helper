@@ -3,6 +3,7 @@ import { chromium, type Browser, type BrowserContext, type Page } from "playwrig
 
 import {
     MAP_URL,
+    deployedUrl,
     harnessInitScript,
     openDeployedUrl,
     resolveHarnessDefaults,
@@ -22,6 +23,8 @@ const BROWSER_ARGS = [
 export type LaunchOptions = HarnessOptions & {
     /** Initial link to open under the deployed base; defaults to the map. */
     url?: string | URL;
+    /** Wait for the Seeker map canvas during the initial open; false for non-map routes. */
+    waitForCanvas?: boolean;
     viewport?: { width: number; height: number };
     deviceScaleFactor?: number;
     isMobile?: boolean;
@@ -79,11 +82,18 @@ export async function launchDevice(
         const page = await context.newPage();
         page.setDefaultTimeout(5_000);
         await page.clock.install({ time: new Date("2026-01-01T00:00:00Z") });
+        const waitForCanvas = options.waitForCanvas !== false;
+        const openUrl = async (url: string | URL): Promise<URL> => {
+            if (waitForCanvas) return openDeployedUrl(page, url);
+            const target = deployedUrl(url);
+            await page.goto(target.href);
+            return target;
+        };
         const device: RenderedDevice = {
             browser,
             context,
             page,
-            openUrl: (url) => openDeployedUrl(page, url),
+            openUrl,
         };
         await device.openUrl(options.url ?? MAP_URL.href);
         return device;
