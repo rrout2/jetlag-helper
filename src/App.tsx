@@ -110,7 +110,7 @@ import {
 import AnswerSummary from "./components/AnswerSummary/AnswerSummary";
 import CluePanel from "./components/CluePanel/CluePanel";
 import AnswerReviewPanel from "./components/SeekerPanel/AnswerReviewPanel";
-import TextHandoff from "./components/TextHandoff/TextHandoff";
+import { useTextHandoff } from "./components/TextHandoff/useTextHandoff";
 import panelStyles from "./components/SeekerPanel/panel.module.css";
 import MapCrosshair from "./components/MapCrosshair/MapCrosshair";
 import SeekerNav from "./components/SeekerNav/SeekerNav";
@@ -174,6 +174,8 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
     const [overlayVisible, setOverlayVisible] = useState(true);
     const [clueBoundariesVisible, setClueBoundariesVisible] = useState(true);
     const [mapStyle, setMapStyle] = useState<MapStyleId>(DEFAULT_MAP_STYLE);
+    const [pendingPreviewAnswer, setPendingPreviewAnswer] =
+        useState<QuestionAnswer | null>(null);
 
     // One persisted draft slot. Later question types extend its union without
     // changing the storage key or the game state.
@@ -261,6 +263,10 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
     const editingPendingId = correction?.targetId ?? null;
     const viewingPendingId = pendingDetail?.id ?? null;
     const [gameLoaded, setGameLoaded] = useState(false);
+
+    useEffect(() => {
+        setPendingPreviewAnswer(null);
+    }, [viewingPendingId, panelView]);
 
     const reticleCenter = usePlacementReticle({
         active: placementActive && crosshairMode,
@@ -717,6 +723,7 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
 
     function startPendingCorrection(pending: PendingQuestion) {
         if (!findPendingQuestion(pendingQuestions, pending.id)) return;
+        setPendingPreviewAnswer(null);
         clearEditingClue();
         startCorrection(pending.id, pending.question.kind, createQuestionReference());
         setReplacingKind(null);
@@ -893,12 +900,14 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
 
     function openPending(id: string) {
         if (!pendingQuestions.some((question) => question.id === id)) return;
+        setPendingPreviewAnswer(null);
         openPendingDetail(id);
         patch({ matchingCategory: null });
         setPanelView("pending");
     }
 
     function discardPending(id: string) {
+        setPendingPreviewAnswer(null);
         const clearedFocus = discardPendingState(id);
         if (clearedFocus === "correction") resetAll();
         else if (clearedFocus === "detail") setPanelView(null);
@@ -915,6 +924,7 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
         );
         if (!result) return;
         const answered = pendingQuestions.find((question) => question.id === id) ?? null;
+        setPendingPreviewAnswer(null);
         answerPendingState(id, result.pending);
         showRecordedAnswer(result.clues, result.record, answered);
         patch({ matchingCategory: null });
@@ -1275,12 +1285,58 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
         (panelView === "pending" ||
             (isQuestionPanelView(panelView) &&
                 pendingDetail?.placement === "saved"));
-    const answerReview = answerReviewInput === null
-        ? null
-        : resolveAnswerReview(
-            answerReviewInput,
-            { pendingQuestions, clues, retiredQuestionRefs }
-        );
+    const answerReview = useMemo(
+        () => answerReviewInput === null
+            ? null
+            : resolveAnswerReview(
+                answerReviewInput,
+                { pendingQuestions, clues, retiredQuestionRefs }
+            ),
+        [answerReviewInput, pendingQuestions, clues, retiredQuestionRefs]
+    );
+    const answerReviewOutcome = useMemo(() => {
+        if (!playableArea || answerReview?.status !== "ready") return null;
+        return previewQuestionOutcomes(
+            answerReview.pending.question,
+            clues,
+            playableArea
+        )[answerReview.answer];
+    }, [answerReview, clues, playableArea]);
+    const pendingPreviewOutcome = useMemo(() => {
+        if (
+            !playableArea ||
+            !showingPendingDetail ||
+            !viewedPending ||
+            pendingPreviewAnswer === null
+        ) return null;
+        return previewQuestionOutcomes(
+            viewedPending.question,
+            clues,
+            playableArea
+        )[pendingPreviewAnswer];
+    }, [
+        playableArea,
+        showingPendingDetail,
+        viewedPending,
+        pendingPreviewAnswer,
+        clues,
+    ]);
+    const answerPreview = panelView === "answer-review" &&
+            answerReview?.status === "ready"
+        ? {
+              source: "review" as const,
+              answer: answerReview.answer,
+              outcome: answerReviewOutcome,
+          }
+        : showingPendingDetail &&
+              panelView === "pending" &&
+              pendingPreviewAnswer !== null
+            ? {
+                  source: "pending" as const,
+                  answer: pendingPreviewAnswer,
+                  outcome: pendingPreviewOutcome,
+              }
+            : null;
 
     const { panelQuestion: newQuestion, readyQuestion } =
         resolveExchangeQuestions({
@@ -1333,6 +1389,8 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
                   disabled: newQuestionFinalized === null,
               }
             : null;
+
+    const handoff = useTextHandoff(handoffConfig);
 
     const panelMeta = seekerPanelMeta({
         panelView,
@@ -1398,6 +1456,11 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
                 }
                 data-map-style={mapStyle}
                 data-has-pending={pendingQuestions.length > 0 ? "true" : undefined}
+                data-answer-preview={answerPreview ? answerPreview.answer : undefined}
+                data-answer-preview-source={answerPreview?.source}
+                data-answer-preview-conflict={
+                    answerPreview?.outcome?.conflict ? "true" : undefined
+                }
             >
                 <Map
                     {...viewState}
@@ -1427,6 +1490,7 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
                         matchingRegion={matching.selection?.area ?? null}
                         matchingOutcomeArea={matchingOutcomeArea}
                         pendingArea={viewedPendingArea}
+                        answerPreviewArea={answerPreview?.outcome?.area ?? null}
                         inspectedClueArea={inspectedClueArea}
                         thermometerOutcomeArea={thermometerOutcomeArea}
                         thermometerSideAreas={thermometerSideAreas}
@@ -1549,7 +1613,13 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
                             </p>
                         )}
                         {showingPendingDetail && pendingDetailProps ? (
-                            <PendingQuestionPanel {...pendingDetailProps} />
+                            <PendingQuestionPanel
+                                {...pendingDetailProps}
+                                handoff={handoff}
+                                previewAnswer={pendingPreviewAnswer}
+                                previewOutcome={pendingPreviewOutcome}
+                                onPreviewAnswerChange={setPendingPreviewAnswer}
+                            />
                         ) : (
                             <>
                                 {panelView === "ask" && (
@@ -1564,6 +1634,7 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
                                 )}
                                 {(panelView === "radar" || panelView === "clues") && (
                                     <CluePanel
+                                        handoff={handoff}
                                         view={panelView}
                                         clues={clues}
                                         history={clueHistory?.newestFirst ?? []}
@@ -1616,6 +1687,7 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
                                 )}
                                 {panelView === "matching" && (
                                     <MatchingPanel
+                                        handoff={handoff}
                                         category={matchingCategory}
                                         onCategoryChange={chooseMatchingCategory}
                                         selection={matching.selection}
@@ -1653,6 +1725,7 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
                                 )}
                                 {panelView === "thermometer" && (
                                     <ThermometerPanel
+                                        handoff={handoff}
                                         start={thermometerStartPoint}
                                         finish={thermometerFinishPoint}
                                         target={thermometerTargetValue}
@@ -1718,6 +1791,7 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
                                             editClue(clue);
                                         }}
                                         recordError={answerReviewRecordError}
+                                        previewOutcome={answerReviewOutcome}
                                     />
                                 )}
                                 {panelView === "layers" && (
@@ -1734,15 +1808,6 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
                                     />
                                 )}
                             </>
-                        )}
-                        {handoffConfig && (
-                            <TextHandoff
-                                key={handoffConfig.shareKey}
-                                shareKey={handoffConfig.shareKey}
-                                shareLabel={handoffConfig.shareLabel}
-                                prepare={handoffConfig.prepare}
-                                disabled={handoffConfig.disabled}
-                            />
                         )}
                     </SeekerPanel>
                 )}

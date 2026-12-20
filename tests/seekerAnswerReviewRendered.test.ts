@@ -5,6 +5,7 @@ import { buildAnswerLink } from "../src/utils/shareLinks.ts";
 import { MAP_URL, deployedUrl } from "./exchangeHarness.ts";
 import {
     advance,
+    advanceRadarToPreview,
     askRadarShare,
     assertSameDocument,
     dismissReview,
@@ -159,6 +160,7 @@ test("dismissing answer review during correction keeps the draft open and leaves
         await advance(page);
         await page.getByTestId("radar-radius").fill("2.5");
         await advance(page);
+        await advanceRadarToPreview(page);
         assert.equal(
             await page.getByTestId("radar-replace-pending").isEnabled(),
             true
@@ -185,8 +187,12 @@ test("dismissing answer review during correction keeps the draft open and leaves
         await page
             .locator('[data-testid="clue-panel-body"][data-panel-view="radar"]')
             .waitFor();
-        assert.equal(await page.getByTestId("radar-replace-pending").isVisible(), true);
+        await page
+            .locator('[data-testid="radar-form"][data-guided-step="radius"]')
+            .waitFor();
         assert.equal(await page.getByTestId("radar-radius").inputValue(), "2.5");
+        await advanceRadarToPreview(page);
+        assert.equal(await page.getByTestId("radar-replace-pending").isVisible(), true);
 
         // An unrelated hash belongs to another flow and must not be cleared.
         await markSameDocument(page);
@@ -228,13 +234,21 @@ test("the shell close during an interrupted correction closes the workspace and 
         await advance(page);
         await page.getByTestId("ask-radar").click();
         await advance(page);
+        await page
+            .locator('[data-testid="radar-form"][data-guided-step="radius"]')
+            .waitFor();
+        await page.getByTestId("radar-radius").fill("2.5");
+        await advance(page);
+        await page.getByTestId("radar-radius-continue").click();
+        await advance(page);
+        await page
+            .locator('[data-testid="radar-form"][data-guided-step="origin"]')
+            .waitFor();
         await page.waitForFunction(() =>
             document.querySelector('[data-testid="radar-center-status"]')?.textContent?.includes(
                 "lat, lng"
             )
         );
-        await page.getByTestId("radar-radius").fill("2.5");
-        await advance(page);
 
         await page.getByTestId("nav-clues").click();
         await advance(page);
@@ -245,6 +259,7 @@ test("the shell close during an interrupted correction closes the workspace and 
         await advance(page);
         await page.getByTestId("radar-radius").fill("3.5");
         await advance(page);
+        await advanceRadarToPreview(page);
         assert.equal(await page.getByTestId("radar-replace-pending").isEnabled(), true);
 
         const answerLink = deployedUrl(

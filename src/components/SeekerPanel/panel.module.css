@@ -499,13 +499,17 @@ button.switch {
 
 .choices button {
     position: relative;
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
+    display: grid;
+    grid-template-columns: 32px minmax(0, 1fr);
+    align-items: center;
     gap: var(--space-1);
     padding: var(--space-2) var(--space-3);
     padding-inline-end: var(--space-8);
     text-align: left;
+}
+
+.choices svg {
+    grid-row: span 2;
 }
 
 .choices button::after {

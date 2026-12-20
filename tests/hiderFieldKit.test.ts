@@ -336,10 +336,10 @@ test("wide question view keeps the panel beside usable map space, supports keybo
         );
 
         await page.locator('[data-testid="hider-answer-keep"]').click();
-        await page.locator('[data-testid="hider-confirm-answer"]').click();
-        await page.locator('[data-testid="hider-confirmed-answer"][data-confirmed="keep"]').waitFor();
         const answerBox = await page.locator('[data-testid="hider-answer-keep"]').boundingBox();
         assert.ok(answerBox && answerBox.height >= 44, "answer control has a touch target");
+        await page.locator('[data-testid="hider-confirm-answer"]').click();
+        await page.locator('[data-testid="hider-confirmed-answer"][data-confirmed="keep"]').waitFor();
 
         await page.locator('[data-testid="hider-answer-handoff-copy"]').scrollIntoViewIfNeeded();
         await page.locator('[data-testid="hider-answer-handoff-copy"]').click();

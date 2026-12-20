@@ -16,6 +16,19 @@ export type HiderQuestionPinState =
     | "none"
     | LocationStatus;
 
+export type HiderStep = "location" | "answer" | "share";
+
+export const HIDER_STEP_LABELS: Record<HiderStep, string> = {
+    location: "Location",
+    answer: "Answer",
+    share: "Share",
+};
+
+/** A manual answer skips the private location step completely. */
+export function hiderFlowSteps(hasLocationStep: boolean): HiderStep[] {
+    return hasLocationStep ? ["location", "answer", "share"] : ["answer", "share"];
+}
+
 export function crosshairPlacementCopy(
     adjustingPin: boolean
 ): Pick<

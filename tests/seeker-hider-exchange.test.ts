@@ -95,11 +95,21 @@ async function askRadarAndShare(page: Page): Promise<string> {
     await openAsk(page);
     await page.getByTestId("ask-radar").click();
     await advance(page);
+    await page
+        .locator('[data-testid="radar-form"][data-guided-step="radius"]')
+        .waitFor();
+    await page
+        .locator('[data-testid="radar-radius-preset"][data-preset-miles="1"]')
+        .click();
+    await advance(page);
     await page.waitForFunction(() =>
         document.querySelector('[data-testid="radar-center-status"]')?.textContent?.includes(
             "lat, lng"
         )
     );
+    await waitEnabled(page, "radar-confirm-center");
+    await page.getByTestId("radar-confirm-center").click();
+    await advance(page);
     await waitEnabled(page, "text-handoff-share");
     return shareHandoff(page, "text-handoff-share");
 }
@@ -119,6 +129,9 @@ async function askMatchingAndShare(page: Page): Promise<string> {
         await page.getByTestId("matching-selection-name").innerText(),
         /CPMC Davies Campus/
     );
+    await waitEnabled(page, "matching-confirm-selection");
+    await page.getByTestId("matching-confirm-selection").click();
+    await advance(page);
     await waitEnabled(page, "text-handoff-share");
     return shareHandoff(page, "text-handoff-share");
 }
@@ -127,11 +140,17 @@ async function askThermometerAndShare(page: Page): Promise<string> {
     await openAsk(page);
     await page.getByTestId("ask-thermometer").click();
     await advance(page);
+    await waitEnabled(page, "thermometer-distance-continue");
+    await page.getByTestId("thermometer-distance-continue").click();
+    await advance(page);
     await page.waitForFunction(() =>
         document
             .querySelector('[data-testid="thermometer-start-status"]')
             ?.textContent?.includes("37.77490")
     );
+    await waitEnabled(page, "thermometer-confirm-start");
+    await page.getByTestId("thermometer-confirm-start").click();
+    await advance(page);
     await page.getByTestId("thermometer-place-finish").click();
     await page
         .getByTestId("thermometer-directions")
@@ -144,6 +163,9 @@ async function askThermometerAndShare(page: Page): Promise<string> {
         )?.textContent;
         return Boolean(status && !status.includes("not pinned"));
     });
+    await waitEnabled(page, "thermometer-confirm-finish-location");
+    await page.getByTestId("thermometer-confirm-finish-location").click();
+    await advance(page);
     await page.getByTestId("thermometer-outcomes").waitFor();
     await waitEnabled(page, "text-handoff-share");
     return shareHandoff(page, "text-handoff-share");
@@ -179,9 +201,10 @@ async function confirmHiderPinAndAnswer(
         )
         .waitFor();
     assert.equal(
-        await hiderPage.getByTestId("hider-answer-handoff-share").isDisabled(),
-        true
+        await hiderPage.getByTestId("hider-answer-handoff-share").count(),
+        0
     );
+    const suggestion = await hiderPage.getByTestId("hider-suggestion").innerText();
     await hiderPage.getByTestId(`hider-answer-${answer}`).click();
     await hiderPage.getByTestId("hider-confirm-answer").click();
     await hiderPage
@@ -189,6 +212,7 @@ async function confirmHiderPinAndAnswer(
             `[data-testid="hider-confirmed-answer"][data-confirmed="${answer}"]`
         )
         .waitFor();
+    return suggestion;
 }
 
 async function openSeekerAnswerLink(page: Page, answerLink: string) {
@@ -319,9 +343,9 @@ test("rendered Radar exchange: real question link to Hider answer, Seeker review
             await hiderPage.getByTestId("hider-question-details").innerText(),
             /Center: 37\.77490, -122\.41940[\s\S]*Radius: 1 mile/
         );
-        await confirmHiderPinAndAnswer(hiderPage, "keep", "keep");
+        const suggestion = await confirmHiderPinAndAnswer(hiderPage, "keep", "keep");
         assert.match(
-            await hiderPage.getByTestId("hider-suggestion").innerText(),
+            suggestion,
             /Inside/
         );
 
@@ -467,9 +491,9 @@ test("rendered Matching exchange: real question link freezes selection and revis
             await hiderPage.getByTestId("hider-question-details").innerText(),
             /Category: Hospitals[\s\S]*Selected landmark: CPMC Davies Campus/
         );
-        await confirmHiderPinAndAnswer(hiderPage, "keep", "keep");
+        const suggestion = await confirmHiderPinAndAnswer(hiderPage, "keep", "keep");
         assert.match(
-            await hiderPage.getByTestId("hider-suggestion").innerText(),
+            suggestion,
             /Suggested answer:\s*Same/
         );
 
@@ -576,9 +600,9 @@ test("rendered Thermometer exchange: real question link to Hider answer, Seeker 
             await hiderPage.getByTestId("hider-question-details").innerText(),
             /Start: 37\.77490, -122\.41940[\s\S]*Finish: /
         );
-        await confirmHiderPinAndAnswer(hiderPage, "keep", "keep");
+        const suggestion = await confirmHiderPinAndAnswer(hiderPage, "keep", "keep");
         assert.match(
-            await hiderPage.getByTestId("hider-suggestion").innerText(),
+            suggestion,
             /Hotter/
         );
 

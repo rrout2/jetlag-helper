@@ -191,6 +191,7 @@ test("Matching landmark question links cover conclusive, override, revision, unr
         }));
         await waitForPinState(page, "denied");
         assert.equal(await page.locator('[data-testid="hider-pin"]').count(), 0);
+        await page.locator('[data-testid="hider-answer-manually"]').click();
         await page.locator('[data-testid="hider-suggestion"]').filter({ hasText: "No suggestion available" }).waitFor();
         assert.match(
             await page.locator('[data-testid="hider-assistance-explanation"]').innerText(),

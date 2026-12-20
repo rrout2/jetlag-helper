@@ -45,8 +45,8 @@ test("Hider outgoing messages, copied text, and answer payloads expose only shar
 
         // An unconfirmed choice cannot leave the device.
         await page.locator('[data-testid="hider-answer-keep"]').click();
-        assert.equal(await page.locator('[data-testid="hider-answer-handoff-share"]').isDisabled(), true);
-        assert.equal(await page.locator('[data-testid="hider-answer-handoff-copy"]').isDisabled(), true);
+        assert.equal(await page.locator('[data-testid="hider-answer-handoff-share"]').count(), 0);
+        assert.equal(await page.locator('[data-testid="hider-answer-handoff-copy"]').count(), 0);
         let exchange = await readExchange(page);
         assert.equal(exchange.handoff.calls.length, 0);
         assert.equal(exchange.clipboard.calls.length, 0);

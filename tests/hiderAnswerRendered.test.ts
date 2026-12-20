@@ -179,6 +179,7 @@ test("manual answers work without a pin and changing an answer invalidates appro
         await page.locator(`[data-testid="hider-question-view"][data-reference="${reference}"]`).waitFor();
         await waitForPinState(page, "denied");
         assert.equal(await page.locator('[data-testid="hider-pin"]').count(), 0);
+        await page.locator('[data-testid="hider-answer-manually"]').click();
         assert.equal(await page.locator('[data-testid="hider-suggestion"]').innerText(), "No suggestion available");
         assert.match(
             await page.locator('[data-testid="hider-assistance-explanation"]').innerText(),
@@ -187,9 +188,9 @@ test("manual answers work without a pin and changing an answer invalidates appro
         assert.equal(await page.locator('[data-testid="hider-answer-keep"]').isEnabled(), true);
         assert.equal(await page.locator('[data-testid="hider-answer-exclude"]').isEnabled(), true);
         assert.equal(await page.locator('[data-testid="hider-confirm-answer"]').isDisabled(), true);
-        assert.equal(await page.locator('[data-testid="hider-answer-handoff-share"]').isDisabled(), true);
-        assert.equal(await page.locator('[data-testid="hider-answer-handoff-copy"]').isDisabled(), true);
-        assert.equal(await page.locator('[data-testid="hider-share-hint"]').count(), 1);
+        assert.equal(await page.locator('[data-testid="hider-answer-handoff-share"]').count(), 0);
+        assert.equal(await page.locator('[data-testid="hider-answer-handoff-copy"]').count(), 0);
+        assert.equal(await page.locator('[data-testid="hider-share-hint"]').count(), 0);
 
         // Selecting overrides an unavailable suggestion without confirming it.
         await page.locator('[data-testid="hider-answer-keep"]').click();
@@ -199,8 +200,8 @@ test("manual answers work without a pin and changing an answer invalidates appro
             "none"
         );
         assert.equal(await page.locator('[data-testid="hider-confirm-answer"]').isEnabled(), true);
-        assert.equal(await page.locator('[data-testid="hider-answer-handoff-share"]').isDisabled(), true);
-        assert.equal(await page.locator('[data-testid="hider-answer-handoff-copy"]').isDisabled(), true);
+        assert.equal(await page.locator('[data-testid="hider-answer-handoff-share"]').count(), 0);
+        assert.equal(await page.locator('[data-testid="hider-answer-handoff-copy"]').count(), 0);
         let exchange = await readExchange(page);
         assert.equal(exchange.handoff.calls.length, 0);
         assert.equal(exchange.clipboard.calls.length, 0, "an unconfirmed choice never reaches handoff or clipboard");
@@ -224,18 +225,15 @@ test("manual answers work without a pin and changing an answer invalidates appro
         assertEqualAnswerPayload(firstMessage, reference, "keep");
 
         // Revising the answer withdraws approval and blocks sharing until reconfirmed.
+        await page.locator('[data-testid="hider-change-answer"]').click();
         await page.locator('[data-testid="hider-answer-exclude"]').click();
         assert.equal(
             await page.locator('[data-testid="hider-question-view"]').getAttribute("data-confirmed-answer"),
             "none"
         );
-        assert.equal(await page.locator('[data-testid="hider-answer-handoff-share"]').isDisabled(), true);
-        assert.equal(await page.locator('[data-testid="hider-answer-handoff-copy"]').isDisabled(), true);
-        assert.equal(await page.locator('[data-testid="hider-share-hint"]').count(), 1);
-        await page.waitForFunction(() => {
-            const status = document.querySelector('[data-testid="hider-answer-handoff-status"]');
-            return status?.textContent === "";
-        });
+        assert.equal(await page.locator('[data-testid="hider-answer-handoff-share"]').count(), 0);
+        assert.equal(await page.locator('[data-testid="hider-answer-handoff-copy"]').count(), 0);
+        assert.equal(await page.locator('[data-testid="hider-share-hint"]').count(), 0);
         exchange = await readExchange(page);
         assert.equal(exchange.clipboard.calls.length, 1, "revising does not copy an unconfirmed answer");
         assert.equal(exchange.clipboard.text, firstMessage);
@@ -261,6 +259,7 @@ test("manual answers work without a pin and changing an answer invalidates appro
         await openQuestion(device, createThermometerQuestion(thermoRef));
         await waitForPinState(page, "denied");
         assert.equal(await page.locator('[data-testid="hider-pin"]').count(), 0);
+        await page.locator('[data-testid="hider-answer-manually"]').click();
         assert.equal(await page.locator('[data-testid="hider-suggestion"]').innerText(), "No suggestion available");
         assert.match(
             await page.locator('[data-testid="hider-assistance-explanation"]').innerText(),

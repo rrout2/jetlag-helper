@@ -14,19 +14,17 @@ import {
     setHandoffMode,
 } from "./exchangeHarness.ts";
 import { SAVE_DELAY_MS, launchIsolatedDevices } from "./thermometerHost.ts";
+import {
+    advanceRadarToPreview,
+    askRadarReady,
+    confirmMatchingSelection,
+    waitEnabled,
+} from "./seekerRenderedHelpers.ts";
 
 const POINT = { latitude: 37.7749, longitude: -122.4194 };
 
 async function advance(page: Page) {
     await page.clock.fastForward(SAVE_DELAY_MS);
-}
-
-async function openRadarAsk(page: Page) {
-    await page.getByTestId("nav-ask").click();
-    await advance(page);
-    await page.getByTestId("ask-radar").click();
-    await advance(page);
-    await page.getByTestId("radar-save-pending").waitFor();
 }
 
 async function storedGame(page: Page) {
@@ -46,7 +44,7 @@ test("first share persists before handoff, keeps fallback across the move to awa
     });
     try {
         const page = devices.seeker.page;
-        await openRadarAsk(page);
+        await askRadarReady(page);
         await page.getByTestId("text-handoff-share").click();
         await advance(page);
 
@@ -103,6 +101,7 @@ test("first share persists before handoff, keeps fallback across the move to awa
         await page.getByTestId("radar-radius").fill("2.5");
         await advance(page);
         assert.equal((await storedGame(page)).pendingQuestions[0].id, firstRef);
+        await advanceRadarToPreview(page);
         assert.equal(
             await page.getByRole("button", { name: "Replace question", exact: true }).count(),
             1,
@@ -143,7 +142,7 @@ test("storage failure surfaces before exposing any link and leaves the question 
     });
     try {
         const page = devices.seeker.page;
-        await openRadarAsk(page);
+        await askRadarReady(page);
         await page.evaluate(() => {
             const scope = window as unknown as { __setItem: unknown };
             scope.__setItem = Storage.prototype.setItem;
@@ -183,7 +182,7 @@ test("answer links review and record only the active awaiting question, with Und
     });
     try {
         const page = devices.seeker.page;
-        await openRadarAsk(page);
+        await askRadarReady(page);
         await page.getByTestId("text-handoff-share").click();
         await advance(page);
         await page.getByTestId("pending-panel").waitFor();
@@ -305,6 +304,8 @@ test("Matching share freezes the exact selection and captured map revision", { t
         const selectionKey = await page
             .getByTestId("matching-panel")
             .getAttribute("data-selection");
+        await confirmMatchingSelection(page);
+        await waitEnabled(page, "text-handoff-share");
         await page.getByTestId("text-handoff-share").click();
         await advance(page);
         await page.getByTestId("pending-panel").waitFor();
@@ -337,7 +338,7 @@ test("an answer arriving during correction keeps the recorded clue and opens its
     });
     try {
         const page = devices.seeker.page;
-        await openRadarAsk(page);
+        await askRadarReady(page);
         await page.getByTestId("text-handoff-share").click();
         await advance(page);
         await page.getByTestId("pending-panel").waitFor();
@@ -363,6 +364,7 @@ test("an answer arriving during correction keeps the recorded clue and opens its
 
         // Still in correction with the corrected radius; replacing rechecks the
         // active awaiting reference, keeps the clue and opens the existing edit.
+        await advanceRadarToPreview(page);
         await page.getByTestId("radar-replace-pending").click();
         await advance(page);
         const saved = await storedGame(page);

@@ -16,6 +16,7 @@ import {
     questionLink,
 } from "./hiderQuestionFixtures.ts";
 import { SAVE_DELAY_MS, launchIsolatedDevices, launchPage } from "./thermometerHost.ts";
+import { confirmMatchingSelection } from "./seekerRenderedHelpers.ts";
 
 const POINT = { latitude: 37.7749, longitude: -122.4194 };
 
@@ -38,13 +39,24 @@ async function askRadarReady(page: Page) {
     await page.getByTestId("ask-panel").waitFor();
     await page.getByTestId("ask-radar").click();
     await advance(page);
+    await page
+        .locator('[data-testid="radar-form"][data-guided-step="radius"]')
+        .waitFor();
+    await page
+        .locator('[data-testid="radar-radius-preset"][data-preset-miles="1"]')
+        .click();
+    await advance(page);
     await page.waitForFunction(() =>
         document.querySelector('[data-testid="radar-center-status"]')?.textContent?.includes(
             "lat, lng"
         )
     );
+    await waitEnabled(page, "radar-confirm-center");
+    await page.getByTestId("radar-confirm-center").click();
+    await advance(page);
     await waitEnabled(page, "radar-save-pending");
     await waitEnabled(page, "text-handoff-copy");
+    await waitEnabled(page, "text-handoff-share");
 }
 
 async function forceStorageFailure(page: Page) {
@@ -338,6 +350,7 @@ test("a Matching correction survives reviewing and recording an unrelated reply,
             .locator('[data-testid="matching-category"][data-category="6"]')
             .click();
         await page.getByTestId("matching-selection-name").waitFor();
+        await confirmMatchingSelection(page);
         await waitEnabled(page, "text-handoff-copy");
         await page.getByTestId("text-handoff-share").click();
         await advance(page);
@@ -359,8 +372,44 @@ test("a Matching correction survives reviewing and recording an unrelated reply,
         await advance(page);
         const matchingPanel = page.getByTestId("matching-panel");
         await matchingPanel.waitFor();
-        await waitEnabled(page, "matching-replace-pending");
+        await page
+            .locator('[data-testid="matching-panel"][data-guided-step="category"]')
+            .waitFor();
+        await page
+            .locator('[data-testid="matching-category"][aria-pressed="true"]')
+            .click();
+        await advance(page);
+        await page.getByTestId("matching-selection-name").waitFor();
         const selectionName = await page.getByTestId("matching-selection-name").innerText();
+        const selectionKey = await matchingPanel.getAttribute("data-selection");
+        await confirmMatchingSelection(page);
+        await waitEnabled(page, "matching-replace-pending");
+
+        const reachMatchingCorrectionPreview = async () => {
+            let step = await matchingPanel.getAttribute("data-guided-step");
+            if (step === "category") {
+                await page
+                    .locator('[data-testid="matching-category"][aria-pressed="true"]')
+                    .click();
+                await advance(page);
+                await page
+                    .locator('[data-testid="matching-panel"][data-guided-step="selection"]')
+                    .waitFor();
+                step = await matchingPanel.getAttribute("data-guided-step");
+            }
+            if (step === "selection") {
+                await page.getByTestId("matching-selection-name").waitFor();
+                assert.equal(
+                    await page.getByTestId("matching-selection-name").innerText(),
+                    selectionName,
+                    "correction keeps its selected landmark"
+                );
+                await confirmMatchingSelection(page);
+            }
+            await page
+                .locator('[data-testid="matching-panel"][data-guided-step="preview"]')
+                .waitFor();
+        };
 
         const assertCorrectionIntact = async (label: string) => {
             assert.equal(
@@ -369,9 +418,11 @@ test("a Matching correction survives reviewing and recording an unrelated reply,
                 label
             );
             assert.equal(await matchingPanel.getAttribute("data-category"), "6", label);
+            await reachMatchingCorrectionPreview();
+            assert.equal(await matchingPanel.getAttribute("data-category"), "6", label);
             assert.equal(
-                await page.getByTestId("matching-selection-name").innerText(),
-                selectionName,
+                await matchingPanel.getAttribute("data-selection"),
+                selectionKey,
                 label
             );
             assert.equal(await page.getByTestId("matching-replace-pending").isVisible(), true, label);
@@ -441,6 +492,7 @@ test("a Matching correction survives reviewing and recording an unrelated reply,
         await page.getByTestId("answer-review-record").click();
         await advance(page);
         await page.getByTestId("answer-summary").waitFor();
+        await reachMatchingCorrectionPreview();
         await page.getByTestId("matching-replace-pending").click();
         await advance(page);
         await page.getByTestId("panel-notice").filter({ hasText: "already answered" }).waitFor();

@@ -1,13 +1,30 @@
+import PreviewActions from "../GuidedQuestion/PreviewActions";
+import { useEffect, useRef, useState } from "react";
 import { MapStatus, type MapStatusType } from "../../consts/mapLayers";
 import type { Clue } from "../../utils/clues";
 import { formatMiles, type MatchingCandidate } from "../../utils/landmarkMatching";
 import type { LocationStatus } from "../../utils/pointPlacement";
 import type { QuestionAnswer, QuestionPreview } from "../../utils/questionOutcome";
 import { formatRemainingPercent } from "../RemainingAreaBadge/RemainingAreaBadge";
+import { GuidedStep } from "../GuidedStep";
+import ActionIcon from "../GuidedQuestion/ActionIcon";
+import {
+    MATCHING_STEP_IDS,
+    guidedStepIndex,
+    initialMatchingStep,
+    matchingPrompt,
+    matchingSelectionAutoAdvances,
+    matchingStepLabels,
+    nextMatchingStepAfterCategory,
+    nextMatchingStepAfterSelection,
+    type MatchingStepId,
+} from "../GuidedQuestion/steps";
 import MatchingCategorySearch from "./MatchingCategorySearch";
 import styles from "./panel.module.css";
+import guided from "../GuidedQuestion/GuidedQuestion.module.css";
 
 export type MatchingPanelProps = {
+    handoff?: React.ReactNode;
     category: MapStatusType | null;
     onCategoryChange: (value: MapStatusType) => void;
     /** The nearest landmark, or the one the seeker overrode. */
@@ -80,10 +97,11 @@ function locationText(
 }
 
 /**
- * Ask → Matching. The seeker searches a category, verifies the proposed
- * landmark and its region, previews both replies, then records the reply.
+ * Ask → Matching. One decision per guided step: category, map selection, then
+ * the preview and explicit answer, awaiting or share actions.
  */
 export default function MatchingPanel({
+    handoff,
     category,
     onCategoryChange,
     selection,
@@ -94,7 +112,6 @@ export default function MatchingPanel({
     isPlacing,
     onPlacementChange,
     crosshairMode,
-    onConfirmCrosshair,
     preview,
     previewAnswer,
     onPreviewAnswerChange,
@@ -110,104 +127,182 @@ export default function MatchingPanel({
     onSaveEdits,
     onCancelEdit,
 }: MatchingPanelProps) {
+    const [step, setStep] = useState<MatchingStepId>(initialMatchingStep);
+    const previousPlacing = useRef(isPlacing);
+    const previousAnchor = useRef(anchor);
+    const previousCategory = useRef(category);
+    const previousSelection = useRef(selection?.sourceKey ?? null);
     const distance = formatMiles(selection?.distanceMiles ?? null);
     const isDistrict = category === MapStatus.SUPERVISOR_DISTRICTS;
     const canSave = selection !== null && !isPlacing && preview !== null;
+    const currentIndex = guidedStepIndex(MATCHING_STEP_IDS, step);
+    const prompt = matchingPrompt(step, isDistrict);
+
+    useEffect(() => {
+        const wasPlacing = previousPlacing.current;
+        const oldAnchor = previousAnchor.current;
+        const oldCategory = previousCategory.current;
+        const oldSelection = previousSelection.current;
+        const selectionKey = selection?.sourceKey ?? null;
+        previousPlacing.current = isPlacing;
+        previousAnchor.current = anchor;
+        previousCategory.current = category;
+        previousSelection.current = selectionKey;
+
+        const advances = matchingSelectionAutoAdvances({
+            step,
+            wasPlacing,
+            isPlacing,
+            crosshairMode,
+            anchorChanged: anchor !== oldAnchor,
+            categoryChanged: category !== oldCategory,
+            selectionChanged: selectionKey !== oldSelection,
+            hasSelection: selection !== null,
+        });
+        if (advances) setStep(nextMatchingStepAfterSelection());
+    }, [step, isPlacing, crosshairMode, anchor, category, selection]);
+
+    function chooseCategory(value: MapStatusType) {
+        onCategoryChange(value);
+        setStep(nextMatchingStepAfterCategory());
+    }
+    function confirmSelection() {
+        if (selection !== null && !isPlacing) {
+            setStep(nextMatchingStepAfterSelection());
+        }
+    }
+
+    let direction: string;
+    if (editing) {
+        direction = "Correct the recorded question.";
+    } else if (correctingPending) {
+        direction = "Correct the awaiting question.";
+    } else if (isDistrict) {
+        direction = "Use the district that contains your point.";
+    } else {
+        direction = "Confirm the nearest landmark.";
+    }
+
+    const previewQuestion = selection === null
+        ? "Complete the landmark selection first."
+        : isDistrict
+            ? `Is the Hider in ${selection.label}?`
+            : `Is the Hider in the same landmark region as ${selection.label}?`;
+
+    const mapDirection = isPlacing
+        ? crosshairMode
+            ? "Move the map under the crosshair, then confirm."
+            : "Click the map to place the search point."
+        : isDistrict
+            ? "Tap a district to change it."
+            : "Tap a landmark to change it.";
 
     return (
         <div
+            className={guided.root}
             data-testid="matching-panel"
+            data-guided-step={step}
             data-category={category ?? ""}
             data-district={isDistrict ? "true" : "false"}
             data-selection={selection?.sourceKey ?? ""}
             data-anchor={anchor ? `${anchor.longitude},${anchor.latitude}` : ""}
             data-overridden={isOverridden ? "true" : "false"}
         >
-            <p className={styles.direction} data-testid="matching-directions">
-                {editing
-                    ? "Correct the recorded question. Save keeps its place in history; cancel leaves it unchanged."
-                    : correctingPending
-                        ? "Correct the awaiting question. Replace retires the original and gives you a new link."
-                        : isDistrict
-                            ? "Use the district that contains your point."
-                            : "Choose the category on your card to find the nearest landmark’s region."}
-            </p>
-            <MatchingCategorySearch
-                values={category === null ? [] : [category]}
-                onToggle={onCategoryChange}
+            <GuidedStep
+                steps={matchingStepLabels(isDistrict)}
+                current={currentIndex}
+                onStep={(index) => {
+                    const next = MATCHING_STEP_IDS[index];
+                    if (next) setStep(next);
+                }}
+                prompt={prompt}
             />
-            <p
-                className={styles.hint}
-                aria-live="polite"
-                data-testid="matching-location-status"
-                data-status={locationStatus}
-            >
-                {locationText(
-                    locationStatus,
-                    anchor !== null,
-                    selection !== null,
-                    category !== null,
-                    isDistrict
-                )}
-            </p>
-            {category !== null && (
-                <>
-                    <div className={styles.center} data-testid="matching-selection">
-                        <span>{isDistrict ? "Containing district" : "Nearest landmark"}</span>
-                        {selection ? (
-                            <>
-                                <strong data-testid="matching-selection-name">
+            {step === "selection" && <>
+                <p className={styles.direction} data-testid="matching-directions">
+                    {direction}
+                </p>
+                <p
+                    className={styles.hint}
+                    aria-live="polite"
+                    data-testid="matching-location-status"
+                    data-status={locationStatus}
+                >
+                    {locationText(
+                        locationStatus,
+                        anchor !== null,
+                        selection !== null,
+                        category !== null,
+                        isDistrict
+                    )}
+                </p>
+
+                {category !== null && (
+                    <div className={guided.summary} data-testid="matching-selection">
+                        <div className={guided.summaryRow}>
+                            <span>{isDistrict ? "Containing district" : "Nearest landmark"}</span>
+                            {selection ? (
+                                <strong
+                                    className={guided.summaryValue}
+                                    data-testid="matching-selection-name"
+                                >
                                     {selection.label}
                                 </strong>
-                                {isDistrict ? (
-                                    <span
-                                        className={styles.coords}
-                                        data-testid="matching-selection-basis"
-                                    >
-                                        Uses the containing district boundary
-                                    </span>
-                                ) : (
-                                    <span
-                                        className={styles.coords}
-                                        data-testid="matching-selection-distance"
-                                    >
-                                        {distance ?? "Distance unknown"}
-                                    </span>
-                                )}
-                            </>
-                        ) : (
-                            <em data-testid="matching-no-selection">
-                                {isDistrict
-                                    ? "No district contains this point."
-                                    : "No landmark to propose yet."}
-                            </em>
+                            ) : (
+                                <em data-testid="matching-no-selection">
+                                    {isDistrict
+                                        ? "No district contains this point."
+                                        : "No landmark to propose yet."}
+                                </em>
+                            )}
+                        </div>
+                        {selection && (
+                            isDistrict ? (
+                                <span
+                                    className={guided.coords}
+                                    data-testid="matching-selection-basis"
+                                >
+                                    Uses the containing district boundary
+                                </span>
+                            ) : (
+                                <span
+                                    className={guided.coords}
+                                    data-testid="matching-selection-distance"
+                                >
+                                    {distance ?? "Distance unknown"}
+                                </span>
+                            )
                         )}
                     </div>
-                    <div className={styles.actions}>
+                )}
+
+            </>}
+            {step === "category" && (
+                <div className={guided.section}>
+                    <MatchingCategorySearch
+                        values={category === null ? [] : [category]}
+                        onToggle={chooseCategory}
+                    />
+                </div>
+            )}
+
+            {step === "selection" && (
+                <div className={guided.section}>
+                    <div className={guided.actionRow}>
                         <button
                             type="button"
-                            className={styles.button}
+                            className={`${styles.button} ${guided.action} ${guided.fill}`}
                             aria-pressed={isPlacing}
                             onClick={() => onPlacementChange(true)}
                             data-testid="matching-pick-map"
                         >
+                            <ActionIcon name="map" />
                             {isPlacing
-                                ? "Pick on map…"
+                                ? "Picking…"
                                 : anchor
-                                    ? "Move search point"
+                                    ? "Move point"
                                     : "Pick on map"}
                         </button>
-                        {isPlacing && crosshairMode && (
-                            <button
-                                type="button"
-                                className={styles.button}
-                                onClick={onConfirmCrosshair}
-                                data-testid="matching-confirm-crosshair"
-                            >
-                                Confirm point
-                            </button>
-                        )}
-                        {isPlacing && (
+                        {isPlacing && !crosshairMode && (
                             <button
                                 type="button"
                                 className={styles.text}
@@ -220,10 +315,11 @@ export default function MatchingPanel({
                         {isOverridden && !isPlacing && (
                             <button
                                 type="button"
-                                className={styles.text}
+                                className={`${styles.button} ${guided.action}`}
                                 onClick={onUseNearest}
                                 data-testid="matching-use-nearest"
                             >
+                                <ActionIcon name="target" />
                                 Use nearest
                             </button>
                         )}
@@ -232,14 +328,27 @@ export default function MatchingPanel({
                         className={styles.direction}
                         data-testid="matching-map-direction"
                     >
-                        {isPlacing
-                            ? crosshairMode
-                                ? "Move the map under the crosshair, then confirm."
-                                : "Click the map to place the search point."
-                            : isDistrict
-                                ? "Tap another district on the map to choose it directly."
-                                : "Tap another landmark on the map to override the proposal."}
+                        {mapDirection}
                     </p>
+                    {selection !== null && !isPlacing && (
+                        <div className={guided.actionRow}>
+                            <button
+                                type="button"
+                                className={`${styles.button} ${guided.action} ${guided.primary} ${guided.fill}`}
+                                onClick={confirmSelection}
+                                data-testid="matching-confirm-selection"
+                            >
+                                <ActionIcon name="check" />
+                                {isDistrict ? "Confirm district" : "Confirm landmark"}
+                            </button>
+                        </div>
+                    )}
+                </div>
+            )}
+
+            {step === "preview" && (
+                <div className={guided.previewSection}>
+                    <p className={guided.questionText}>{previewQuestion}</p>
                     {preview && selection && (
                         <div
                             className={styles.outcomes}
@@ -271,16 +380,28 @@ export default function MatchingPanel({
                                             onClick={() => onPreviewAnswerChange(answer)}
                                             data-testid={`matching-preview-${answer}`}
                                         >
-                                            <span>{label} preview</span>
+                                            <span>{label}</span>
                                             <strong>{share}</strong>
                                         </button>
                                     );
                                 })}
                             </div>
                             <p className={styles.hint} data-testid="matching-preview-note">
-                                Showing where the hider could be for this answer. No clue is
-                                recorded until you answer.
+                                Tap an outcome to preview it.
                             </p>
+                        </div>
+                    )}
+                    {isOverridden && !isPlacing && (
+                        <div className={guided.actionRow}>
+                            <button
+                                type="button"
+                                className={`${styles.button} ${guided.action}`}
+                                onClick={onUseNearest}
+                                data-testid="matching-use-nearest"
+                            >
+                                <ActionIcon name="target" />
+                                Use nearest
+                            </button>
                         </div>
                     )}
                     {correctingPending && replaceError && (
@@ -292,65 +413,57 @@ export default function MatchingPanel({
                             {replaceError}
                         </p>
                     )}
-                    <div
-                        className={styles.answers}
-                        role="group"
-                        aria-label="Record the hider's answer"
-                    >
-                        {editing ? (
+                    {editing ? (
+                        <div className={guided.actionRow}>
                             <button
                                 type="button"
+                                className={`${styles.button} ${guided.action} ${guided.primary} ${guided.fill}`}
                                 disabled={!canSaveEdits}
                                 onClick={onSaveEdits}
                                 data-testid="matching-save-edits"
                             >
-                                <span>Save</span>
-                                <strong>changes</strong>
+                                <ActionIcon name="save" />
+                                Save changes
                             </button>
-                        ) : correctingPending ? (
+                        </div>
+                    ) : correctingPending ? (
+                        <div className={guided.actionRow}>
                             <button
                                 type="button"
+                                className={`${styles.button} ${guided.action} ${guided.primary} ${guided.fill}`}
                                 disabled={!canSave}
                                 onClick={onReplacePending}
                                 data-testid="matching-replace-pending"
                             >
-                                <span aria-hidden="true">Replace</span>
-                                <strong>Replace question</strong>
+                                <ActionIcon name="answer" />
+                                Replace question
                             </button>
-                        ) : ([
-                            ["keep", "Yes, same"],
-                            ["exclude", "No, different"],
-                        ] as const).map(([answer, label]) => (
-                            <button
-                                key={answer}
-                                type="button"
-                                disabled={!canSave}
-                                onClick={() => onSave(answer)}
-                                data-testid={`matching-save-${answer}`}
-                            >
-                                <span>Answer</span>
-                                <strong>{label}</strong>
-                            </button>
-                        ))}
-                    </div>
-                    {!editing && !correctingPending && (
-                        <div className={styles.setAside}>
-                            <button
-                                type="button"
-                                className={styles.button}
-                                disabled={!canSave}
-                                onClick={onSetAside}
-                                data-testid="matching-save-pending"
-                            >
-                                Awaiting answer
-                            </button>
-                            <span className={styles.hint}>
-                                Set the question aside and record the reply later.
-                            </span>
                         </div>
+                    ) : (
+                        <PreviewActions
+                            handoff={handoff}
+                            answer={previewAnswer}
+                            options={{ keep: ["Same", "matching-save-keep"], exclude: ["Different", "matching-save-exclude"] }}
+                            disabled={!canSave}
+                            onRecord={onSave}
+                        >
+                            <div className={guided.secondaryActions}>
+                                <button
+                                    type="button"
+                                    className={`${styles.button} ${guided.action}`}
+                                    disabled={!canSave}
+                                    onClick={onSetAside}
+                                    data-testid="matching-save-pending"
+                                >
+                                    <ActionIcon name="clock" />
+                                    Save for later
+                                </button>
+                            </div>
+                        </PreviewActions>
                     )}
-                </>
+                </div>
             )}
+
             <div className={styles.footer}>
                 <button
                     type="button"

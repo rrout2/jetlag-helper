@@ -131,6 +131,7 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-1);
+    min-width: 0;
     padding-top: var(--space-3);
     margin-top: var(--space-3);
     border-top: 1px solid var(--seeker-line);
@@ -143,12 +144,101 @@
 }
 
 .sectionHeading {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
     margin: 0;
     color: var(--seeker-muted);
     font-size: var(--type-xs);
     font-weight: 600;
     letter-spacing: 0.06em;
     text-transform: uppercase;
+}
+
+.sectionHeading svg {
+    flex: none;
+    width: 14px;
+    height: 14px;
+}
+
+.guided,
+.stepBody {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-width: 0;
+}
+
+.guided {
+    gap: 0;
+}
+
+.stepBody {
+    min-width: 0;
+}
+
+.actionButton {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-1);
+}
+
+.actionButton svg,
+.answerOption svg,
+.changeAnswer svg {
+    flex: none;
+}
+
+.optionLabel {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+.locationSummary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+    padding: var(--space-2);
+    border: 1px solid var(--seeker-line);
+    border-radius: var(--seeker-radius);
+    background: color-mix(in srgb, var(--seeker-white) 3%, transparent);
+}
+
+.locationSummary .pinStatus {
+    flex: 1 1 150px;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+}
+
+.locationSummary .pinStateLabel {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.summaryActions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    min-width: 0;
+}
+
+.summaryActions button {
+    min-width: var(--seeker-touch);
+    min-height: var(--seeker-touch);
+    padding: var(--space-1) var(--space-2);
+}
+
+.changeAnswer {
+    align-self: flex-start;
+    margin-top: var(--space-2);
 }
 
 .questionTitle {
@@ -220,6 +310,7 @@
     align-items: flex-start;
     justify-content: flex-start;
     gap: var(--space-1);
+    min-width: 0;
     padding: var(--space-2);
     min-height: var(--seeker-touch);
     text-align: left;
@@ -280,6 +371,7 @@
     font: 700 var(--type-sm)/1.3 var(--seeker-font);
     min-height: var(--seeker-touch);
     cursor: pointer;
+    transition: background-color 160ms ease;
 }
 
 .confirmButton:hover:enabled {

@@ -1,3 +1,4 @@
+import PanelIcon from "../PanelIcon";
 import type { DraftSummary } from "../../utils/questionDraftPlan";
 import type { QuestionKind } from "../../utils/questionLabels";
 import styles from "./panel.module.css";
@@ -8,17 +9,17 @@ const OPTIONS: ReadonlyArray<{ kind: QuestionKind; title: string; detail: string
     {
         kind: "radar",
         title: "Radar",
-        detail: "A center and a radius. Keep the inside or the outside.",
+        detail: "Inside or outside?",
     },
     {
         kind: "matching",
         title: "Matching",
-        detail: "The nearest landmark or district. Same or different.",
+        detail: "Same landmark or district?",
     },
     {
         kind: "thermometer",
         title: "Thermometer",
-        detail: "Walk a set distance. Hotter or colder than the finish.",
+        detail: "Hotter or colder?",
     },
 ];
 
@@ -41,9 +42,6 @@ export default function AskPanel({
 }: AskPanelProps) {
     return (
         <div data-testid="ask-panel">
-            <p className={styles.direction}>
-                Pick a question type. Configure it here, then answer from the map.
-            </p>
             {draft && !replacingKind && (
                 <div className={styles.draft} data-testid="draft-banner">
                     <div>
@@ -73,7 +71,7 @@ export default function AskPanel({
             {draft && replacingKind && (
                 <div className={styles.draftReplace} role="alert" data-testid="draft-replace">
                     <p>
-                        Starting a new question replaces your saved {draft.label} draft.
+                        Replace your {draft.label} draft?
                     </p>
                     <div className={styles.draftActions}>
                         <button
@@ -88,24 +86,27 @@ export default function AskPanel({
                             onClick={onDiscardAndStart}
                             data-testid="draft-discard-and-start"
                         >
-                            Discard and start new
+                            Start over
                         </button>
                     </div>
                 </div>
             )}
-            <div className={styles.choices}>
-                {OPTIONS.map(({ kind, title, detail }) => (
-                    <button
-                        key={kind}
-                        type="button"
-                        onClick={() => onPick(kind)}
-                        data-testid={`ask-${kind}`}
-                    >
-                        <strong>{title}</strong>
-                        <span>{detail}</span>
-                    </button>
-                ))}
-            </div>
+            {!replacingKind && (
+                <div className={styles.choices}>
+                    {OPTIONS.map(({ kind, title, detail }) => (
+                        <button
+                            key={kind}
+                            type="button"
+                            onClick={() => onPick(kind)}
+                            data-testid={`ask-${kind}`}
+                        >
+                            <PanelIcon name={kind} />
+                            <strong>{title}</strong>
+                            <span>{detail}</span>
+                        </button>
+                    ))}
+                </div>
+            )}
         </div>
     );
 }

@@ -31,19 +31,82 @@ export async function waitEnabled(page: Page, testId: string) {
     }, testId);
 }
 
+export async function continueRadarRadius(page: Page, radius?: string) {
+    await page
+        .locator('[data-testid="radar-form"][data-guided-step="radius"]')
+        .waitFor();
+    if (radius !== undefined) {
+        await page.getByTestId("radar-radius").fill(radius);
+        await advance(page);
+    }
+    await waitEnabled(page, "radar-radius-continue");
+    await page.getByTestId("radar-radius-continue").click();
+    await advance(page);
+    await page
+        .locator('[data-testid="radar-form"][data-guided-step="origin"]')
+        .waitFor();
+}
+
+export async function confirmRadarCenter(page: Page) {
+    await page
+        .locator('[data-testid="radar-form"][data-guided-step="origin"]')
+        .waitFor();
+    await page.waitForFunction(() =>
+        document.querySelector('[data-testid="radar-center-status"]')?.textContent?.includes(
+            "lat, lng"
+        )
+    );
+    await waitEnabled(page, "radar-confirm-center");
+    await page.getByTestId("radar-confirm-center").click();
+    await advance(page);
+    await page
+        .locator('[data-testid="radar-form"][data-guided-step="preview"]')
+        .waitFor();
+}
+
+export async function advanceRadarToPreview(page: Page, radius?: string) {
+    await continueRadarRadius(page, radius);
+    await confirmRadarCenter(page);
+    await page
+        .locator('[data-testid="radar-form"][data-guided-step="preview"]')
+        .waitFor();
+}
+
+export async function waitRadarPreviewReady(page: Page) {
+    await page
+        .locator('[data-testid="radar-form"][data-guided-step="preview"]')
+        .waitFor();
+    await waitEnabled(page, "text-handoff-share");
+    await waitEnabled(page, "text-handoff-copy");
+}
+
+export async function confirmMatchingSelection(page: Page) {
+    await page
+        .locator('[data-testid="matching-panel"][data-guided-step="selection"]')
+        .waitFor();
+    await waitEnabled(page, "matching-confirm-selection");
+    await page.getByTestId("matching-confirm-selection").click();
+    await advance(page);
+    await page
+        .locator('[data-testid="matching-panel"][data-guided-step="preview"]')
+        .waitFor();
+}
+
 export async function askRadarReady(page: Page) {
     await page.getByTestId("nav-ask").click();
     await advance(page);
     await page.getByTestId("ask-panel").waitFor();
     await page.getByTestId("ask-radar").click();
     await advance(page);
-    await page.waitForFunction(() =>
-        document.querySelector('[data-testid="radar-center-status"]')?.textContent?.includes(
-            "lat, lng"
-        )
-    );
-    await waitEnabled(page, "text-handoff-share");
-    await waitEnabled(page, "text-handoff-copy");
+    await page
+        .locator('[data-testid="radar-form"][data-guided-step="radius"]')
+        .waitFor();
+    await page
+        .locator('[data-testid="radar-radius-preset"][data-preset-miles="1"]')
+        .click();
+    await advance(page);
+    await confirmRadarCenter(page);
+    await waitRadarPreviewReady(page);
 }
 
 export async function shareHandoff(page: Page, testId: string): Promise<string> {

@@ -33,6 +33,8 @@ test("denied or unavailable fixes allow manual placement and a late fix cannot r
             /Location access is off[\s\S]*Place the pin manually/
         );
         assert.equal(await page.locator('[data-testid="hider-confirm-pin"]').isDisabled(), true);
+
+        await page.locator('[data-testid="hider-answer-manually"]').click();
         assert.equal(await page.locator('[data-testid="hider-answer-keep"]').isEnabled(), true);
         assert.equal(await page.locator('[data-testid="hider-answer-exclude"]').isEnabled(), true);
         assert.equal(await page.locator('[data-testid="hider-suggestion"]').innerText(), "No suggestion available");
@@ -40,6 +42,8 @@ test("denied or unavailable fixes allow manual placement and a late fix cannot r
             await page.locator('[data-testid="hider-assistance-explanation"]').innerText(),
             /Hider location/
         );
+        await page.locator('[data-testid="hider-set-pin"]').click();
+        await waitForPinState(page, "denied");
 
         // Manual placement works immediately while location is denied.
         await page.mouse.click(700, 470);
@@ -177,8 +181,8 @@ test("a confirmed pin survives reload and new links, correction needs confirmati
             await page.locator('[data-testid="hider-question-view"]').getAttribute("data-confirmed-answer"),
             "none"
         );
-        assert.equal(await page.locator('[data-testid="hider-answer-handoff-share"]').isDisabled(), true);
-        assert.equal(await page.locator('[data-testid="hider-answer-handoff-copy"]').isDisabled(), true);
+        assert.equal(await page.locator('[data-testid="hider-answer-handoff-share"]').count(), 0);
+        assert.equal(await page.locator('[data-testid="hider-answer-handoff-copy"]').count(), 0);
 
         // New question link keeps the confirmed pin but starts with no confirmed answer.
         await openQuestion(device, createRadarQuestion("radar-pin-lifecycle-2", center, 0.05));
@@ -188,7 +192,7 @@ test("a confirmed pin survives reload and new links, correction needs confirmati
             await page.locator('[data-testid="hider-question-view"]').getAttribute("data-suggested-answer"),
             "keep"
         );
-        assert.equal(await page.locator('[data-testid="hider-answer-handoff-share"]').isDisabled(), true);
+        assert.equal(await page.locator('[data-testid="hider-answer-handoff-share"]').count(), 0);
 
         await page.locator('[data-testid="hider-answer-keep"]').click();
         await page.locator('[data-testid="hider-confirm-answer"]').click();
@@ -239,14 +243,16 @@ test("a confirmed pin survives reload and new links, correction needs confirmati
             "exclude",
             "confirming the corrected pin recalculates the suggestion"
         );
+        await page.getByRole("button", { name: "Edit Answer" }).click();
         assert.match(await page.locator('[data-testid="hider-suggestion"]').innerText(), /Outside/);
         assert.equal(
             await page.locator('[data-testid="hider-question-view"]').getAttribute("data-confirmed-answer"),
             "keep",
             "a pin correction never silently replaces the confirmed answer"
         );
-        assert.equal(await page.locator('[data-testid="hider-answer-handoff-share"]').isEnabled(), true);
         await page.locator('[data-testid="hider-suggestion-changed"]').waitFor();
+        await page.locator('[data-testid="hider-confirm-answer"]').click();
+        assert.equal(await page.locator('[data-testid="hider-answer-handoff-share"]').isEnabled(), true);
 
         // Clearing removes only the private point; confirmed answer remains until rerun/revise.
         await clearPin(page);

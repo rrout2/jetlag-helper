@@ -1,11 +1,16 @@
+import { useEffect, useState } from "react";
 import {
     pendingAnswerLabels,
     pendingQuestionDetail,
     pendingQuestionTitle,
     type PendingQuestion,
 } from "../../utils/pendingQuestions";
-import type { QuestionAnswer } from "../../utils/questionOutcome";
-import styles from "./panel.module.css";
+import type { OutcomePreview, QuestionAnswer } from "../../utils/questionOutcome";
+import { GuidedStep } from "../GuidedStep";
+import ReviewIcon from "./ReviewIcon";
+import ReviewImpact from "./ReviewImpact";
+import panelStyles from "./panel.module.css";
+import styles from "./Review.module.css";
 
 function twoDigits(value: number): string {
     return String(value).padStart(2, "0");
@@ -34,41 +39,41 @@ export function PendingList({ pending, activeId, onOpen, onDiscard }: PendingLis
     if (pending.length === 0) return null;
 
     return (
-        <section className={styles.pendingSection} data-testid="pending-list">
-            <span className={styles.label}>
+        <section className={panelStyles.pendingSection} data-testid="pending-list">
+            <span className={panelStyles.label}>
                 Awaiting answer · {pending.length}
             </span>
-            <ul className={styles.list}>
+            <ul className={panelStyles.list}>
                 {pending.map((question) => {
                     const title = pendingQuestionTitle(question.question);
                     return (
                         <li
                             key={question.id}
                             className={activeId === question.id
-                                ? `${styles.row} ${styles.pendingRow} ${styles.pendingActive}`
-                                : `${styles.row} ${styles.pendingRow}`}
+                                ? `${panelStyles.row} ${panelStyles.pendingRow} ${panelStyles.pendingActive}`
+                                : `${panelStyles.row} ${panelStyles.pendingRow}`}
                             data-testid="pending-row"
                             data-pending-id={question.id}
                             data-pending-kind={question.question.kind}
                         >
-                            <div className={styles.rowTop}>
-                                <span className={styles.kind}>{question.question.kind}</span>
-                                <span className={styles.name} data-testid="pending-label">
+                            <div className={panelStyles.rowTop}>
+                                <span className={panelStyles.kind}>{question.question.kind}</span>
+                                <span className={panelStyles.name} data-testid="pending-label">
                                     {title}
                                 </span>
-                                <span className={styles.pendingWhen} data-testid="pending-asked-at">
+                                <span className={panelStyles.pendingWhen} data-testid="pending-asked-at">
                                     {askedAtText(question.askedAt)}
                                 </span>
                             </div>
-                            <div className={styles.rowMeta}>
+                            <div className={panelStyles.rowMeta}>
                                 <span data-testid="pending-detail">
                                     {pendingQuestionDetail(question.question)}
                                 </span>
                             </div>
-                            <div className={styles.tools}>
+                            <div className={panelStyles.tools}>
                                 <button
                                     type="button"
-                                    className={styles.button}
+                                    className={panelStyles.button}
                                     onClick={() => onOpen(question.id)}
                                     data-testid="pending-open"
                                 >
@@ -76,7 +81,7 @@ export function PendingList({ pending, activeId, onOpen, onDiscard }: PendingLis
                                 </button>
                                 <button
                                     type="button"
-                                    className={styles.text}
+                                    className={panelStyles.text}
                                     onClick={() => onDiscard(question.id)}
                                     data-testid="pending-discard"
                                 >
@@ -91,7 +96,11 @@ export function PendingList({ pending, activeId, onOpen, onDiscard }: PendingLis
     );
 }
 
+const STEPS = ["Answer", "Map effect"];
+const PROMPTS = ["Choose the Hider’s answer", "Check the map effect"];
+
 export type PendingQuestionPanelProps = {
+    handoff?: React.ReactNode;
     pending: PendingQuestion;
     onAnswer: (answer: QuestionAnswer) => void;
     onDiscard: () => void;
@@ -99,86 +108,170 @@ export type PendingQuestionPanelProps = {
     onStartCorrection?: () => void;
     /** Shown after a replacement so the Seeker tells the Hider which link to use. */
     replacementNotice?: string | null;
+    /** The answer being previewed on the map before anything is recorded. */
+    previewAnswer?: QuestionAnswer | null;
+    /** Actual map effect of the selected answer against the current game. */
+    previewOutcome?: OutcomePreview | null;
+    onPreviewAnswerChange?: (answer: QuestionAnswer | null) => void;
 };
 
 /**
  * Detail for one pending question. Its frozen configuration is shown before
- * the answer controls so movement or a reload cannot change what was asked.
+ * a concise answer choice and the real map effect; recording stays explicit.
  */
 export default function PendingQuestionPanel({
+    handoff,
     pending,
     onAnswer,
     onDiscard,
     onClose,
     onStartCorrection,
     replacementNotice,
+    previewAnswer = null,
+    previewOutcome = null,
+    onPreviewAnswerChange,
 }: PendingQuestionPanelProps) {
     const title = pendingQuestionTitle(pending.question);
     const answers = pendingAnswerLabels(pending.question);
+    const [step, setStep] = useState(0);
+
+    useEffect(() => {
+        setStep(0);
+    }, [pending.id]);
+
+    function chooseAnswer(answer: QuestionAnswer) {
+        onPreviewAnswerChange?.(answer);
+        setStep(1);
+    }
+
+    function changeStep(index: number) {
+        if (index <= 0) {
+            setStep(0);
+            return;
+        }
+        if (previewAnswer !== null) setStep(1);
+    }
 
     return (
-        <div data-testid="pending-panel" data-pending-kind={pending.question.kind}>
+        <div
+            className={styles.flow}
+            data-testid="pending-panel"
+            data-pending-kind={pending.question.kind}
+            data-preview-answer={previewAnswer ?? undefined}
+        >
             {replacementNotice && (
                 <p
-                    className={styles.conflict}
+                    className={panelStyles.conflict}
                     role="status"
                     data-testid="pending-replacement-notice"
                 >
                     {replacementNotice}
                 </p>
             )}
-            <div className={styles.center}>
-                <span>Question</span>
-                <strong>{title}</strong>
-                <span className={styles.coords} data-testid="pending-panel-detail">
+            <GuidedStep
+                steps={STEPS}
+                current={step}
+                onStep={changeStep}
+                prompt={PROMPTS[step]}
+            />
+            <div className={styles.card}>
+                <span className={styles.cardLabel}>Question</span>
+                <strong className={styles.cardTitle}>{title}</strong>
+                <span className={styles.cardLine} data-testid="pending-panel-detail">
                     {pendingQuestionDetail(pending.question)}
                 </span>
             </div>
             <p className={styles.hint} data-testid="pending-panel-hint">
-                Asked {askedAtText(pending.askedAt)}. Answer against the area that
-                is possible now.
+                Asked {askedAtText(pending.askedAt)}
             </p>
-            <div className={styles.answers} role="group" aria-label="Record the hider's answer">
-                {(["keep", "exclude"] as const).map((answer) => (
+            {step === 0 && (
+                <div
+                    className={styles.answerGrid}
+                    role="group"
+                    aria-label="Record the hider's answer"
+                >
+                    {(["keep", "exclude"] as const).map((answer) => (
+                        <button
+                            key={answer}
+                            type="button"
+                            className={styles.answerChoice}
+                            aria-pressed={previewAnswer === answer}
+                            onClick={() => chooseAnswer(answer)}
+                            data-testid={`pending-answer-${answer}`}
+                        >
+                            <ReviewIcon name={answer === "keep" ? "check" : "cross"} />
+                            <span className={styles.answerChoiceStack}>
+                                <span className={styles.answerChoiceLabel}>Answer</span>
+                                <strong className={styles.answerChoiceStrong}>
+                                    {answers[answer]}
+                                </strong>
+                            </span>
+                        </button>
+                    ))}
+                </div>
+            )}
+            {step === 1 && previewAnswer !== null && (
+                <>
+                    <div className={styles.card}>
+                        <span className={styles.cardLabel}>Answer</span>
+                        <strong className={styles.answerText}>
+                            {answers[previewAnswer]}
+                        </strong>
+                    </div>
+                    <ReviewImpact
+                        outcome={previewOutcome}
+                        testIdPrefix="pending-panel"
+                    />
+                    <div className={styles.actions}>
+                        <button
+                            type="button"
+                            className={styles.primary}
+                            disabled={previewOutcome === null}
+                            onClick={() => onAnswer(previewAnswer)}
+                            data-testid="pending-record-answer"
+                        >
+                            <ReviewIcon name="record" />
+                            <span>Record answer</span>
+                        </button>
+                        <p className={styles.hint}>Nothing is recorded yet.</p>
+                    </div>
+                </>
+            )}
+            {step === 0 && handoff}
+            {step === 0 && onStartCorrection && (
+                <div className={styles.actionRow}>
                     <button
-                        key={answer}
                         type="button"
-                        onClick={() => onAnswer(answer)}
-                        data-testid={`pending-answer-${answer}`}
-                    >
-                        <span>Answer</span>
-                        <strong>{answers[answer]}</strong>
-                    </button>
-                ))}
-            </div>
-            <div className={styles.actions}>
-                {onStartCorrection && (
-                    <button
-                        type="button"
-                        className={styles.button}
+                        className={styles.textButton}
                         onClick={onStartCorrection}
+                        aria-label="Correct question"
                         data-testid="pending-correct"
                     >
-                        Correct question
+                        <ReviewIcon name="edit" />
+                        <span>Correct</span>
                     </button>
-                )}
-            </div>
+                </div>
+            )}
             <div className={styles.footer}>
                 <button
                     type="button"
-                    className={styles.text}
+                    className={styles.textButton}
                     onClick={onDiscard}
+                    aria-label="Discard question"
                     data-testid="pending-panel-discard"
                 >
-                    Discard question
+                    <ReviewIcon name="trash" />
+                    <span>Discard</span>
                 </button>
                 <button
                     type="button"
-                    className={styles.text}
+                    className={styles.textButton}
                     onClick={onClose}
+                    aria-label="Back to map"
                     data-testid="pending-panel-close"
                 >
-                    Back to map
+                    <ReviewIcon name="back" />
+                    <span>Map</span>
                 </button>
             </div>
         </div>

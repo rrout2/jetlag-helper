@@ -1342,6 +1342,7 @@ async function answerPending(
 ) {
     await openPending(page, action.index);
     await page.getByTestId(`pending-answer-${action.answer}`).click();
+    await page.getByTestId("pending-record-answer").click();
     await page.getByTestId("answer-summary").waitFor();
     await page.locator(PANEL).waitFor({ state: "detached" });
 }

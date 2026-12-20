@@ -14,8 +14,11 @@ import {
     describeQuestion,
 } from "../../utils/shareMessages";
 import type { MapStyleId } from "../../utils/mapStyles";
+import PanelIcon from "../PanelIcon";
 import panelStyles from "../SeekerPanel/panel.module.css";
 import TextHandoff from "../TextHandoff/TextHandoff";
+import type { HiderStep } from "./hiderQuestionUi";
+import HiderIcon from "./HiderIcon";
 import styles from "./Hider.module.css";
 import {
     basemapLabel,
@@ -37,11 +40,16 @@ export type HiderQuestionPanelProps = {
     isPlacing: boolean;
     locationStatus: LocationStatus;
     crosshairMode: boolean;
+    /** The phone placement bar replaces the location body while true. */
+    placementActive: boolean;
+    screen: HiderStep;
     onStartPlacement: () => void;
     onConfirmPlacement: () => void;
     onCancelPlacement: () => void;
     onAdjustPlacement: () => void;
     onClearLocation: () => void;
+    onAnswerManually: () => void;
+    onChangeAnswer: () => void;
     onSelectAnswer: (answer: QuestionAnswer) => void;
     onConfirmAnswer: () => void;
     mapStyle: MapStyleId;
@@ -55,7 +63,10 @@ export function QuestionDetails({
     const question = finalized.question;
     return (
         <section className={styles.section} data-testid="hider-question-details">
-            <h2 className={styles.sectionHeading}>Question details</h2>
+            <h2 className={styles.sectionHeading}>
+                <PanelIcon name={question.kind} />
+                Question details
+            </h2>
             <strong className={styles.questionTitle}>{description.title}</strong>
             {description.lines.map((line) => (
                 <p
@@ -110,6 +121,7 @@ export function PinSection({
     onCancelPlacement,
     onAdjustPlacement,
     onClearLocation,
+    onAnswerManually,
 }: Pick<
     HiderQuestionPanelProps,
     | "hiderLocation"
@@ -123,6 +135,7 @@ export function PinSection({
     | "onCancelPlacement"
     | "onAdjustPlacement"
     | "onClearLocation"
+    | "onAnswerManually"
 >) {
     const status = hiderPinStatus(
         hiderLocation,
@@ -131,9 +144,24 @@ export function PinSection({
         isPlacing,
         locationStatus
     );
+    const offerManual = hiderLocation === null;
+    const manualButton = offerManual ? (
+        <button
+            type="button"
+            className={`${panelStyles.button} ${styles.actionButton}`}
+            onClick={onAnswerManually}
+            data-testid="hider-answer-manually"
+        >
+            <HiderIcon name="edit" />
+            Answer manually
+        </button>
+    ) : null;
     return (
         <section className={styles.section} data-testid="hider-pin-section">
-            <h2 className={styles.sectionHeading}>Hider location · private</h2>
+            <h2 className={styles.sectionHeading}>
+                <HiderIcon name="pin" />
+                Hider location · private
+            </h2>
             <div
                 className={styles.pinStatus}
                 data-testid="hider-pin-status"
@@ -154,48 +182,54 @@ export function PinSection({
                 <div className={styles.pinActions}>
                     <button
                         type="button"
-                        className={panelStyles.button}
+                        className={`${panelStyles.button} ${styles.actionButton}`}
                         disabled={candidate === null}
                         onClick={onConfirmPlacement}
                         data-testid="hider-confirm-pin"
                     >
+                        <HiderIcon name="check" />
                         Confirm pin
                     </button>
                     {crosshairMode && candidate !== null && (
                         <button
                             type="button"
-                            className={panelStyles.button}
+                            className={`${panelStyles.button} ${styles.actionButton}`}
                             onClick={onAdjustPlacement}
                             data-testid="hider-adjust-pin"
                         >
+                            <HiderIcon name="edit" />
                             Adjust on map
                         </button>
                     )}
                     <button
                         type="button"
-                        className={panelStyles.text}
+                        className={`${panelStyles.text} ${styles.actionButton}`}
                         onClick={onCancelPlacement}
                         data-testid="hider-cancel-pin"
                     >
+                        <HiderIcon name="close" />
                         Cancel pin
                     </button>
+                    {manualButton}
                 </div>
             ) : hiderLocation ? (
                 <div className={styles.pinActions}>
                     <button
                         type="button"
-                        className={panelStyles.button}
+                        className={`${panelStyles.button} ${styles.actionButton}`}
                         onClick={onStartPlacement}
                         data-testid="hider-correct-pin"
                     >
+                        <HiderIcon name="edit" />
                         Correct pin
                     </button>
                     <button
                         type="button"
-                        className={panelStyles.text}
+                        className={`${panelStyles.text} ${styles.actionButton}`}
                         onClick={onClearLocation}
                         data-testid="hider-clear-pin"
                     >
+                        <HiderIcon name="close" />
                         Clear pin
                     </button>
                 </div>
@@ -203,19 +237,96 @@ export function PinSection({
                 <div className={styles.pinActions}>
                     <button
                         type="button"
-                        className={panelStyles.button}
+                        className={`${panelStyles.button} ${styles.actionButton}`}
                         onClick={onStartPlacement}
                         data-testid="hider-set-pin"
                     >
-                        Set Hider location
+                        <HiderIcon name="pin" />
+                        Set location
                     </button>
+                    {manualButton}
                 </div>
             )}
             <p className={styles.privateNote}>
-                Only a confirmed pin is used for map assistance. It stays on this
-                device and is never included in the reply or links.
+                Private · stays on this device and never enters the reply.
             </p>
         </section>
+    );
+}
+
+export function LocationSummary({
+    hiderLocation,
+    onStartPlacement,
+    onClearLocation,
+}: Pick<
+    HiderQuestionPanelProps,
+    "hiderLocation" | "onStartPlacement" | "onClearLocation"
+>) {
+    if (hiderLocation === null) {
+        return (
+            <div className={styles.locationSummary} data-testid="hider-location-summary">
+                <div
+                    className={styles.pinStatus}
+                    data-testid="hider-pin-status"
+                    data-pin-state="none"
+                    aria-live="polite"
+                >
+                    <span className={styles.pinStateLabel}>
+                        <HiderIcon name="pin" />
+                        No Hider location saved
+                    </span>
+                </div>
+                <div className={styles.summaryActions}>
+                    <button
+                        type="button"
+                        className={`${panelStyles.text} ${styles.actionButton}`}
+                        onClick={onStartPlacement}
+                        data-testid="hider-set-pin"
+                    >
+                        <HiderIcon name="pin" />
+                        Set location
+                    </button>
+                </div>
+            </div>
+        );
+    }
+    return (
+        <div className={styles.locationSummary} data-testid="hider-location-summary">
+            <div
+                className={styles.pinStatus}
+                data-testid="hider-pin-status"
+                data-pin-state="confirmed"
+                aria-live="polite"
+            >
+                <span className={styles.pinStateLabel}>
+                    <HiderIcon name="pin" />
+                    Confirmed Hider pin
+                </span>
+                <span className={styles.coordLine} data-testid="hider-pin-coords">
+                    {formatClueCoordinates(hiderLocation)}
+                </span>
+            </div>
+            <div className={styles.summaryActions}>
+                <button
+                    type="button"
+                    className={`${panelStyles.text} ${styles.actionButton}`}
+                    onClick={onStartPlacement}
+                    data-testid="hider-correct-pin"
+                >
+                    <HiderIcon name="edit" />
+                    Correct pin
+                </button>
+                <button
+                    type="button"
+                    className={`${panelStyles.text} ${styles.actionButton}`}
+                    onClick={onClearLocation}
+                    data-testid="hider-clear-pin"
+                >
+                    <HiderIcon name="close" />
+                    Clear pin
+                </button>
+            </div>
+        </div>
     );
 }
 
@@ -274,8 +385,7 @@ export function AssistanceSection({
                 </div>
             )}
             <p className={panelStyles.hint}>
-                Suggestions are advisory. Placing a pin or choosing an option never
-                confirms an answer.
+                Advisory only · choosing never confirms an answer.
             </p>
         </section>
     );
@@ -330,7 +440,10 @@ export function AnswerSection({
                             data-suggested={suggested ? "true" : "false"}
                             data-confirmed={confirmed ? "true" : "false"}
                         >
-                            <strong>{option.label}</strong>
+                            <span className={styles.optionLabel}>
+                                <HiderIcon name={option.answer === "keep" ? "check" : "close"} />
+                                <strong>{option.label}</strong>
+                            </span>
                             <span className={styles.answerState}>
                                 {badges.join(" · ")}
                             </span>
@@ -352,17 +465,18 @@ export function AnswerSection({
                         </span>
                     </>
                 ) : (
-                    "No confirmed answer yet. Confirm the answer shown before sharing."
+                    "No confirmed answer yet. Confirm before sharing."
                 )}
             </p>
             <div className={styles.confirmRow}>
                 <button
                     type="button"
-                    className={styles.confirmButton}
-                    disabled={answerState.selected === null || approval !== null}
+                    className={`${styles.confirmButton} ${styles.actionButton}`}
+                    disabled={answerState.selected === null}
                     onClick={onConfirmAnswer}
                     data-testid="hider-confirm-answer"
                 >
+                    <HiderIcon name="check" />
                     Confirm answer
                 </button>
             </div>
@@ -372,8 +486,7 @@ export function AnswerSection({
                     role="status"
                     data-testid="hider-suggestion-changed"
                 >
-                    The suggestion changed, but your confirmed answer stays unchanged
-                    until you choose and confirm a revision.
+                    Suggestion changed · confirmed answer unchanged.
                 </p>
             )}
         </section>
@@ -383,29 +496,54 @@ export function AnswerSection({
 export function ShareSection({
     finalized,
     approval,
-}: Pick<HiderQuestionPanelProps, "finalized" | "approval">) {
+    suggestionChanged,
+    onChangeAnswer,
+}: Pick<
+    HiderQuestionPanelProps,
+    "finalized" | "approval" | "suggestionChanged" | "onChangeAnswer"
+>) {
+    if (!approval) return null;
     return (
         <section className={styles.section} data-testid="hider-share-section">
-            <h2 className={styles.sectionHeading}>Share answer</h2>
-            {!approval && (
-                <p className={panelStyles.hint} data-testid="hider-share-hint">
-                    Confirm your answer before sharing or copying it.
+            <h2 className={styles.sectionHeading}>
+                <HiderIcon name="share" />
+                Share answer
+            </h2>
+            <p
+                className={styles.confirmedText}
+                data-testid="hider-confirmed-answer"
+                data-confirmed={approval.answer}
+                aria-live="polite"
+            >
+                Confirmed answer:{" "}
+                <span className={styles.confirmedTextStrong}>
+                    {hiderAnswerLabel(finalized.question.kind, approval.answer)}
+                </span>
+            </p>
+            {suggestionChanged && (
+                <p
+                    className={panelStyles.hint}
+                    role="status"
+                    data-testid="hider-suggestion-changed"
+                >
+                    Suggestion changed · confirmed answer unchanged.
                 </p>
             )}
             <TextHandoff
-                shareKey={approval
-                    ? `${finalized.reference}:${approval.answer}`
-                    : null}
+                shareKey={`${finalized.reference}:${approval.answer}`}
                 shareLabel="Share answer"
-                disabled={!approval}
-                prepare={() => {
-                    if (!approval) {
-                        throw new Error("Confirm answer before sharing.");
-                    }
-                    return buildAnswerMessage(finalized, approval.answer);
-                }}
+                prepare={() => buildAnswerMessage(finalized, approval.answer)}
                 testId="hider-answer-handoff"
             />
+            <button
+                type="button"
+                className={`${panelStyles.button} ${styles.changeAnswer}`}
+                onClick={onChangeAnswer}
+                data-testid="hider-change-answer"
+            >
+                <HiderIcon name="edit" />
+                Change answer
+            </button>
         </section>
     );
 }

@@ -39,6 +39,7 @@ import HiderQuestionPanel from "./HiderQuestionPanel";
 import {
     crosshairPlacementCopy,
     hiderQuestionPinState,
+    type HiderStep,
 } from "./hiderQuestionUi";
 import styles from "./Hider.module.css";
 
@@ -86,6 +87,10 @@ export default function HiderQuestionPage({ link }: HiderQuestionPageProps) {
         locationStatus,
         startPlacement: startLocationPlacement,
     } = location;
+    const [screen, setScreen] = useState<HiderStep>(() =>
+        hiderLocation !== null ? "answer" : "location"
+    );
+    const returnScreenRef = useRef<HiderStep | null>(null);
 
     // With no saved point, offer a fresh device location once per question
     // link. Manual placement is available immediately while it is pending.
@@ -156,6 +161,57 @@ export default function HiderQuestionPage({ link }: HiderQuestionPageProps) {
         location,
     });
 
+    const startLocationChange = useCallback(() => {
+        if (screen !== "location") {
+            returnScreenRef.current = screen;
+            setScreen("location");
+        }
+        startPlacement();
+    }, [screen, startPlacement]);
+
+    const confirmLocation = useCallback(() => {
+        if (candidate === null) return;
+        const destination = returnScreenRef.current ?? "answer";
+        returnScreenRef.current = null;
+        confirmPlacement();
+        setScreen(destination);
+    }, [candidate, confirmPlacement]);
+
+    const cancelLocation = useCallback(() => {
+        const destination = returnScreenRef.current ?? "answer";
+        returnScreenRef.current = null;
+        cancelPlacement();
+        setScreen(destination);
+    }, [cancelPlacement]);
+
+    const confirmCrosshairLocation = useCallback(() => {
+        const destination = returnScreenRef.current ?? "answer";
+        returnScreenRef.current = null;
+        confirmCrosshair();
+        setScreen(destination);
+    }, [confirmCrosshair]);
+
+    const cancelCrosshairLocation = useCallback(() => {
+        if (adjustingPin) {
+            cancelCrosshair();
+            return;
+        }
+        const destination = returnScreenRef.current ?? "answer";
+        returnScreenRef.current = null;
+        cancelCrosshair();
+        setScreen(destination);
+    }, [adjustingPin, cancelCrosshair]);
+
+    const answerManually = useCallback(() => {
+        returnScreenRef.current = null;
+        cancelPlacement();
+        setScreen("answer");
+    }, [cancelPlacement]);
+
+    const changeAnswer = useCallback(() => {
+        setScreen("answer");
+    }, []);
+
     const selectAnswer = useCallback((answer: "keep" | "exclude") => {
         setAnswerState((current) => selectHiderAnswer(current, answer));
     }, []);
@@ -171,6 +227,7 @@ export default function HiderQuestionPage({ link }: HiderQuestionPageProps) {
             answer: selected,
             suggestion: assistance.suggestion,
         });
+        setScreen("share");
     }, [answerState.selected, assistance.suggestion, finalized.reference]);
 
     const approval = hiderAnswerApproval(answerState, finalized.reference);
@@ -189,8 +246,8 @@ export default function HiderQuestionPage({ link }: HiderQuestionPageProps) {
     const placement: PanelPlacement | null = showCrosshair
         ? {
               ...crosshairPlacementCopy(adjustingPin),
-              onConfirm: confirmCrosshair,
-              onCancel: cancelCrosshair,
+              onConfirm: confirmCrosshairLocation,
+              onCancel: cancelCrosshairLocation,
           }
         : null;
 
@@ -200,6 +257,8 @@ export default function HiderQuestionPage({ link }: HiderQuestionPageProps) {
         hiderLocation,
         locationStatus
     );
+    const activeScreen: HiderStep =
+        screen === "share" && approval === null ? "answer" : screen;
 
     return (
         <div
@@ -273,11 +332,15 @@ export default function HiderQuestionPage({ link }: HiderQuestionPageProps) {
                             isPlacing={isPlacing}
                             locationStatus={locationStatus}
                             crosshairMode={crosshairMode}
-                            onStartPlacement={startPlacement}
-                            onConfirmPlacement={confirmPlacement}
-                            onCancelPlacement={cancelPlacement}
+                            placementActive={showCrosshair}
+                            screen={activeScreen}
+                            onStartPlacement={startLocationChange}
+                            onConfirmPlacement={confirmLocation}
+                            onCancelPlacement={cancelLocation}
                             onAdjustPlacement={adjustPlacement}
                             onClearLocation={clearLocation}
+                            onAnswerManually={answerManually}
+                            onChangeAnswer={changeAnswer}
                             onSelectAnswer={selectAnswer}
                             onConfirmAnswer={confirmAnswer}
                             mapStyle={mapStyle}

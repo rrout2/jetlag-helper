@@ -19,6 +19,8 @@ export type QuestionOverlaysProps = {
     matchingRegion: Area | null;
     matchingOutcomeArea: Area | null;
     pendingArea: Area | null;
+    /** Actual map effect of an answer being reviewed before it is recorded. */
+    answerPreviewArea: Area | null;
     inspectedClueArea: Area | null;
     thermometerOutcomeArea: Area | null;
     thermometerSideAreas: ThermometerSides | null;
@@ -57,6 +59,7 @@ export default function QuestionOverlays({
     matchingRegion,
     matchingOutcomeArea,
     pendingArea,
+    answerPreviewArea,
     inspectedClueArea,
     thermometerOutcomeArea,
     thermometerSideAreas,
@@ -88,6 +91,14 @@ export default function QuestionOverlays({
                 areaSource("matching-outcome-preview", matchingOutcomeArea, OUTCOME_COLOR, 0.28, 2)}
             {panelView === "pending" && pendingArea &&
                 areaSource("pending-question-area", pendingArea, PENDING_COLOR, 0.16, 2.5)}
+            {answerPreviewArea &&
+                areaSource(
+                    "answer-preview-outcome",
+                    answerPreviewArea,
+                    OUTCOME_COLOR,
+                    0.24,
+                    2
+                )}
             {inspectedClueArea &&
                 areaSource("inspected-clue-area", inspectedClueArea, INSPECTED_CLUE_COLOR, 0.14, 3)}
             {thermometerSideAreas && panelView === "thermometer" && (

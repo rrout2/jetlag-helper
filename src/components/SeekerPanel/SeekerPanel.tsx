@@ -129,7 +129,7 @@ export default function SeekerPanel({
                     </button>
                 </div>
             </header>
-            {placement ? (
+            {placement && (
                 <div className={styles.body} data-testid="placement-bar">
                     <p className={styles.placementDirection}>{placement.direction}</p>
                     <div className={styles.placementActions}>
@@ -151,9 +151,11 @@ export default function SeekerPanel({
                         </button>
                     </div>
                 </div>
-            ) : (
-                !collapsed && <div className={styles.body}>{children}</div>
             )}
+            {/* Preserve the current step across map picks and sheet collapse. */}
+            <div className={styles.body} hidden={!!placement || collapsed}>
+                {children}
+            </div>
         </section>
     );
 }

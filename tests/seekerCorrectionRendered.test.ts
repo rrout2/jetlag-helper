@@ -5,6 +5,7 @@ import { buildAnswerLink } from "../src/utils/shareLinks.ts";
 import { deployedUrl } from "./exchangeHarness.ts";
 import {
     advance,
+    advanceRadarToPreview,
     askRadarShare,
     assertSameDocument,
     dismissReview,
@@ -34,6 +35,7 @@ test("correction before and after replacement mints new references, retires old 
         await advance(page);
         await page.getByTestId("radar-radius").fill("2.5");
         await advance(page);
+        await advanceRadarToPreview(page);
         await page.getByTestId("radar-replace-pending").click();
         await advance(page);
         await page.getByTestId("pending-replacement-notice").waitFor();
@@ -88,6 +90,7 @@ test("correction before and after replacement mints new references, retires old 
         await advance(page);
         await page.getByTestId("radar-radius").fill("3");
         await advance(page);
+        await advanceRadarToPreview(page);
         await page.getByTestId("radar-replace-pending").click();
         await advance(page);
         await page.getByTestId("pending-replacement-notice").waitFor();

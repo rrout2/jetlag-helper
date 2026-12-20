@@ -1,0 +1,238 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { Page } from "playwright-core";
+
+import { buildAnswerLink } from "../src/utils/shareLinks.ts";
+import { deployedUrl } from "./exchangeHarness.ts";
+import { advance } from "./seekerRenderedHelpers.ts";
+import { launchPage } from "./thermometerHost.ts";
+
+const CENTER = { latitude: 37.7749, longitude: -122.4194 };
+const REFERENCE = "11111111-1111-4111-8111-111111111111";
+
+function pendingGame() {
+    const question = {
+        kind: "radar" as const,
+        center: CENTER,
+        radiusMiles: 1,
+    };
+    return {
+        version: 2,
+        clues: [],
+        pendingQuestions: [{
+            id: REFERENCE,
+            askedAt: "2026-01-01T00:00:00.000Z",
+            question,
+            finalized: { reference: REFERENCE, question },
+        }],
+    };
+}
+
+async function seedGame(page: Page) {
+    await page.context().addInitScript((state) => {
+        if (sessionStorage.getItem("__guided-answer-seeded")) return;
+        localStorage.setItem("jetlag-helper-state", JSON.stringify(state));
+        sessionStorage.setItem("__guided-answer-seeded", "1");
+    }, pendingGame());
+    await page.reload();
+    await page.locator(".mapboxgl-canvas").waitFor();
+    await advance(page);
+}
+
+async function storedGame(page: Page) {
+    return page.evaluate(() => {
+        const raw = localStorage.getItem("jetlag-helper-state");
+        return raw
+            ? JSON.parse(raw) as {
+                  clues: unknown[];
+                  pendingQuestions: Array<{ id: string }>;
+              }
+            : null;
+    });
+}
+
+async function assertNoHorizontalScroll(page: Page, testId: string) {
+    const metrics = await page.evaluate((id) => {
+        const sheet = document.querySelector('[data-testid="clue-panel-body"]');
+        const root = document.querySelector(`[data-testid="${id}"]`);
+        if (!sheet || !root) return null;
+        const bounds = sheet.getBoundingClientRect();
+        const overflowing = Array.from(root.querySelectorAll("*"))
+            .filter((element) => {
+                const rect = element.getBoundingClientRect();
+                return rect.left < bounds.left - 1 || rect.right > bounds.right + 1;
+            })
+            .map((element) => element.tagName);
+        return {
+            documentWidth: document.documentElement.scrollWidth,
+            viewportWidth: window.innerWidth,
+            sheetScrollWidth: sheet.scrollWidth,
+            sheetClientWidth: sheet.clientWidth,
+            overflowing,
+        };
+    }, testId);
+    assert.ok(metrics, "expected the open panel to be rendered");
+    assert.equal(metrics.documentWidth <= metrics.viewportWidth, true);
+    assert.equal(metrics.sheetScrollWidth <= metrics.sheetClientWidth + 1, true);
+    assert.deepEqual(metrics.overflowing, []);
+}
+
+test("pending manual answer previews the real map effect before recording at 320px", { timeout: 60_000 }, async () => {
+    const device = await launchPage({
+        viewport: { width: 320, height: 568 },
+        geolocation: { mode: "fixed", point: CENTER },
+    });
+    const page = device.page;
+    try {
+        await seedGame(page);
+        await page.getByTestId("pending-indicator").click();
+        await advance(page);
+        await page.getByTestId("pending-open").first().click();
+        await advance(page);
+        await page.getByTestId("pending-panel").waitFor();
+        await assertNoHorizontalScroll(page, "pending-panel");
+
+        await page.getByTestId("pending-answer-exclude").click();
+        await advance(page);
+        assert.equal(await page.getByTestId("pending-panel").count(), 1);
+        assert.match(await page.getByTestId("pending-panel").innerText(), /2\/2/);
+        await assertNoHorizontalScroll(page, "pending-panel");
+        assert.match(
+            await page.getByTestId("pending-panel-impact").innerText(),
+            /eliminated/
+        );
+        assert.match(
+            await page.getByTestId("pending-panel-remaining").innerText(),
+            /of the city remains/
+        );
+        assert.equal(
+            await page
+                .locator("[data-answer-preview]")
+                .first()
+                .getAttribute("data-answer-preview"),
+            "exclude"
+        );
+        assert.equal(
+            await page
+                .locator("[data-answer-preview]")
+                .first()
+                .getAttribute("data-answer-preview-source"),
+            "pending"
+        );
+        const previewed = await storedGame(page);
+        assert.equal(previewed?.clues.length, 0);
+        assert.equal(previewed?.pendingQuestions.length, 1);
+
+        // Editing the earlier choice keeps the selection and previews again.
+        await page.getByRole("button", { name: "Edit Answer", exact: true }).click();
+        await advance(page);
+        assert.equal(
+            await page.getByTestId("pending-answer-exclude").getAttribute("aria-pressed"),
+            "true"
+        );
+        await page.getByTestId("pending-answer-keep").click();
+        await advance(page);
+        assert.equal(
+            await page
+                .locator("[data-answer-preview]")
+                .first()
+                .getAttribute("data-answer-preview"),
+            "keep"
+        );
+        assert.match(
+            await page.getByTestId("pending-panel-impact").innerText(),
+            /93% of the possible area eliminated/
+        );
+
+        await page.getByTestId("pending-record-answer").click();
+        await advance(page);
+        await page.getByTestId("answer-summary").waitFor();
+        const recorded = await storedGame(page);
+        assert.equal(recorded?.clues.length, 1);
+        assert.equal(recorded?.pendingQuestions.length, 0);
+        assert.match(await page.getByTestId("nav-clues").innerText(), /Clues\s*1/);
+
+        await page.getByTestId("answer-summary-undo").click();
+        await advance(page);
+        const undone = await storedGame(page);
+        assert.equal(undone?.clues.length, 0);
+        assert.equal(undone?.pendingQuestions[0]?.id, REFERENCE);
+    } finally {
+        await device.context.close();
+        await device.browser.close();
+    }
+});
+
+test("incoming answer review previews the real map effect before recording at 320px", { timeout: 60_000 }, async () => {
+    const device = await launchPage({
+        viewport: { width: 320, height: 568 },
+        geolocation: { mode: "fixed", point: CENTER },
+    });
+    const page = device.page;
+    try {
+        await seedGame(page);
+        const answerLink = deployedUrl(
+            buildAnswerLink({ reference: REFERENCE, answer: "keep" })
+        ).href;
+        await page.evaluate((href) => {
+            window.location.href = href;
+        }, answerLink);
+        await page.getByTestId("answer-review-panel").waitFor();
+        await advance(page);
+        assert.equal(await page.getByTestId("answer-review-panel").count(), 1);
+        assert.match(
+            await page.getByTestId("answer-review-question").innerText(),
+            /Center: 37\.77490, -122\.41940[\s\S]*Radius: 1 mile/
+        );
+        assert.match(
+            await page.getByTestId("answer-review-answer").innerText(),
+            /Yes, inside/
+        );
+        assert.match(
+            await page.getByTestId("answer-review-impact").innerText(),
+            /eliminated/
+        );
+        assert.match(
+            await page.getByTestId("answer-review-remaining").innerText(),
+            /of the city remains/
+        );
+        assert.equal(
+            await page
+                .locator("[data-answer-preview]")
+                .first()
+                .getAttribute("data-answer-preview"),
+            "keep"
+        );
+        assert.equal(
+            await page
+                .locator("[data-answer-preview]")
+                .first()
+                .getAttribute("data-answer-preview-source"),
+            "review"
+        );
+        assert.equal((await storedGame(page))?.clues.length, 0);
+        await assertNoHorizontalScroll(page, "answer-review-panel");
+
+        // The editable trail can go back without recording anything.
+        await page.getByRole("button", { name: "Edit Question", exact: true }).click();
+        await advance(page);
+        assert.equal(await page.getByTestId("answer-review-record").count(), 0);
+        assert.match(await page.getByTestId("answer-review-panel").innerText(), /1\/3/);
+        await page.getByTestId("answer-review-next").click();
+        await advance(page);
+        await page.getByTestId("answer-review-next").click();
+        await advance(page);
+        assert.equal(await page.getByTestId("answer-review-record").count(), 1);
+
+        await page.getByTestId("answer-review-record").click();
+        await advance(page);
+        await page.getByTestId("answer-summary").waitFor();
+        const recorded = await storedGame(page);
+        assert.equal(recorded?.clues.length, 1);
+        assert.equal(recorded?.pendingQuestions.length, 0);
+        assert.equal(await page.getByTestId("answer-summary").getAttribute("data-answer"), "keep");
+    } finally {
+        await device.context.close();
+        await device.browser.close();
+    }
+});

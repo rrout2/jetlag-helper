@@ -306,6 +306,21 @@ test("Seeker pending queue keeps exact references across multiple questions, man
         );
         await page.getByTestId("pending-answer-exclude").click();
         await advance(page);
+        // Choosing an answer previews its real map effect without recording.
+        await page.getByTestId("pending-panel-impact").waitFor();
+        assert.equal(await page.getByTestId("answer-summary").count(), 0);
+        assert.equal(
+            await page.getByTestId("pending-indicator").getAttribute("data-pending-count"),
+            "2",
+            "previewing an answer leaves the awaiting question untouched"
+        );
+        assert.match(await page.getByTestId("nav-clues").innerText(), /Clues\s*0/);
+        assert.equal(
+            await page.locator("[data-answer-preview]").first().getAttribute("data-answer-preview"),
+            "exclude"
+        );
+        await page.getByTestId("pending-record-answer").click();
+        await advance(page);
         await page.getByTestId("answer-summary").waitFor();
         assert.equal(
             await page.getByTestId("answer-summary").getAttribute("data-answer"),

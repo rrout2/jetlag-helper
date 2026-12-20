@@ -1,4 +1,5 @@
-import { useRef } from "react";
+import PreviewActions from "../GuidedQuestion/PreviewActions";
+import { useEffect, useRef, useState } from "react";
 import { parseRadarRadius, type Clue, type CluePoint } from "../../utils/clues";
 import {
     QUESTION_KIND_LABELS,
@@ -14,10 +15,23 @@ import type {
 } from "../../utils/questionOutcome";
 import type { PendingQuestion } from "../../utils/pendingQuestions";
 import { PendingList } from "../SeekerPanel/PendingPanel";
+import { GuidedStep } from "../GuidedStep";
+import ActionIcon from "../GuidedQuestion/ActionIcon";
+import {
+    RADAR_STEP_IDS,
+    guidedStepIndex,
+    nextRadarStepAfterOrigin,
+    nextRadarStepAfterRadius,
+    radarPrompt,
+    radarStepLabels,
+    type RadarStepId,
+} from "../GuidedQuestion/steps";
 import { formatRemainingPercent } from "../RemainingAreaBadge/RemainingAreaBadge";
 import styles from "../SeekerPanel/panel.module.css";
+import guided from "../GuidedQuestion/GuidedQuestion.module.css";
 
 export type CluePanelProps = {
+    handoff?: React.ReactNode;
     view: "radar" | "clues";
     clues: readonly Clue[];
     /** Answered clues newest first, with their chronological impact. */
@@ -159,11 +173,42 @@ function RadiusEdit({ clue, name, onUpdateClue }: {
 
 function RadarForm(props: CluePanelProps) {
     const customRadius = useRef<HTMLInputElement>(null);
+    const [step, setStep] = useState<RadarStepId>("radius");
+    const previousPlacing = useRef(props.isPlacingRadar);
+    const previousCenter = useRef(props.radarCenter);
     const radius = parseRadarRadius(props.radarRadius);
     const radiusError = props.radarRadius.trim() !== "" && radius === null;
+    const editing = props.editedRadar !== null;
+    const correcting = props.correctingPending === true;
     const canSave = props.radarCenter !== null && !props.isPlacingRadar &&
-        radius !== null && (props.editedRadar !== null || props.preview !== null);
+        radius !== null && (editing || props.preview !== null);
     const selected = PRESETS.some(([preset]) => preset === radius) ? radius : null;
+    const currentIndex = guidedStepIndex(RADAR_STEP_IDS, step);
+    const prompt = radarPrompt(step);
+
+    useEffect(() => {
+        const wasPlacing = previousPlacing.current;
+        const oldCenter = previousCenter.current;
+        previousPlacing.current = props.isPlacingRadar;
+        previousCenter.current = props.radarCenter;
+        if (wasPlacing && !props.isPlacingRadar) {
+            if (
+                props.crosshairMode &&
+                props.radarCenter !== null &&
+                props.radarCenter !== oldCenter
+            ) {
+                setStep((current) =>
+                    current === "origin" ? nextRadarStepAfterOrigin() : current);
+            }
+            return;
+        }
+    }, [
+        props.isPlacingRadar,
+        props.crosshairMode,
+        props.radarCenter,
+        props.editedRadar,
+        props.correctingPending,
+    ]);
 
     function cancelPick() {
         if (props.isPlacingRadar) props.onRadarPlacementChange(false);
@@ -173,104 +218,245 @@ function RadarForm(props: CluePanelProps) {
         cancelPick();
         props.onUseLocation();
     }
+    function confirmCenter() {
+        if (props.radarCenter !== null && !props.isPlacingRadar) {
+            setStep(nextRadarStepAfterOrigin());
+        }
+    }
+    function selectPreset(value: number) {
+        if (props.isPlacingRadar) return;
+        props.onRadarRadiusChange(String(value));
+        setStep(nextRadarStepAfterRadius());
+    }
+    function continueRadius() {
+        if (
+            radius !== null &&
+            !props.isPlacingRadar
+        ) {
+            setStep(nextRadarStepAfterRadius());
+        }
+    }
     function save(answer: Clue["answer"]) {
         if (canSave) props.onSaveRadar(answer);
     }
 
+    let direction: string;
+    if (props.isPlacingRadar) {
+        direction = props.crosshairMode
+            ? "Move the map under the crosshair, then confirm."
+            : editing || correcting
+                ? "Click the map to pin the corrected center."
+                : "Click the map to pin the center.";
+    } else if (step === "origin") {
+        if (props.radarCenter !== null) {
+            direction = "Center pinned. Confirm location to continue.";
+        } else if (correcting) {
+            direction = "Correct the awaiting question. Confirm or re-pin its center.";
+        } else if (editing) {
+            direction = "Confirm or re-pin the recorded center.";
+        } else {
+            direction = "Pick a center on the map or use your location.";
+        }
+    } else {
+        direction = "";
+    }
+
+    const previewQuestion = radius === null
+        ? "Complete the radius first."
+        : `Is the Hider within ${radius} mi of the center?`;
+
     return (
-        <div data-testid="radar-form">
-            <p className={styles.direction} data-testid="radar-directions">
-                {props.correctingPending
-                    ? props.isPlacingRadar
-                        ? props.crosshairMode
-                            ? "Move the map under the crosshair, then confirm."
-                            : "Click the map to pin the corrected center."
-                        : "Correct the awaiting question. The original stays open until you replace it."
-                    : props.isPlacingRadar
-                        ? props.crosshairMode
-                            ? "Move the map under the crosshair, then confirm."
-                            : "Click the map to pin the center."
-                        : props.radarCenter ? "Center pinned. Check the radius before saving."
-                            : "Pick a center on the map or use your location."}
-            </p>
-            <div className={styles.center} data-testid="radar-center-status">
-                <span>Center</span>
-                {props.radarCenter ? (
-                    <span className={styles.coords}>
-                        {coords(props.radarCenter)} <em>lat, lng</em>
-                    </span>
-                ) : <em>not pinned</em>}
-            </div>
-            <div className={styles.actions}>
-                <button type="button" className={styles.button}
-                    aria-pressed={props.isPlacingRadar}
-                    onClick={() => props.onRadarPlacementChange(true)}
-                    data-testid="radar-pick-map">
-                    {props.isPlacingRadar ? "Pick on map…" : props.radarCenter ? "Re-pin" : "Pick on map"}
-                </button>
-                <button type="button" className={styles.button} disabled={!props.canUseLocation}
-                    onClick={useLocation} data-testid="radar-use-location">
-                    Use my location
-                </button>
-                {props.isPlacingRadar && props.crosshairMode && (
-                    <button type="button" className={styles.button}
-                        onClick={props.onConfirmCrosshair}
-                        data-testid="radar-confirm-crosshair">Confirm center</button>
-                )}
-                {props.isPlacingRadar && (
-                    <button type="button" className={styles.text} onClick={cancelPick}
-                        data-testid="radar-cancel-pick">Cancel pick</button>
-                )}
-            </div>
-            <p className={styles.hint} aria-live="polite"
-                data-testid="radar-location-status"
-                data-status={props.locationStatus}>
-                {locationText(props.locationStatus, props.radarCenter !== null)}
-            </p>
-            {!props.isPlacingRadar && (
-                <>
+        <div
+            className={guided.root}
+            data-testid="radar-form"
+            data-guided-step={step}
+        >
+            <GuidedStep
+                steps={radarStepLabels()}
+                current={currentIndex}
+                onStep={(index) => {
+                    const next = RADAR_STEP_IDS[index];
+                    if (next) setStep(next);
+                }}
+                prompt={prompt}
+            />
+            {step === "origin" && <>
+                <p className={styles.direction} data-testid="radar-directions">
+                    {direction}
+                </p>
+                <div className={guided.summary} data-testid="radar-center-status">
+                    <div className={guided.summaryRow}>
+                        <span>Center</span>
+                        {props.radarCenter ? (
+                            <span className={guided.coords}>
+                                {coords(props.radarCenter)} <em>lat, lng</em>
+                            </span>
+                        ) : <em>not pinned</em>}
+                    </div>
+                </div>
+                <p
+                    className={styles.hint}
+                    aria-live="polite"
+                    data-testid="radar-location-status"
+                    data-status={props.locationStatus}
+                >
+                    {locationText(props.locationStatus, props.radarCenter !== null)}
+                </p>
+
+            </>}
+            {step === "origin" && (
+                <div className={guided.section}>
+                    <div className={guided.actionRow}>
+                        <button
+                            type="button"
+                            className={`${styles.button} ${guided.action} ${guided.fill}`}
+                            aria-pressed={props.isPlacingRadar}
+                            onClick={() => props.onRadarPlacementChange(true)}
+                            data-testid="radar-pick-map"
+                        >
+                            <ActionIcon name="map" />
+                            {props.isPlacingRadar
+                                ? "Picking…"
+                                : props.radarCenter
+                                    ? "Re-pin"
+                                    : "Pick on map"}
+                        </button>
+                        <button
+                            type="button"
+                            className={`${styles.button} ${guided.action} ${guided.fill}`}
+                            disabled={!props.canUseLocation}
+                            onClick={useLocation}
+                            data-testid="radar-use-location"
+                        >
+                            <ActionIcon name="location" />
+                            Use location
+                        </button>
+                    </div>
+                    {props.isPlacingRadar && !props.crosshairMode && (
+                        <div className={guided.actionRow}>
+                            <button
+                                type="button"
+                                className={styles.text}
+                                onClick={cancelPick}
+                                data-testid="radar-cancel-pick"
+                            >
+                                Cancel pick
+                            </button>
+                        </div>
+                    )}
+                    {props.radarCenter !== null && !props.isPlacingRadar && (
+                        <div className={guided.actionRow}>
+                            <button
+                                type="button"
+                                className={`${styles.button} ${guided.action} ${guided.primary} ${guided.fill}`}
+                                onClick={confirmCenter}
+                                data-testid="radar-confirm-center"
+                            >
+                                <ActionIcon name="check" />
+                                Confirm location
+                            </button>
+                        </div>
+                    )}
+                </div>
+            )}
+
+            {step === "radius" && (
+                <div className={guided.section}>
                     <span className={styles.label}>Radius · miles</span>
-                    <div className={styles.presets} role="group" aria-label="Radius presets"
-                        data-testid="radar-radius-presets">
+                    <div
+                        className={styles.presets}
+                        role="group"
+                        aria-label="Radius presets"
+                        data-testid="radar-radius-presets"
+                    >
                         {PRESETS.map(([value, label]) => (
-                            <button key={value} type="button" className={selected === value ? styles.selected : undefined}
+                            <button
+                                key={value}
+                                type="button"
+                                className={selected === value ? styles.selected : undefined}
                                 aria-pressed={selected === value}
                                 aria-label={`${value} ${value === 1 ? "mile" : "miles"}`}
-                                onClick={() => props.onRadarRadiusChange(String(value))}
-                                data-testid="radar-radius-preset" data-preset-miles={value}>
+                                onClick={() => selectPreset(value)}
+                                data-testid="radar-radius-preset"
+                                data-preset-miles={value}
+                            >
                                 {label}
                             </button>
                         ))}
-                        <button type="button" data-testid="radar-radius-custom"
-                            onClick={() => { customRadius.current?.focus(); customRadius.current?.select(); }}>
+                        <button
+                            type="button"
+                            data-testid="radar-radius-custom"
+                            onClick={() => {
+                                customRadius.current?.focus();
+                                customRadius.current?.select();
+                            }}
+                        >
                             Custom
                         </button>
                     </div>
                     <div className={styles.custom}>
                         <label htmlFor="clue-radar-radius">Custom</label>
-                        <input id="clue-radar-radius" ref={customRadius} type="number" min="0" step="any"
-                            inputMode="decimal" value={props.radarRadius}
+                        <input
+                            id="clue-radar-radius"
+                            ref={customRadius}
+                            type="number"
+                            min="0"
+                            step="any"
+                            inputMode="decimal"
+                            value={props.radarRadius}
                             aria-invalid={radiusError || undefined}
                             onChange={(event) => props.onRadarRadiusChange(event.target.value)}
-                            data-testid="radar-radius" />
+                            onKeyDown={(event) => {
+                                if (event.key === "Enter") {
+                                    event.preventDefault();
+                                    continueRadius();
+                                }
+                            }}
+                            data-testid="radar-radius"
+                        />
                         <span aria-hidden>mi</span>
                         {props.radarRadius !== "" && (
-                            <button type="button" className={styles.text}
+                            <button
+                                type="button"
+                                className={styles.text}
                                 onClick={() => props.onRadarRadiusChange("")}
-                                data-testid="radar-clear-radius">Clear</button>
+                                data-testid="radar-clear-radius"
+                            >
+                                Clear
+                            </button>
                         )}
                     </div>
-                    <p className={radiusError ? styles.error : styles.hint} aria-live="polite"
-                        data-testid={radiusError ? "radar-radius-error" : "radar-radius-hint"}>
-                        {radiusError ? "Enter a positive number of miles."
-                            : radius === null ? "Choose a preset or enter custom miles."
-                                : props.radarCenter === null ? "Pin a center."
-                                    : `${radius} mi · preview on map.`}
-                    </p>
+                    {radiusError && <p className={styles.error} role="alert" data-testid="radar-radius-error">
+                        Enter a positive distance.
+                    </p>}
+                    <div className={guided.actionRow}>
+                        <button
+                            type="button"
+                            className={`${styles.button} ${guided.action} ${guided.primary} ${guided.fill}`}
+                            disabled={
+                                radius === null ||
+                                props.isPlacingRadar
+                            }
+                            onClick={continueRadius}
+                            data-testid="radar-radius-continue"
+                        >
+                            <ActionIcon name="next" />
+                            Continue
+                        </button>
+                    </div>
+                </div>
+            )}
+
+            {step === "preview" && (
+                <div className={guided.previewSection}>
+                    <p className={guided.questionText}>{previewQuestion}</p>
                     {props.preview && (
-                        <div className={styles.outcomes} role="group"
+                        <div
+                            className={styles.outcomes}
+                            role="group"
                             aria-label="Preview each answer without recording it"
-                            data-testid="radar-outcomes">
+                            data-testid="radar-outcomes"
+                        >
                             <span className={styles.label}>Preview · share of current area</span>
                             <div className={styles.outcomeButtons}>
                                 {([["keep", "Inside"], ["exclude", "Outside"]] as const).map(([answer, label]) => {
@@ -279,81 +465,116 @@ function RadarForm(props: CluePanelProps) {
                                         ? "—"
                                         : `${formatRemainingPercent(outcome.fractionOfCurrent)} remains`;
                                     return (
-                                        <button key={answer} type="button"
+                                        <button
+                                            key={answer}
+                                            type="button"
                                             className={styles.outcomeButton}
                                             aria-pressed={props.previewAnswer === answer}
                                             onClick={() => props.onPreviewAnswerChange(answer)}
-                                            data-testid={`radar-preview-${answer}`}>
-                                            <span>{label} preview</span>
+                                            data-testid={`radar-preview-${answer}`}
+                                        >
+                                            <span>{label}</span>
                                             <strong>{share}</strong>
                                         </button>
                                     );
                                 })}
                             </div>
                             <p className={styles.hint} data-testid="radar-preview-note">
-                                Showing where the hider could be for this answer. No clue is
-                                recorded until you answer.
+                                Tap an outcome to preview it.
                             </p>
                         </div>
                     )}
-                    {props.editedRadar ? (
-                        <div className={styles.answers}>
-                            <button type="button" disabled={!canSave}
-                                onClick={() => props.editedRadar && save(props.editedRadar.answer)}
-                                data-testid="radar-save-edits">Save changes</button>
+                    {editing ? (
+                        <div className={guided.actionRow}>
+                            <button
+                                type="button"
+                                className={`${styles.button} ${guided.action} ${guided.primary} ${guided.fill}`}
+                                disabled={!canSave}
+                                onClick={() =>
+                                    props.editedRadar && save(props.editedRadar.answer)}
+                                data-testid="radar-save-edits"
+                            >
+                                <ActionIcon name="save" />
+                                Save changes
+                            </button>
                         </div>
-                    ) : props.correctingPending ? (
+                    ) : correcting ? (
                         <>
                             {props.replaceError && (
-                                <p className={styles.error} role="alert"
-                                    data-testid="radar-replace-error">
+                                <p
+                                    className={styles.error}
+                                    role="alert"
+                                    data-testid="radar-replace-error"
+                                >
                                     {props.replaceError}
                                 </p>
                             )}
-                            <div className={styles.answers}>
-                                <button type="button" disabled={!canSave}
+                            <div className={guided.actionRow}>
+                                <button
+                                    type="button"
+                                    className={`${styles.button} ${guided.action} ${guided.primary} ${guided.fill}`}
+                                    disabled={!canSave}
                                     onClick={() => canSave && props.onReplacePending?.()}
-                                    data-testid="radar-replace-pending">
-                                    <span aria-hidden="true">Replace</span>
-                                    <strong>Replace question</strong>
+                                    data-testid="radar-replace-pending"
+                                >
+                                    <ActionIcon name="answer" />
+                                    Replace question
                                 </button>
                             </div>
                         </>
                     ) : (
-                        <>
-                            <div className={styles.setAside}>
-                                <button type="button" className={styles.button} disabled={!canSave}
+                        <PreviewActions
+                            handoff={props.handoff}
+                            answer={props.previewAnswer}
+                            options={{ keep: ["Inside", "radar-save-inside"], exclude: ["Outside", "radar-save-outside"] }}
+                            disabled={!canSave}
+                            onRecord={save}
+                        >
+                            <div className={guided.secondaryActions}>
+                                <button
+                                    type="button"
+                                    className={`${styles.button} ${guided.action}`}
+                                    disabled={!canSave}
                                     onClick={() => canSave && props.onSetAsideRadar()}
-                                    data-testid="radar-save-pending">
-                                    Awaiting answer
+                                    data-testid="radar-save-pending"
+                                >
+                                    <ActionIcon name="clock" />
+                                    Save for later
                                 </button>
-                                <span className={styles.hint}>
-                                    Set the question aside and record the reply later.
-                                </span>
                             </div>
-                            <div className={styles.answers} role="group" aria-label="Record the hider's answer">
-                                {([["keep", "Yes, inside"], ["exclude", "No, outside"]] as const).map(([answer, label]) => (
-                                    <button key={answer} type="button" disabled={!canSave} onClick={() => save(answer)}
-                                        data-testid={`radar-save-${answer === "keep" ? "inside" : "outside"}`}>
-                                        <span>Answer</span><strong>{label}</strong>
-                                    </button>
-                                ))}
-                            </div>
-                        </>
+                        </PreviewActions>
                     )}
-                </>
+                </div>
             )}
+
             <div className={styles.footer}>
-                {props.editedRadar ? (
-                    <button type="button" className={styles.text} onClick={props.onCancelEdit}
-                        data-testid="radar-cancel">Cancel edit</button>
-                ) : props.correctingPending ? (
-                    <button type="button" className={styles.text}
+                {editing ? (
+                    <button
+                        type="button"
+                        className={styles.text}
+                        onClick={props.onCancelEdit}
+                        data-testid="radar-cancel"
+                    >
+                        Cancel edit
+                    </button>
+                ) : correcting ? (
+                    <button
+                        type="button"
+                        className={styles.text}
                         onClick={props.onCancelCorrection}
-                        data-testid="radar-cancel-correction">Cancel correction</button>
+                        data-testid="radar-cancel-correction"
+                    >
+                        Cancel correction
+                    </button>
                 ) : (
-                    <button type="button" className={styles.text} onClick={props.onDiscardDraft}
-                        data-testid="radar-discard-draft">Discard draft</button>
+                    <button
+                        type="button"
+                        className={styles.text}
+                        onClick={props.onDiscardDraft}
+                        data-testid="radar-discard-draft"
+                    >
+                        Discard draft
+                    </button>
                 )}
             </div>
         </div>

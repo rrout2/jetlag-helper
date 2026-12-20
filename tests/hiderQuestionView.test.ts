@@ -53,9 +53,9 @@ test("a Radar question link prefills, confirms pin and answer separately, and sh
             "locating"
         );
         assert.equal(await page.locator('[data-testid="hider-confirm-pin"]').isDisabled(), true);
-        assert.equal(await page.locator('[data-testid="hider-answer-handoff-share"]').isDisabled(), true);
-        assert.equal(await page.locator('[data-testid="hider-answer-handoff-copy"]').isDisabled(), true);
-        assert.equal(await page.locator('[data-testid="hider-confirm-answer"]').isDisabled(), true);
+        assert.equal(await page.locator('[data-testid="hider-answer-handoff-share"]').count(), 0);
+        assert.equal(await page.locator('[data-testid="hider-answer-handoff-copy"]').count(), 0);
+        assert.equal(await page.locator('[data-testid="hider-confirm-answer"]').count(), 0);
 
         await resolveGeolocation(page, PIN);
         await page.locator('[data-testid="hider-pin-status"][data-pin-state="candidate"]').waitFor();
@@ -108,7 +108,7 @@ test("a Radar question link prefills, confirms pin and answer separately, and sh
             await page.locator('[data-testid="hider-confirmed-answer"]').getAttribute("data-confirmed"),
             "none"
         );
-        assert.equal(await page.locator('[data-testid="hider-answer-handoff-share"]').isDisabled(), true);
+        assert.equal(await page.locator('[data-testid="hider-answer-handoff-share"]').count(), 0);
         await page.locator('[data-testid="hider-confirm-answer"]').click();
         await page.locator('[data-testid="hider-confirmed-answer"][data-confirmed="exclude"]').waitFor();
         assert.equal(await page.locator('[data-testid="hider-answer-handoff-share"]').isEnabled(), true);
@@ -138,13 +138,14 @@ test("a Radar question link prefills, confirms pin and answer separately, and sh
         ) as Record<string, unknown>;
         assert.deepEqual(Object.keys(payload).sort(), ["answer", "reference", "version"]);
 
-        // Changing the answer invalidates approval until it is confirmed again.
+        // Changing the answer returns to the answer step and invalidates approval until confirmed again.
+        await page.locator('[data-testid="hider-change-answer"]').click();
         await page.locator('[data-testid="hider-answer-keep"]').click();
         assert.equal(
             await page.locator('[data-testid="hider-confirmed-answer"]').getAttribute("data-confirmed"),
             "none"
         );
-        assert.equal(await page.locator('[data-testid="hider-answer-handoff-share"]').isDisabled(), true);
+        assert.equal(await page.locator('[data-testid="hider-answer-handoff-share"]').count(), 0);
         await page.locator('[data-testid="hider-confirm-answer"]').click();
         await page.locator('[data-testid="hider-confirmed-answer"][data-confirmed="keep"]').waitFor();
 
@@ -181,7 +182,7 @@ test("a Radar question link prefills, confirms pin and answer separately, and sh
             await page.locator('[data-testid="hider-confirmed-answer"]').getAttribute("data-confirmed"),
             "none"
         );
-        assert.equal(await page.locator('[data-testid="hider-answer-handoff-share"]').isDisabled(), true);
+        assert.equal(await page.locator('[data-testid="hider-answer-handoff-share"]').count(), 0);
     } finally {
         await device.context.close();
         await device.browser.close();
@@ -271,6 +272,7 @@ test("Thermometer question link shows endpoints and manual answers without a pin
         );
         await page.locator('[data-testid="hider-thermometer-start"]').waitFor({ timeout: 4000 });
         await page.locator('[data-testid="hider-thermometer-finish"]').waitFor({ timeout: 4000 });
+        await page.locator('[data-testid="hider-answer-manually"]').click();
         assert.equal(await page.locator('[data-testid="hider-suggestion"]').innerText(), "No suggestion available");
         assert.equal(await page.locator('[data-testid="hider-answer-keep"]').isEnabled(), true);
         assert.equal(await page.locator('[data-testid="hider-answer-exclude"]').isEnabled(), true);
