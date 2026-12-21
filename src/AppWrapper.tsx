@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import App from "./App";
 import HiderRoot from "./components/Hider/HiderRoot";
-import { darkTheme, lightTheme } from "./theme";
+import { seekerDarkTheme, seekerLightTheme } from "./theme";
 import { CssBaseline, ThemeProvider } from "@mui/material";
 import { parseAppRoute } from "./utils/hiderRoute";
 import { loadDarkModeFromStorage } from "./utils/saveState";
@@ -24,8 +24,18 @@ function SeekerApp({ registerFlush }: SeekerAppProps) {
         loadDarkModeFromStorage
     );
 
+    // Scope Design F tokens to mounted Seeker routes, including Material
+    // portals rendered under <html>. HiderRoot never sets this attribute.
+    useLayoutEffect(() => {
+        const root = document.documentElement;
+        root.dataset.surface = "seeker";
+        return () => {
+            delete root.dataset.surface;
+        };
+    }, []);
+
     const theme = useMemo(
-        () => (isDarkMode ? darkTheme : lightTheme),
+        () => (isDarkMode ? seekerDarkTheme : seekerLightTheme),
         [isDarkMode]
     );
     return (

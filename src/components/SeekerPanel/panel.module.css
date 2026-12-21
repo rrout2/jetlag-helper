@@ -781,3 +781,397 @@ button.cancelDraft:hover {
         display: none;
     }
 }
+
+/* -------------------------------------------------------------------------
+   Design F shared Seeker controls. Everything below is scoped to the mounted
+   Seeker route so Hider panels sharing these module classes keep their legacy
+   charcoal/gold appearance from the base rules above.
+   ------------------------------------------------------------------------- */
+
+:global(html[data-surface="seeker"]) button:is(
+    .button,
+    .text,
+    .expand,
+    .answerToggle,
+    .switch,
+    .conflictAction,
+    .outcomeButton,
+    .categorySearchClear,
+    .categoryPagerButton,
+    .cancelDraft
+),
+:global(html[data-surface="seeker"]) :is(
+    .presets,
+    .answers,
+    .choices,
+    .categories,
+    .chip,
+    .draftActions
+) button {
+    min-width: var(--seeker-touch);
+    min-height: var(--seeker-touch);
+    border: var(--f-rule-width) solid var(--f-rule-strong);
+    border-radius: var(--f-radius-control);
+    background: var(--f-raised);
+    box-shadow: none;
+    color: var(--f-ink);
+    font: 600 var(--type-sm)/1.3 var(--seeker-font);
+    overflow-wrap: anywhere;
+    white-space: normal;
+    cursor: pointer;
+    transition:
+        background-color var(--f-motion),
+        border-color var(--f-motion),
+        color var(--f-motion),
+        box-shadow var(--f-motion),
+        transform var(--f-motion);
+
+    &:hover:enabled {
+        border-color: var(--f-ink);
+        background: var(--f-paper-hover);
+        filter: none;
+    }
+
+    &:active:enabled {
+        background: var(--f-inset);
+        box-shadow: none;
+        transform: translateY(1px);
+    }
+
+    &:is(.selected, [aria-pressed="true"], [aria-expanded="true"], [aria-checked="true"]) {
+        border-color: var(--f-action);
+        background: var(--f-action-wash);
+        box-shadow: inset 4px 0 0 var(--f-action);
+        color: var(--f-ink);
+        font-weight: 700;
+    }
+
+    &:disabled {
+        border-color: var(--f-rule);
+        background: var(--f-inset);
+        box-shadow: none;
+        color: var(--f-ink-secondary);
+        opacity: 0.62;
+        filter: none;
+        transform: none;
+        cursor: not-allowed;
+    }
+}
+
+:global(html[data-surface="seeker"]) button.text,
+:global(html[data-surface="seeker"]) button.expand,
+:global(html[data-surface="seeker"]) button.answerToggle,
+:global(html[data-surface="seeker"]) button.switch {
+    font-size: var(--type-xs);
+}
+
+:global(html[data-surface="seeker"]) button.answerToggle {
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+:global(html[data-surface="seeker"]) .choices button {
+    border-color: var(--f-rule-strong);
+    border-radius: var(--f-radius-card);
+    background: var(--f-raised);
+    box-shadow: none;
+}
+
+:global(html[data-surface="seeker"]) .choices button:hover:enabled {
+    border-color: var(--f-ink);
+    background: var(--f-paper-hover);
+}
+
+:global(html[data-surface="seeker"]) .choices strong,
+:global(html[data-surface="seeker"]) .choices span {
+    color: var(--f-ink);
+}
+
+:global(html[data-surface="seeker"]) .choices span {
+    color: var(--f-ink-secondary);
+}
+
+:global(html[data-surface="seeker"]) .categories button {
+    border-color: var(--f-rule-strong);
+    border-radius: var(--f-radius-control);
+    background: var(--f-raised);
+    box-shadow: none;
+}
+
+:global(html[data-surface="seeker"]) .categories button[aria-pressed="true"] {
+    border-color: var(--f-action);
+    background: var(--f-action);
+    box-shadow: none;
+    color: var(--f-raised);
+    font-weight: 700;
+}
+
+:global(html[data-surface="seeker"]) .answers button:enabled {
+    border-color: var(--f-action);
+    background: var(--f-action);
+    box-shadow: none;
+    color: var(--f-raised);
+    font-weight: 700;
+}
+
+:global(html[data-surface="seeker"]) .answers button:enabled:hover {
+    border-color: var(--f-action-pressed);
+    background: var(--f-action-pressed);
+    filter: none;
+}
+
+:global(html[data-surface="seeker"]) .answers button:enabled:active {
+    transform: translateY(1px);
+}
+
+:global(html[data-surface="seeker"]) .answers span {
+    color: var(--f-ink-secondary);
+}
+
+:global(html[data-surface="seeker"]) .answers button:enabled span {
+    color: inherit;
+}
+
+:global(html[data-surface="seeker"]) .conflict {
+    padding: var(--space-2);
+    margin-bottom: var(--space-2);
+    color: var(--f-warning);
+    background: var(--f-warning-bg);
+    border: var(--f-rule-width) solid var(--f-warning);
+    border-radius: var(--f-radius-control);
+    font-size: var(--type-sm);
+    line-height: 1.4;
+}
+
+:global(html[data-surface="seeker"]) button.conflictAction {
+    border-color: var(--f-warning);
+    background: var(--f-raised);
+    color: var(--f-warning);
+}
+
+:global(html[data-surface="seeker"]) button.conflictAction:hover:enabled {
+    border-color: var(--f-warning);
+    background: var(--f-warning-bg);
+    color: var(--f-warning);
+}
+
+:global(html[data-surface="seeker"]) .error {
+    margin: var(--space-1) 0 0;
+    padding: 0 var(--space-2);
+    border-inline-start: 2px solid var(--f-error);
+    border-radius: var(--f-radius-control);
+    background: var(--f-error-bg);
+    color: var(--f-error);
+    font-size: var(--type-xs);
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+
+:global(html[data-surface="seeker"]) .error:empty {
+    padding: 0;
+    border: 0;
+    background: transparent;
+}
+
+:global(html[data-surface="seeker"]) .hint {
+    color: var(--f-ink-secondary);
+}
+
+:global(html[data-surface="seeker"]) .hint:not(:empty) {
+    border-inline-start: 2px solid var(--f-rule-strong);
+}
+
+:global(html[data-surface="seeker"]) .center > span:first-child,
+:global(html[data-surface="seeker"]) .label,
+:global(html[data-surface="seeker"]) .categorySearchLabel {
+    color: var(--f-ink-secondary);
+    font-size: var(--type-xs);
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+:global(html[data-surface="seeker"]) .center em,
+:global(html[data-surface="seeker"]) .empty,
+:global(html[data-surface="seeker"]) .custom,
+:global(html[data-surface="seeker"]) .rowSummary,
+:global(html[data-surface="seeker"]) .rowMeta,
+:global(html[data-surface="seeker"]) .kind,
+:global(html[data-surface="seeker"]) .draftDetail,
+:global(html[data-surface="seeker"]) .categorySearchStatus,
+:global(html[data-surface="seeker"]) .coords em {
+    color: var(--f-ink-secondary);
+}
+
+:global(html[data-surface="seeker"]) .coords,
+:global(html[data-surface="seeker"]) .pendingWhen,
+:global(html[data-surface="seeker"]) .categoryPagerStatus {
+    font-family: var(--seeker-mono);
+    font-variant-numeric: tabular-nums;
+}
+
+:global(html[data-surface="seeker"]) .custom input,
+:global(html[data-surface="seeker"]) input.radiusInput,
+:global(html[data-surface="seeker"]) input.categorySearchInput {
+    box-sizing: border-box;
+    min-height: var(--seeker-touch);
+    padding: var(--space-1) var(--space-2);
+    border: var(--f-rule-width) solid var(--f-rule-strong);
+    border-radius: var(--f-radius-control);
+    background: var(--f-raised);
+    color: var(--f-ink);
+    font: 16px/1.4 var(--seeker-mono);
+}
+
+:global(html[data-surface="seeker"]) input.categorySearchInput {
+    font-family: var(--seeker-font);
+}
+
+:global(html[data-surface="seeker"]) input.categorySearchInput::placeholder {
+    color: var(--f-ink-tertiary);
+    opacity: 1;
+}
+
+:global(html[data-surface="seeker"]) .row {
+    min-width: 0;
+    border: var(--f-rule-width) solid var(--f-rule);
+    border-radius: var(--f-radius-card);
+    background: var(--f-raised);
+    color: var(--f-ink);
+}
+
+:global(html[data-surface="seeker"]) .rowOff {
+    border-style: dashed;
+    background: var(--f-paper);
+}
+
+:global(html[data-surface="seeker"]) .pendingRow {
+    border-color: var(--f-action);
+    background: var(--f-action-wash);
+}
+
+:global(html[data-surface="seeker"]) .pendingActive {
+    background: var(--f-inset);
+}
+
+:global(html[data-surface="seeker"]) .clueDetails {
+    margin-top: var(--space-2);
+    padding: var(--space-2);
+    border: var(--f-rule-width) dashed var(--f-rule-strong);
+    border-radius: var(--f-radius-control);
+    background: var(--f-inset);
+    color: var(--f-ink-secondary);
+    font-size: var(--type-xs);
+    line-height: 1.45;
+}
+
+:global(html[data-surface="seeker"]) .draft,
+:global(html[data-surface="seeker"]) .draftReplace {
+    border: var(--f-rule-width) solid var(--f-rule-strong);
+    border-radius: var(--f-radius-card);
+    background: var(--f-raised);
+    color: var(--f-ink);
+}
+
+:global(html[data-surface="seeker"]) .draftDetail,
+:global(html[data-surface="seeker"]) .draftReplace p {
+    color: var(--f-ink-secondary);
+}
+
+:global(html[data-surface="seeker"]) .draftActions button:not(.text) {
+    border-color: var(--f-action);
+    background: var(--f-action);
+    color: var(--f-raised);
+}
+
+:global(html[data-surface="seeker"]) .draftActions button:not(.text):hover:enabled {
+    border-color: var(--f-action-pressed);
+    background: var(--f-action-pressed);
+}
+
+:global(html[data-surface="seeker"]) .outcomes {
+    color: var(--f-ink);
+}
+
+:global(html[data-surface="seeker"]) .outcomeButton span {
+    color: var(--f-ink-secondary);
+}
+
+:global(html[data-surface="seeker"]) .name,
+:global(html[data-surface="seeker"]) .draft,
+:global(html[data-surface="seeker"]) .draftReplace,
+:global(html[data-surface="seeker"]) .choices button,
+:global(html[data-surface="seeker"]) .categories button {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+/* Let impact text take its content width before wrapping so the slightly
+   wider F UI stack does not force compact phone clue rows taller. */
+:global(html[data-surface="seeker"]) .impact {
+    flex: 0 1 auto;
+    font-variant-numeric: tabular-nums;
+}
+
+:global(html[data-surface="seeker"]) .rowSummary time {
+    font-variant-numeric: tabular-nums;
+}
+
+:global(html[data-surface="seeker"]) .impact,
+:global(html[data-surface="seeker"]) .direction,
+:global(html[data-surface="seeker"]) .name,
+:global(html[data-surface="seeker"]) .draftReplace p {
+    color: var(--f-ink);
+}
+
+:global(html[data-surface="seeker"]) .categoryPagerButton:disabled {
+    opacity: 0.62;
+    cursor: not-allowed;
+}
+
+:global(html[data-surface="seeker"]) button.categoryPagerButton {
+    border: var(--f-rule-width) solid var(--f-rule-strong);
+    border-radius: var(--f-radius-control);
+    background: var(--f-raised);
+    color: var(--f-ink);
+}
+
+:global(html[data-surface="seeker"]) button.cancelDraft {
+    border: 0;
+    border-radius: var(--f-radius-control);
+    background: transparent;
+    color: var(--f-ink-secondary);
+}
+
+:global(html[data-surface="seeker"]) button.cancelDraft:hover:enabled {
+    background: var(--f-inset);
+    color: var(--f-ink);
+}
+
+:global(html[data-surface="seeker"]) .chip {
+    border: var(--f-rule-width) solid var(--f-rule);
+    border-radius: 12px;
+    color: var(--f-ink-secondary);
+}
+
+:global(html[data-surface="seeker"]) .chip button {
+    border-radius: 50%;
+}
+
+:global(html[data-surface="seeker"]) button:focus-visible,
+:global(html[data-surface="seeker"]) input:focus-visible,
+:global(html[data-surface="seeker"]) select:focus-visible,
+:global(html[data-surface="seeker"]) textarea:focus-visible,
+:global(html[data-surface="seeker"]) :global(.MuiButtonBase-root):focus-visible {
+    outline: var(--f-focus-ring);
+    outline-offset: var(--f-focus-offset);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    :global(html[data-surface="seeker"]) button,
+    :global(html[data-surface="seeker"]) input,
+    :global(html[data-surface="seeker"]) select {
+        animation-duration: .01ms !important;
+        transition-duration: .01ms !important;
+    }
+}

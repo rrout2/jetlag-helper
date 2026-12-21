@@ -33,6 +33,143 @@
     --seeker-warning: #c99a4a;
 }
 
+/* Design F tokens are scoped to the Seeker route. Hider routes never receive
+   data-surface="seeker" (set in AppWrapper), so the legacy :root tokens above
+   remain untouched for Hider surfaces and shared Hider links. */
+:root[data-surface="seeker"] {
+    color-scheme: light;
+
+    /* Paper and ink surfaces */
+    --f-paper: #F7F3E8;
+    --f-raised: #FFFCF4;
+    --f-inset: #ECE4D2;
+    --f-paper-hover: #FFFFFF;
+    --f-rule: #D4CCBA;
+    --f-rule-strong: #6E7A7A;
+    --f-ink: #17242C;
+    --f-ink-secondary: #3F4E56;
+    --f-ink-tertiary: #526268;
+
+    /* Action, signal and text-paired states */
+    --f-action: #0E6A5F;
+    --f-action-pressed: #0A5249;
+    --f-action-wash: #E2EEE9;
+    --f-signal: #B83F27;
+    --f-error: #A12E22;
+    --f-error-pressed: #7F241B;
+    --f-error-bg: #FBE6DF;
+    --f-warning: #8A5A05;
+    --f-warning-bg: #FFF0CC;
+
+    /* Local type stacks; no network font dependency */
+    --f-font-display: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif;
+    --f-font-ui: "Helvetica Neue", Helvetica, Arial, system-ui, sans-serif;
+    --f-font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+
+    /* Rhythm and shape */
+    --f-space-1: 4px;
+    --f-space-2: 8px;
+    --f-space-3: 12px;
+    --f-space-4: 16px;
+    --f-space-6: 24px;
+    --f-space-8: 32px;
+    --f-type-xs: 12px;
+    --f-type-sm: 14px;
+    --f-type-md: 16px;
+    --f-type-lg: 20px;
+    --f-type-xl: 24px;
+    --f-type-title-wide: 30px;
+    --f-type-title-phone: 26px;
+    --f-type-preview: 19px;
+    --f-radius-control: 4px;
+    --f-radius-card: 6px;
+    --f-radius-sheet: 12px;
+    --f-rule-width: 1px;
+    --f-edge-ink: 1.5px;
+    --f-edge-ink-strong: 2px;
+    --f-shadow-raised: 3px 3px 0 rgb(23 36 44 / 14%);
+    --f-shadow-key: 0 6px 0 var(--f-ink), 0 12px 20px rgb(23 36 44 / 22%);
+    --f-shadow-sheet: 0 18px 30px -18px rgb(23 36 44 / 50%), inset 0 1px 0 rgb(255 255 255 / 80%);
+
+    /* Focus and motion */
+    --f-focus: var(--f-signal);
+    --f-focus-ring: 3px solid var(--f-signal);
+    --f-focus-offset: 2px;
+    --f-focus-inset-offset: -4px;
+    --f-focus-on-action: #FFFCF4;
+    --f-motion-duration: 160ms;
+    --f-motion-ease: cubic-bezier(.2, .7, .2, 1);
+    --f-motion: var(--f-motion-duration) var(--f-motion-ease);
+
+    /* Shared safe areas and shell geometry for tickets 03–05. Values remain
+       provisional until measured against the live map in those tickets. */
+    --f-safe-top: env(safe-area-inset-top, 0px);
+    --f-safe-right: env(safe-area-inset-right, 0px);
+    --f-safe-bottom: env(safe-area-inset-bottom, 0px);
+    --f-safe-left: env(safe-area-inset-left, 0px);
+
+    --f-key-size: 78px;
+    --f-key-size-compact: 72px;
+    --f-key-size-wide: 92px;
+    --f-key-inset: 12px;
+    --f-key-gap: 12px;
+    --f-key-right: calc(var(--f-key-inset) + var(--f-safe-right));
+    --f-key-bottom: calc(var(--f-key-inset) + var(--f-safe-bottom));
+    --f-key-wide-right: calc(24px + var(--f-safe-right));
+    --f-key-wide-bottom: calc(22px + var(--f-safe-bottom));
+
+    --f-dock-height: 62px;
+    --f-dock-inset: 10px;
+    --f-dock-left: calc(var(--f-dock-inset) + var(--f-safe-left));
+    --f-dock-right: calc(var(--f-key-inset) + var(--f-key-size) + var(--f-key-gap) + var(--f-safe-right));
+    --f-dock-bottom: calc(var(--f-key-inset) + var(--f-safe-bottom));
+
+    --f-sheet-inset: 8px;
+    --f-sheet-gap: 8px;
+    --f-sheet-bottom: calc(var(--f-dock-height) + var(--f-dock-bottom) + var(--f-sheet-gap));
+    --f-sheet-bottom-floating-close: calc(var(--f-key-size) + var(--f-key-bottom) + var(--f-key-gap));
+    --f-sheet-bottom-fallback: calc(var(--f-sheet-inset) + var(--f-safe-bottom));
+    --f-rail-width: 336px;
+    --f-rail-inset: 16px;
+    --f-map-control-inset: 14px;
+    --f-attribution-key-clearance: 136px;
+
+    /* Legacy aliases consumed by existing Seeker CSS modules. Hider modules
+       still resolve the legacy :root values because the scope attribute is
+       absent on Hider routes. */
+    --space-1: var(--f-space-1);
+    --space-2: var(--f-space-2);
+    --space-3: var(--f-space-3);
+    --space-4: var(--f-space-4);
+    --space-6: var(--f-space-6);
+    --space-8: var(--f-space-8);
+    --type-xs: var(--f-type-xs);
+    --type-sm: var(--f-type-sm);
+    --type-md: var(--f-type-md);
+    --type-lg: var(--f-type-lg);
+    --type-xl: var(--f-type-xl);
+    --seeker-font: var(--f-font-ui);
+    --seeker-font-display: var(--f-font-display);
+    --seeker-mono: var(--f-font-mono);
+    --seeker-touch: 44px;
+    --seeker-radius: var(--f-radius-control);
+    --seeker-panel-radius: var(--f-radius-sheet);
+    --seeker-shadow: var(--f-shadow-raised);
+    --seeker-hover: rgb(23 36 44 / 7%);
+    --seeker-focus: var(--f-signal);
+    --seeker-bg: var(--f-paper);
+    --seeker-solid: var(--f-paper);
+    --seeker-ink: var(--f-ink);
+    --seeker-muted: var(--f-ink-secondary);
+    --seeker-line: var(--f-rule);
+    --seeker-strong: var(--f-rule-strong);
+    --seeker-accent: var(--f-action);
+    --seeker-accent-hover: var(--f-action-pressed);
+    --seeker-white: var(--f-raised);
+    --seeker-error: var(--f-error);
+    --seeker-warning: var(--f-warning);
+}
+
 html body {
     margin: 0;
     background-color: var(--seeker-solid);
@@ -44,6 +181,165 @@ html body {
 :focus-visible {
     outline: 2px solid var(--seeker-focus);
     outline-offset: 2px;
+}
+
+:root[data-surface="seeker"] body {
+    background-color: var(--f-paper);
+    color: var(--f-ink);
+    font-family: var(--f-font-ui);
+    color-scheme: light;
+}
+
+:root[data-surface="seeker"] :focus-visible {
+    outline: var(--f-focus-ring);
+    outline-offset: var(--f-focus-offset);
+}
+
+/* F panel titles use the local serif display stack until ticket 03 moves the
+   shell rules onto the same token. */
+:root[data-surface="seeker"] [data-testid="clue-panel-body"] > header strong {
+    font-family: var(--f-font-display);
+    font-weight: 600;
+    letter-spacing: -0.01em;
+}
+
+/* Mapbox controls match F paper/ink on the Seeker without affecting Hider. */
+:root[data-surface="seeker"] .mapboxgl-ctrl-group {
+    overflow: hidden;
+    background: var(--f-raised);
+    border: var(--f-edge-ink) solid var(--f-ink);
+    border-radius: var(--f-radius-control);
+    box-shadow: var(--f-shadow-raised);
+}
+
+:root[data-surface="seeker"] .mapboxgl-ctrl-group button {
+    width: var(--seeker-touch);
+    height: var(--seeker-touch);
+    border-radius: 0;
+}
+
+:root[data-surface="seeker"] .mapboxgl-ctrl-group button + button {
+    border-top: var(--f-rule-width) solid var(--f-rule);
+}
+
+:root[data-surface="seeker"] .mapboxgl-ctrl-group button:hover {
+    background-color: var(--f-paper-hover);
+}
+
+:root[data-surface="seeker"] .mapboxgl-ctrl-group button:focus-visible {
+    outline: var(--f-focus-ring);
+    outline-offset: var(--f-focus-inset-offset);
+}
+
+:root[data-surface="seeker"] .mapboxgl-ctrl-group .mapboxgl-ctrl-icon {
+    filter: none;
+}
+
+:root[data-surface="seeker"] button[aria-label="Map settings"] {
+    width: var(--seeker-touch);
+    height: var(--seeker-touch);
+    min-width: var(--seeker-touch);
+    min-height: var(--seeker-touch);
+    background: var(--f-raised);
+    color: var(--f-ink);
+    border: var(--f-edge-ink) solid var(--f-ink);
+    border-radius: var(--f-radius-control);
+    box-shadow: var(--f-shadow-raised);
+}
+
+:root[data-surface="seeker"] button[aria-label="Map settings"]:is(:hover, :focus-visible) {
+    background: var(--f-paper-hover);
+    color: var(--f-ink);
+}
+
+/* Material portals render under <html>, so these scoped rules align Seeker
+   dialogs/popovers/buttons with F even where component modules set older
+   shared-primitive declarations. */
+:root[data-surface="seeker"] .MuiPopover-paper {
+    background: var(--f-raised);
+    color: var(--f-ink);
+    border: var(--f-edge-ink) solid var(--f-ink);
+    border-radius: var(--f-radius-card);
+    box-shadow: var(--f-shadow-raised);
+}
+
+:root[data-surface="seeker"] .MuiDialog-paper {
+    background: var(--f-raised);
+    color: var(--f-ink);
+    border: var(--f-edge-ink) solid var(--f-ink);
+    border-radius: var(--f-radius-sheet);
+    box-shadow: var(--f-shadow-raised);
+}
+
+:root[data-surface="seeker"] .MuiDialog-paper h2 {
+    color: var(--f-ink);
+    font-family: var(--f-font-display);
+    font-weight: 600;
+    line-height: 1.15;
+}
+
+:root[data-surface="seeker"] .MuiDialog-paper p {
+    color: var(--f-ink-secondary);
+}
+
+:root[data-surface="seeker"] .MuiDialog-root .MuiButton-root {
+    min-height: var(--seeker-touch);
+    border: var(--f-edge-ink) solid var(--f-ink);
+    border-radius: var(--f-radius-control);
+    background: var(--f-raised);
+    color: var(--f-ink);
+    font-family: var(--f-font-ui);
+    font-weight: 700;
+    text-transform: none;
+    box-shadow: none;
+}
+
+:root[data-surface="seeker"] .MuiDialog-root .MuiButton-root:hover {
+    background: var(--f-paper-hover);
+    border-color: var(--f-action);
+}
+
+:root[data-surface="seeker"] .MuiDialog-root .MuiButton-containedPrimary {
+    border-color: var(--f-action);
+    background: var(--f-action);
+    color: var(--f-raised);
+}
+
+:root[data-surface="seeker"] .MuiDialog-root .MuiButton-containedPrimary:hover {
+    border-color: var(--f-action-pressed);
+    background: var(--f-action-pressed);
+}
+
+:root[data-surface="seeker"] .MuiDialog-root .MuiButton-containedError {
+    border-color: var(--f-error);
+    background: var(--f-error);
+    color: var(--f-raised);
+}
+
+:root[data-surface="seeker"] .MuiDialog-root .MuiButton-containedError:hover {
+    border-color: var(--f-error-pressed);
+    background: var(--f-error-pressed);
+}
+
+:root[data-surface="seeker"] .MuiDialog-root .MuiButton-outlined {
+    border-color: currentColor;
+    background: var(--f-raised);
+}
+
+:root[data-surface="seeker"] .MuiDialog-root .MuiButton-root:focus-visible {
+    outline: var(--f-focus-ring);
+    outline-offset: var(--f-focus-offset);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    :root[data-surface="seeker"] *,
+    :root[data-surface="seeker"] *::before,
+    :root[data-surface="seeker"] *::after {
+        animation-duration: .01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: .01ms !important;
+        scroll-behavior: auto !important;
+    }
 }
 
 .mapboxgl-popup-content {
