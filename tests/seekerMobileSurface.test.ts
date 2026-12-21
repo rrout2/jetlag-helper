@@ -222,7 +222,7 @@ async function seedPendingGame(page: Page) {
     await advance(page);
 }
 
-test("phone idle map keeps Clues and Layers in one dock with floating Ask", { timeout: 45_000 }, async () => {
+test("phone idle map keeps Clues and Fit in one dock with floating Ask", { timeout: 45_000 }, async () => {
     for (const viewport of PHONE_SIZES) {
         const device = await launchPage({
             viewport,
@@ -234,7 +234,6 @@ test("phone idle map keeps Clues and Layers in one dock with floating Ask", { ti
             const layout = await idleDockLayout(page);
             for (const id of [
                 "nav-clues",
-                "nav-layers",
                 "remaining-percent",
             ]) {
                 const control = layout.rects.find((entry) => entry.id === id);
@@ -497,9 +496,9 @@ function assertMapControlsClear(
     assert.deepEqual(layout.sheetOverlaps, [], `${label}: open sheet does not cover map controls`);
 }
 
-test("Clues and Layers keep map controls reachable and collapse restores the stack", { timeout: 120_000 }, async () => {
+test("Clues and Settings keep map controls reachable and collapse restores the stack", { timeout: 120_000 }, async () => {
     for (const viewport of PHONE_SIZES) {
-        for (const view of ["clues", "layers"] as const) {
+        for (const view of ["clues", "settings"] as const) {
             const device = await launchPage({
                 viewport,
                 geolocation: { mode: "fixed", point: CENTER },

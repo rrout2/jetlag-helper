@@ -174,8 +174,6 @@
     .dockNav [data-testid="nav-bar"] {
         grid-area: nav;
         display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 2px;
         min-width: 0;
         padding: var(--space-1);
         border: 0;
@@ -188,10 +186,6 @@
         min-width: 0;
         padding: 0 var(--space-2);
         font-size: var(--type-sm);
-    }
-
-    .dockNav [data-testid="nav-bar"] [data-testid="nav-ask"] {
-        min-width: 0;
     }
 
     .mapDock > .dockRemaining {
@@ -279,7 +273,6 @@
 .floatingKey:focus-visible { outline: 3px solid var(--f-focus-on-action); outline-offset: -6px; }
 @media (max-width: 719px) {
     .mapDock { right: var(--f-dock-right); left: var(--f-dock-left); bottom: var(--f-dock-bottom); }
-    .dockNav [data-testid="nav-bar"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .floatingKey { width: var(--f-key-size); height: var(--f-key-size); }
 }
 @media (min-width: 720px) {

@@ -464,7 +464,7 @@ test("phone Seeker Ask, guided input, dialog and map controls match F with keybo
         await page.locator('[data-testid="clue-panel-body"]').waitFor({ state: "detached" });
 
         // Selected and disabled primitives in Layers.
-        await page.getByTestId("nav-layers").click();
+        await page.getByTestId("nav-settings").click();
         await advance(page);
         await page.getByTestId("layers-panel").waitFor();
         const layers = await page.evaluate(() => {

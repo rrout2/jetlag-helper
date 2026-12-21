@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import {
     Button,
     Dialog,
@@ -7,7 +8,6 @@ import {
     DialogTitle,
     Divider,
     FormControlLabel,
-    Popover,
     Switch,
 } from "@mui/material";
 import {
@@ -21,8 +21,7 @@ import { MAP_STYLE_OPTIONS, type MapStyleId } from "../../utils/mapStyles";
 import styles from "./SettingsPanel.module.css";
 
 export type SettingsPanelProps = {
-    anchorEl: HTMLElement | null;
-    onClose: () => void;
+    layers: ReactNode;
     isDarkMode: boolean;
     onToggleDarkMode: () => void;
     mapStyle: MapStyleId;
@@ -112,14 +111,13 @@ function ArchiveRow({
 }
 
 /**
- * Settings → Appearance, Game and Data. Dark mode and the basemap are separate
+ * Settings → Layers, Appearance, Game and Data. Dark mode and the basemap are separate
  * choices: either can change without disturbing the other. Past games can be
  * viewed without replacing the active one, and local data clears after an
  * explicit confirmation.
  */
 export default function SettingsPanel({
-    anchorEl,
-    onClose,
+    layers,
     isDarkMode,
     onToggleDarkMode,
     mapStyle,
@@ -137,100 +135,93 @@ export default function SettingsPanel({
 }: SettingsPanelProps) {
     return (
         <>
-            <Popover
-                open={Boolean(anchorEl)}
-                anchorEl={anchorEl}
-                onClose={onClose}
-                anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
-                transformOrigin={{ vertical: "top", horizontal: "right" }}
-                slotProps={{
-                    paper: {
-                        className: `${styles.panel} ${styles.popover}`,
-                    },
-                }}
-            >
-                <div className={styles.settingsContent} data-testid="settings-panel">
-                    <div className={styles.settingsGroup} data-testid="settings-appearance">
-                        <span className={styles.sectionLabel}>Appearance</span>
-                        <FormControlLabel
-                            control={
-                                <Switch
-                                    size="small"
-                                    checked={isDarkMode}
-                                    onChange={onToggleDarkMode}
-                                />
-                            }
-                            label="Dark Mode"
-                            labelPlacement="end"
-                            className={styles.switchLabel}
-                        />
-                        <label className={styles.styleRow}>
-                            Map style
-                            <select
-                                className={styles.styleSelect}
-                                data-testid="settings-map-style"
-                                aria-label="Map style"
-                                value={mapStyle}
-                                onChange={(event) =>
-                                    onMapStyleChange(event.currentTarget.value as MapStyleId)
-                                }
-                            >
-                                {MAP_STYLE_OPTIONS.map((style) => (
-                                    <option key={style.id} value={style.id}>
-                                        {style.label}
-                                    </option>
-                                ))}
-                            </select>
-                        </label>
-                    </div>
+            <div className={styles.settingsContent} data-testid="settings-panel">
+                <section className={styles.settingsGroup} aria-labelledby="settings-layers">
+                    <h3 id="settings-layers" className={styles.sectionLabel}>Layers</h3>
+                    {layers}
+                </section>
 
-                    <Divider />
-
-                    <div className={styles.settingsGroup} data-testid="settings-game">
-                        <span className={styles.sectionLabel}>Game</span>
-                        <Button
-                            size="small"
-                            className={styles.primary}
-                            data-testid="settings-new-game"
-                            onClick={onStartNewGame}
-                        >
-                            Start new game
-                        </Button>
-                        <span className={styles.archiveHeading}>Past games</span>
-                        {archives.length === 0 && (
-                            <span className={styles.archiveEmpty} data-testid="archive-empty">
-                                No past games yet
-                            </span>
-                        )}
-                        {archives.map((archive) => (
-                            <ArchiveRow
-                                key={archive.id}
-                                archive={archive}
-                                expanded={viewedArchiveId === archive.id}
-                                onToggle={() => onToggleArchive(archive.id)}
-                                onRestore={() => onRestoreArchive(archive)}
-                                onDelete={() => onDeleteArchive(archive.id)}
+                <Divider />
+                <div className={styles.settingsGroup} data-testid="settings-appearance">
+                    <h3 className={styles.sectionLabel}>Appearance</h3>
+                    <FormControlLabel
+                        control={
+                            <Switch
+                                size="small"
+                                checked={isDarkMode}
+                                onChange={onToggleDarkMode}
                             />
-                        ))}
-                    </div>
-
-                    <Divider />
-
-                    <div className={styles.settingsGroup} data-testid="settings-data">
-                        <span className={styles.sectionLabel}>Data</span>
-                        <Button
-                            size="small"
-                            color="error"
-                            className={styles.danger}
-                            variant="outlined"
-                            data-testid="settings-clear-data"
-                            onClick={onRequestClearData}
+                        }
+                        label="Dark Mode"
+                        labelPlacement="end"
+                        className={styles.switchLabel}
+                    />
+                    <label className={styles.styleRow}>
+                        Map style
+                        <select
+                            className={styles.styleSelect}
+                            data-testid="settings-map-style"
+                            aria-label="Map style"
+                            value={mapStyle}
+                            onChange={(event) =>
+                                onMapStyleChange(event.currentTarget.value as MapStyleId)
+                            }
                         >
-                            Clear local data
-                        </Button>
-                    </div>
+                            {MAP_STYLE_OPTIONS.map((style) => (
+                                <option key={style.id} value={style.id}>
+                                    {style.label}
+                                </option>
+                            ))}
+                        </select>
+                    </label>
                 </div>
-            </Popover>
+
+                <Divider />
+
+                <div className={`${styles.settingsGroup} ${styles.settingsActions}`} data-testid="settings-game">
+                    <h3 className={styles.sectionLabel}>Game</h3>
+                    <Button
+                        size="small"
+                        className={styles.primary}
+                        data-testid="settings-new-game"
+                        onClick={onStartNewGame}
+                    >
+                        Start new game
+                    </Button>
+                    <span className={styles.archiveHeading}>Past games</span>
+                    {archives.length === 0 && (
+                        <span className={styles.archiveEmpty} data-testid="archive-empty">
+                            No past games yet
+                        </span>
+                    )}
+                    {archives.map((archive) => (
+                        <ArchiveRow
+                            key={archive.id}
+                            archive={archive}
+                            expanded={viewedArchiveId === archive.id}
+                            onToggle={() => onToggleArchive(archive.id)}
+                            onRestore={() => onRestoreArchive(archive)}
+                            onDelete={() => onDeleteArchive(archive.id)}
+                        />
+                    ))}
+                </div>
+
+                <Divider />
+
+                <div className={`${styles.settingsGroup} ${styles.settingsActions}`} data-testid="settings-data">
+                    <h3 className={styles.sectionLabel}>Data</h3>
+                    <Button
+                        size="small"
+                        color="error"
+                        className={styles.danger}
+                        variant="outlined"
+                        data-testid="settings-clear-data"
+                        onClick={onRequestClearData}
+                    >
+                        Clear local data
+                    </Button>
+                </div>
+            </div>
             <Dialog
                 open={clearDataOpen}
                 onClose={onCancelClearData}

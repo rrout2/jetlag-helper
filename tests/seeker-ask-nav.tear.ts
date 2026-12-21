@@ -47,10 +47,9 @@ export default test<SeekerAction, undefined, { seeker: typeof seeker }>({
         if (step === 3) {
             expect(snapshot.askHint, "dismissed-hint-stays-hidden").toEqual(false);
             expect(snapshot.hintDismissed, "dismissal-survives-reload").toEqual(true);
-            expect(snapshot.nav.labels, "nav-advertises-clues-ask-layers").toEqual([
+            expect(snapshot.nav.labels, "nav-advertises-clues-and-ask").toEqual([
                 "Clues 0",
                 "Ask",
-                "Layers",
             ]);
         }
         if (step === 4) {
@@ -90,7 +89,7 @@ export default test<SeekerAction, undefined, { seeker: typeof seeker }>({
             expect(snapshot.panel, "thermometer-back-to-picker").toEqual("ask");
         }
         if (step === 12) {
-            expect(snapshot.panel, "layers-panel-open").toEqual("layers");
+            expect(snapshot.panel, "layers-panel-open").toEqual("settings");
             expect(snapshot.controls.layers, "layers-controls-rendered").toEqual(true);
             expect(snapshot.overlayVisible, "overlay-starts-on").toEqual(true);
         }

@@ -7,7 +7,7 @@ export type PanelView =
     | "ask"
     | "radar"
     | "clues"
-    | "layers"
+    | "settings"
     | "matching"
     | "thermometer"
     | "pending"
@@ -23,7 +23,7 @@ export const PANEL_TITLES: Record<
     radar: { kicker: "Ask · Radar", title: "Center & radius" },
     matching: { kicker: "Ask · Matching", title: "Landmark" },
     thermometer: { kicker: "Ask · Thermometer", title: "Walk distance" },
-    layers: { kicker: "Map", title: "Layers" },
+    settings: { kicker: "Map", title: "Settings" },
 };
 
 export function isQuestionPanelView(view: PanelView | null): view is QuestionPanelView {
@@ -38,7 +38,7 @@ export function floatingControl({ panelView, geometrySafe, placementActive, show
     showingPendingDetail: boolean;
 }): "ask" | "close" | null {
     if (placementActive || showingPendingDetail || panelView === "pending" || panelView === "answer-review") return null;
-    if (panelView === null || panelView === "clues" || panelView === "layers") return "ask";
+    if (panelView === null || panelView === "clues" || panelView === "settings") return "ask";
     return geometrySafe ? "close" : null;
 }
 

@@ -74,7 +74,7 @@ test("only the correcting question panel receives the correction error and repla
 test("floating control respects panel state, placement and geometry", async () => {
     const { floatingControl } = await import("../src/utils/seekerPanelPresentation.ts");
     const base = { geometrySafe: true, placementActive: false, showingPendingDetail: false };
-    for (const panelView of [null, "clues", "layers"] as const) {
+    for (const panelView of [null, "clues", "settings"] as const) {
         assert.equal(floatingControl({ ...base, panelView }), "ask");
     }
     for (const panelView of ["ask", "radar", "matching", "thermometer"] as const) {

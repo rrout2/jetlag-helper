@@ -12,10 +12,10 @@ The Seeker uses design F: F combines Atlas's warm paper and ink with Signal's si
 
 ## Layout and the single Ask/Close contract
 
-- Group Clues, Layers, remaining/Fit, hint and pending status in one compact dock surface. On the phone idle map, the floating Ask button is separate from that dock and lives at the lower right. Do not add a second floating circle, a backdrop, a toast over the sheet, or duplicated pending/Fit status.
+- Group Clues, remaining/Fit, hint and pending status in one compact dock surface. On the phone idle map, the floating Ask button is separate from that dock and lives at the lower right. Do not add a second floating circle, a backdrop, a toast over the sheet, or duplicated pending/Fit status.
 - Use one logical Ask/Close control with at most one placement at a time and never render a duplicate shell exit:
-  - **Idle map:** the floating Ask control sits outside the dock and opens the question picker. Clues and Layers remain grouped in the dock to its left.
-  - **Clues or Layers open:** the floating control still says Ask and opens the picker; the sheet header Close is the sole exit and Collapse stays separate.
+  - **Idle map:** the floating Ask control sits outside the dock and opens the question picker. Clues and remaining/Fit stay in the dock to its left. The floating map gear opens Settings with Layers first, then Appearance, Game and Data.
+  - **Clues or Settings open:** the floating control still says Ask and opens the picker; the sheet header Close is the sole exit and Collapse stays separate.
   - **Ask, guided question or editor:** hide the idle dock's remaining/Fit, hint, pending row, nav and chassis while asking. The same anchored control may become `× Close` only when closing is state-safe and geometry-safe; suppress the sheet header's duplicate Close in that floating mode. Otherwise render no floating key and use the sheet header Close alone.
   - **Placement, pending detail, awaiting-answer steps, share fallback or answer review:** never render the floating key, even on wide screens. The header Close is the sole shell exit; Confirm/Cancel placement actions and the review-specific Dismiss action remain available. Long-share fallback keeps the sheet body fixed and scrolls only the selectable message field.
   - **Collapsed/minimized:** keep the same sole Close placement. Collapse/Reopen is a separate toggle, available only when placement is not active, and must never be reused as Close or vice versa.
@@ -28,13 +28,13 @@ The Seeker uses design F: F combines Atlas's warm paper and ink with Signal's si
 These locks from the decluttered mobile Seeker must remain true through the F migration:
 
 1. One compact group holds the secondary controls and status; conflict switches the dock to one column. Phone idle has one dock surface plus the separate floating Ask key.
-2. While asking, hide remaining/Fit, hint, pending row, Clues/Layers and dock chrome. Only the active sheet and, where safe, the sole Close key remain.
+2. While asking, hide remaining/Fit, hint, pending row, Clues and dock chrome. Only the active sheet and, where safe, the sole Close key remain.
 3. Every Ask, Radar, Matching, Thermometer and live-walk step fits without vertical scrolling, clipping or horizontal page scroll at 320×568, 375×667 and 390×844 (and short landscape as verified). Support copy may be visually hidden only when still available to assistive tech.
 4. Collapse hides the body without unmounting it. Reopen returns to the exact step with typed values intact and never shows the draft banner or a Resume tap. Collapse is unavailable during placement.
 5. Collapse and Close are distinct actions; Close calls the shell exit and preserves the independent draft slot, live walk and original records. Back remains a separate one-step-up action on wide screens.
 6. Placement keeps Confirm and Cancel visible and 44px+, keeps the reticle clear of the sheet and controls, disables collapse, and cancels without confirming on Close.
 7. Clues Details stays a compact one-row disclosure with `aria-expanded`/`aria-controls`, map inspection highlight, no repeated title/kind inside details, quick answer reversal and Enabled/Disabled state on the collapsed phone row; secondary actions live inside Details on phones and stay direct on wide.
-8. Map controls stay reachable. Zoom/reset moves beside geolocate while Clues or Layers is expanded, then returns to the normal stack on collapse. No sheet, dock or Ask/Close key covers geolocate, Settings, zoom or reset.
+8. Map controls stay reachable. Zoom/reset moves beside geolocate while Clues or Settings is expanded, then returns to the normal stack on collapse. No sheet, dock or Ask/Close key covers geolocate, Settings, zoom or reset.
 9. Long share fallback removes duplicate card/hint/phone Map exit, keeps the pending body fixed and non-scrolling, preserves the full selectable message and keeps Share/Copy and pending actions on screen.
 10. Radar edits start at Origin (`initialRadarStep({ editing })` returns `origin`); saving preserves clue id, answer, timestamp/order and radius; cancel or Close restores the original clue without auto-entering placement.
 
@@ -46,7 +46,7 @@ Use `src/index.css` for shared values and CSS Modules for component layout. Matc
 - **Type stacks:** Iowan Old Style/Georgia serif for panel titles and preview headings; Helvetica Neue/system sans for controls and copy; tabular mono for counts, percentages and coordinates; 16px inputs where iOS zoom matters. Ship the declared stacks with fallbacks; no network font dependency.
 - **Rhythm and shape:** spacing uses 4, 8, 12, 16, 24 or 32px. Starting radii are 4px for controls, 6px for cards/rows and 12px for phone sheets. Use 1px rules, 1.5–2px ink edges, raised offset shadows, not glass or blur. Touch targets stay 44px or larger.
 - **Ask key:** circular, 2px ink edge, raised ink/soft shadow. Closed: green fill `#0E6A5F` with paper `+ Ask`. Open: paper fill with ink `× Close`; the `+` rotates 45° over 160ms with pressed translation/shadow, a focus ring of at least 3:1 contrast, and near-zero motion under reduced-motion preferences.
-- **Geometry:** phone key target 78px (72px allowed on 320px only if verified), 12px edge inset plus safe areas; single dock at the bottom with the sheet above it, and above the reserved key footprint when floating Close is active. Wide target is a 336px paper rail beside the map where verified, Clues/Layers at the rail foot when open or as a lower-left pair when closed, remaining/Fit readable at map top-left, and a 92px Ask/Close key at map lower-right with 24px right / 22px bottom inset.
+- **Geometry:** phone key target 78px (72px allowed on 320px only if verified), 12px edge inset plus safe areas; single dock at the bottom with the sheet above it, and above the reserved key footprint when floating Close is active. Wide target is a 336px paper rail beside the map where verified, Clues at the rail foot when open or at the lower left when closed, remaining/Fit readable at map top-left, and a 92px Ask/Close key at map lower-right with 24px right / 22px bottom inset.
 - **Map visibility and focus:** the sheet keeps at least 25% of the viewport above it for the map and must not force a compact step to scroll. Reserve safe areas, attribution, map controls and placement controls. Use shared CSS variables for dock/key/sheet offsets so `SeekerPanel`, `App.module.css`, `MapControls.module.css` and safe-area insets agree. Respect reduced motion; keep transitions between 150 and 200ms.
 
 ## Adopted geometry and map decision

@@ -472,7 +472,9 @@ async function chooseAsk(page: Page, view: "radar" | "matching" | "thermometer")
 async function openView(page: Page, view: "radar" | "clues") {
     if ((await panelView(page)) !== view) {
         if (view === "clues") {
-            await page.getByTestId("nav-clues").click();
+            const clues = page.getByTestId("nav-clues");
+            if (!(await clues.isVisible())) await closeSeekerPanel(page);
+            await clues.click();
         } else {
             if ((await panelView(page)) !== "ask") await page.getByTestId("nav-ask").click();
             await chooseAsk(page, "radar");
@@ -482,7 +484,11 @@ async function openView(page: Page, view: "radar" | "clues") {
 }
 
 async function openAsk(page: Page) {
-    if ((await panelView(page)) !== "ask") await page.getByTestId("nav-ask").click();
+    if ((await panelView(page)) !== "ask") {
+        const ask = page.getByTestId("nav-ask").and(page.getByRole("button", { name: "Ask", exact: true }));
+        if (!(await ask.isVisible())) await closeSeekerPanel(page);
+        await ask.click();
+    }
     await page.locator(`${PANEL}[data-panel-view="ask"]`).waitFor();
 }
 
@@ -499,8 +505,8 @@ async function openViewNamed(
 }
 
 async function openLayers(page: Page) {
-    if ((await panelView(page)) !== "layers") await page.getByTestId("nav-layers").click();
-    await page.locator(`${PANEL}[data-panel-view="layers"]`).waitFor();
+    if ((await panelView(page)) !== "settings") await page.getByTestId("nav-settings").click();
+    await page.locator(`${PANEL}[data-panel-view="settings"]`).waitFor();
 }
 
 export async function openClues(page: Page) {
@@ -1409,11 +1415,7 @@ async function markReload(page: Page) {
 }
 
 async function closeSettings(page: Page) {
-    // Close through the popover backdrop so the next action starts from the map.
-    const popover = page.locator(".MuiPopover-root").filter({ hasText: "Appearance" });
-    const backdrop = popover.locator(".MuiBackdrop-root");
-    if (await backdrop.count()) await backdrop.click({ position: { x: 60, y: 60 } });
-    else await page.getByRole("button", { name: "Map settings" }).click();
+    await page.getByTestId("clue-panel-close").click();
     await page.locator(SETTINGS_PANEL).waitFor({ state: "detached" });
 }
 
@@ -1583,7 +1585,7 @@ async function discardRadarDraft(page: Page) {
 }
 
 async function closeSeekerPanel(page: Page) {
-    await page.getByTestId("clue-panel-close").click();
+    await page.locator('[data-testid="clue-panel-close"], [data-testid="nav-ask"][data-control="close"]').click();
     await page.locator(PANEL).waitFor({ state: "detached" });
 }
 
@@ -2407,7 +2409,7 @@ export const seeker = host<
         const mapUi = await page.evaluate((panelSelector) => {
             const hint = document.querySelector('[data-testid="ask-hint"]');
             const panel = document.querySelector(panelSelector);
-            const buttons = ["nav-clues", "nav-ask", "nav-layers"].map((id) =>
+            const buttons = ["nav-clues", "nav-ask"].map((id) =>
                 document.querySelector(`[data-testid="${id}"]`)
             );
             const reachable = buttons.every((button) => {
@@ -2478,7 +2480,7 @@ export const seeker = host<
                 nav: {
                     reachable,
                     lowerHalf,
-                    labels: buttons.map((button) => button?.textContent?.trim() ?? ""),
+                    labels: buttons.map((button) => button?.getAttribute("aria-label") ?? button?.textContent?.trim() ?? ""),
                 },
                 pinVisible,
                 settingsOpen: Boolean(document.querySelector('[data-testid="settings-panel"]')),

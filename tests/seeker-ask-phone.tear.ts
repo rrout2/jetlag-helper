@@ -5,8 +5,8 @@ import { seeker, type SeekerAction, type SeekerSnapshot } from "./seekerHost";
 const ACTIONS: SeekerAction[] = [
     { op: "phoneNav" },
     { op: "openLayers" },
-    { op: "dragPanel", dy: 90 },
-    { op: "dragPanel", dy: -90 },
+    { op: "collapsePanel" },
+    { op: "reopenPanel" },
     { op: "openAsk" },
     { op: "phonePickRadar" },
 ];
@@ -32,7 +32,7 @@ export default test<SeekerAction, undefined, { seeker: typeof seeker }>({
             expect(snapshot.askHint, "phone-hint-points-at-ask").toEqual(true);
         }
         if (step === 2) {
-            expect(snapshot.panel, "phone-layers-open").toEqual("layers");
+            expect(snapshot.panel, "phone-layers-open").toEqual("settings");
             expect(snapshot.nav.reachable, "phone-nav-not-covered-by-sheet").toEqual(true);
             expect(
                 (snapshot.panelRect?.top ?? 0) > snapshot.viewport.height / 4,
@@ -40,13 +40,13 @@ export default test<SeekerAction, undefined, { seeker: typeof seeker }>({
             ).toEqual(true);
         }
         if (step === 3) {
-            expect(snapshot.panelCollapsed, "phone-sheet-drags-collapsed").toEqual(true);
+            expect(snapshot.panelCollapsed, "phone-sheet-collapses").toEqual(true);
             expect(snapshot.controls.layers, "phone-collapsed-hides-body").toEqual(false);
             expect(snapshot.nav.reachable, "phone-nav-after-drag").toEqual(true);
         }
         if (step === 4) {
             expect(snapshot.panelCollapsed, "phone-sheet-drags-open").toEqual(false);
-            expect(snapshot.controls.layers, "phone-dragged-open-shows-body").toEqual(true);
+            expect(snapshot.controls.layers, "phone-reopened-shows-body").toEqual(true);
         }
         if (step === 5) {
             expect(snapshot.panel, "phone-ask-open").toEqual("ask");

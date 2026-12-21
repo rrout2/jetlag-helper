@@ -351,7 +351,7 @@ test("Settings fits a 320px phone even with an expanded past game", { timeout: 6
             clues: [{
                 id: "archived-clue",
                 kind: "radar",
-                label: "A deliberately long landmark name that must wrap inside the phone popover",
+                label: "A deliberately long landmark name that must wrap inside the phone settings sheet",
                 answer: "keep",
             }],
         },

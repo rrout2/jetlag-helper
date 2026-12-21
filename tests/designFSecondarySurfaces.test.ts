@@ -242,7 +242,7 @@ test("Clues, Layers and Settings render F paper cards, switches and controls", {
         assert.equal(details.color, "rgb(63, 78, 86)");
         await closeWorkspace(page);
 
-        await page.getByTestId("nav-layers").click();
+        await page.getByTestId("nav-settings").click();
         await advance(page);
         await page.getByTestId("layers-panel").waitFor();
         const sheet = await styleOf(page, SHEET);
@@ -272,29 +272,11 @@ test("Clues, Layers and Settings render F paper cards, switches and controls", {
 
         await page.locator('button[aria-label="Map settings"]').click();
         await page.getByTestId("settings-panel").waitFor();
-        const popover = await page.getByTestId("settings-panel").evaluate((element) => {
-            const paper = element.parentElement;
-            if (!paper) return null;
-            const style = getComputedStyle(paper);
-            const rect = paper.getBoundingClientRect();
-            return {
-                colorScheme: style.colorScheme,
-                background: style.backgroundColor,
-                color: style.color,
-                borderColor: style.borderTopColor,
-                radius: style.borderRadius,
-                shadow: style.boxShadow,
-                width: rect.width,
-            };
-        });
-        assert.ok(popover);
-        assert.equal(popover.colorScheme, "light");
-        assert.equal(popover.background, RAISED);
-        assert.equal(popover.color, INK);
-        assert.equal(popover.borderColor, INK);
-        assert.equal(popover.radius, "6px");
-        assert.match(popover.shadow, /3px 3px 0/);
-        assert.ok(popover.width <= 320);
+        assert.equal(await page.locator(SHEET).getAttribute("data-panel-view"), "settings");
+        assert.deepEqual(
+            await page.getByTestId("settings-panel").getByRole("heading").allTextContents(),
+            ["Layers", "Appearance", "Game", "Data"]
+        );
 
         const select = await styleOf(page, '[data-testid="settings-map-style"]');
         assert.equal(select.background, RAISED);
@@ -310,6 +292,14 @@ test("Clues, Layers and Settings render F paper cards, switches and controls", {
         assert.equal(clearData.background, RAISED);
         assert.equal(clearData.color, "rgb(161, 46, 34)");
         assert.equal(clearData.borderColor, "rgb(161, 46, 34)");
+
+        const gear = page.getByRole("button", { name: "Map settings" });
+        assert.equal(await gear.getAttribute("aria-expanded"), "true");
+        assert.equal(await page.getByRole("button", { name: "Layers", exact: true }).count(), 0);
+        await page.getByTestId("settings-map-style").press("Escape");
+        await page.getByTestId("settings-panel").waitFor({ state: "detached" });
+        await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Map settings");
+        assert.equal(await gear.getAttribute("aria-expanded"), "false");
     } finally {
         await device.context.close();
         await device.browser.close();

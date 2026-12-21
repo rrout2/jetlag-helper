@@ -1,16 +1,16 @@
-/* On phones an expanded Clues or Layers sheet rises into the top-right
+/* On phones an expanded Clues or Settings sheet rises into the top-right
    navigation controls. Move the zoom/reset group beside the geolocate button
    while one of those sheets is open so every map control stays reachable;
    collapsing or closing the sheet returns it to the default right-hand stack. */
 @media (max-width: 719px) {
     .mapWrapper:has(> [data-testid="clue-panel-body"][data-panel-view="clues"][data-collapsed="false"]) :global(.mapboxgl-ctrl-top-right),
-    .mapWrapper:has(> [data-testid="clue-panel-body"][data-panel-view="layers"][data-collapsed="false"]) :global(.mapboxgl-ctrl-top-right) {
+    .mapWrapper:has(> [data-testid="clue-panel-body"][data-panel-view="settings"][data-collapsed="false"]) :global(.mapboxgl-ctrl-top-right) {
         left: 0;
         width: 100%;
     }
 
     .mapWrapper:has(> [data-testid="clue-panel-body"][data-panel-view="clues"][data-collapsed="false"]) :global(.mapboxgl-ctrl-top-right .mapboxgl-ctrl-group:has(.mapboxgl-ctrl-zoom-in)),
-    .mapWrapper:has(> [data-testid="clue-panel-body"][data-panel-view="layers"][data-collapsed="false"]) :global(.mapboxgl-ctrl-top-right .mapboxgl-ctrl-group:has(.mapboxgl-ctrl-zoom-in)) {
+    .mapWrapper:has(> [data-testid="clue-panel-body"][data-panel-view="settings"][data-collapsed="false"]) :global(.mapboxgl-ctrl-top-right .mapboxgl-ctrl-group:has(.mapboxgl-ctrl-zoom-in)) {
         clear: none;
         margin-top: var(--f-map-control-inset);
     }

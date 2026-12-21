@@ -1,7 +1,7 @@
 import styles from "./SeekerNav.module.css";
 import PanelIcon from "../PanelIcon";
 
-export type SeekerNavView = "clues" | "ask" | "layers";
+export type SeekerNavView = "clues" | "ask";
 
 export type SeekerNavProps = {
     clueCount: number;
@@ -62,14 +62,6 @@ export default function SeekerNav({
                     data-testid="nav-clues"
                 >
                     Clues <span className={styles.count}>{clueCount}</span>
-                </button>
-                <button
-                    type="button"
-                    aria-pressed={activeView === "layers"}
-                    onClick={(event) => onOpen("layers", event.currentTarget)}
-                    data-testid="nav-layers"
-                >
-                    Layers
                 </button>
             </div>
         </nav>

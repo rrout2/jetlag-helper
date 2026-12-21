@@ -120,7 +120,7 @@ export default test<SeekerAction, WorldState, { seeker: typeof seeker }>({
             expect(snapshot.activeClues, "draft-still-inactive").toEqual(0);
         }
         if (step === 7) {
-            expect(snapshot.panel, "layers-open").toEqual("layers");
+            expect(snapshot.panel, "layers-open").toEqual("settings");
             expect(draftRadius, "layers-keep-draft").toEqual("0.5");
         }
         if (step === 8) {

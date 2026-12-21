@@ -56,7 +56,7 @@ export default test<SeekerAction, { remaining: string | null }, { seeker: typeof
             expect(snapshot.overlayVisible, "area-overlay-default-on").toEqual(true);
         }
         if (step === 2) {
-            expect(snapshot.panel, "layers-controls-open").toEqual("layers");
+            expect(snapshot.panel, "layers-controls-open").toEqual("settings");
             expect(snapshot.remainingText?.startsWith("100%"), "whole-city-visible").toEqual(true);
         }
         if (step === 3) {

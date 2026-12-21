@@ -34,7 +34,6 @@ import {
     savedStateForGame,
     type SavedState,
 } from "./utils/saveState";
-import type { GameArchive } from "./utils/gameArchives";
 import { loadAskHintDismissed, saveAskHintDismissed } from "./utils/uiPreferences";
 import { DEFAULT_MAP_STYLE, mapStyleUrl, type MapStyleId } from "./utils/mapStyles";
 import { deriveGameAreas, remainingBounds } from "./utils/gameAreas";
@@ -282,9 +281,6 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
         panelRef: cluePanelRef,
         refreshKey: `${panelView}:${pendingQuestions.length}`,
     });
-
-    const [settingsAnchorEl, setSettingsAnchorEl] = useState<HTMLElement | null>(null);
-    const settingsOpen = Boolean(settingsAnchorEl);
 
     const { playableArea, supDistrictData } = useMapData();
     const {
@@ -1098,7 +1094,7 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
                 return;
             }
         }
-        if (panelView === null || panelView === "clues" || panelView === "layers") {
+        if (panelView === null || panelView === "clues" || panelView === "settings") {
             const clueId = clueIdAtMapPoint(event);
             if (clueId !== null) {
                 inspectClueFromMap(clueId);
@@ -1199,14 +1195,13 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
         setPanelView(null);
     }
 
-    function openNav(view: "clues" | "ask" | "layers") {
+    function openNav(view: "clues" | "ask" | "settings") {
         if (panelView === view) {
             closePanel();
             return;
         }
-        // Navigation never discards the question being configured. Only Ask
-        // leaves the question itself and restores the chosen layers. Leaving an
-        // editor abandons the correction, never the saved draft.
+        // Navigation preserves the saved draft. Leaving an editor abandons
+        // the correction, and Ask or Settings restores the chosen layers.
         if (editingClueId !== null) resetClueEditFields();
         if (editingPendingId !== null) resetAll();
         if (panelView === "answer-review") {
@@ -1217,7 +1212,7 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
         setReplacingKind(null);
         if (view !== "clues") setInspectedClueId(null);
         clearFocusAndNotices();
-        if (view === "ask") patch({ matchingCategory: null });
+        if (view !== "clues") patch({ matchingCategory: null });
         setPanelView(view);
     }
 
@@ -1508,6 +1503,14 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
                 className={isPlacingRadar || isPlacingMatching
                     ? `${styles.mapWrapper} ${mapControls.mapWrapper} ${styles.placingRadar}`
                     : `${styles.mapWrapper} ${mapControls.mapWrapper}`}
+                onKeyDown={(event) => {
+                    if (event.key === "Escape" && !event.defaultPrevented &&
+                        panelView === "settings" && !clearDataOpen) {
+                        event.preventDefault();
+                        closeInvoker.current = "header";
+                        closePanel();
+                    }
+                }}
                 data-landmark-layers={visibleLayers.join(" ")}
                 data-clue-boundaries={clueBoundariesVisible && hasClueBoundaries ? "on" : "off"}
                 data-thermometer-divider={panelView === "thermometer" && thermometerSideAreas ? "on" : "off"}
@@ -1606,11 +1609,14 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
                     <IconButton
                         className={styles.settings}
                         aria-label="Map settings"
-                        onClick={(event) =>
-                            setSettingsAnchorEl(
-                                settingsOpen ? null : event.currentTarget
-                            )
-                        }
+                        data-testid="nav-settings"
+                        aria-expanded={panelView === "settings"}
+                        aria-controls={panelView === "settings" ? "seeker-panel" : undefined}
+                        onClick={(event) => {
+                            closeInvoker.current = "header";
+                            if (panelView !== "settings") panelOpener.current = event.currentTarget;
+                            openNav("settings");
+                        }}
                     >
                         <Settings />
                     </IconButton>
@@ -1698,6 +1704,7 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
                             closeInvoker.current = "header";
                             closePanel();
                         }}
+                        closeLabel={panelView === "settings" ? "Close settings" : undefined}
                         placement={placement}
                         asking={askingSurface}
                         floatingClose={keyControl === "close"}
@@ -1899,47 +1906,49 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
                                         previewOutcome={answerReviewOutcome}
                                     />
                                 )}
-                                {panelView === "layers" && (
-                                    <LayersPanel
-                                        overlayVisible={overlayVisible}
-                                        onOverlayVisibleChange={setOverlayVisible}
-                                        clueBoundariesVisible={clueBoundariesVisible}
-                                        onClueBoundariesVisibleChange={setClueBoundariesVisible}
-                                        landmarkLayers={landmarkLayers}
-                                        onToggleLandmarkLayer={(layer) => setLandmarkLayers(
-                                            (current) => toggleLandmarkLayer(current, layer)
-                                        )}
-                                        onClearLandmarkLayers={() => setLandmarkLayers([])}
+                                {panelView === "settings" && (
+                                    <SettingsPanel
+                                        layers={
+                                            <LayersPanel
+                                                overlayVisible={overlayVisible}
+                                                onOverlayVisibleChange={setOverlayVisible}
+                                                clueBoundariesVisible={clueBoundariesVisible}
+                                                onClueBoundariesVisibleChange={setClueBoundariesVisible}
+                                                landmarkLayers={landmarkLayers}
+                                                onToggleLandmarkLayer={(layer) => setLandmarkLayers(
+                                                    (current) => toggleLandmarkLayer(current, layer)
+                                                )}
+                                                onClearLandmarkLayers={() => setLandmarkLayers([])}
+                                            />
+                                        }
+                                        isDarkMode={isDarkMode}
+                                        onToggleDarkMode={toggleDarkMode}
+                                        mapStyle={mapStyle}
+                                        onMapStyleChange={setMapStyle}
+                                        archives={archives}
+                                        viewedArchiveId={viewedArchiveId}
+                                        onToggleArchive={toggleArchive}
+                                        onRestoreArchive={(archive) => {
+                                            restoreArchive(archive);
+                                            closePanel();
+                                        }}
+                                        onDeleteArchive={removeArchive}
+                                        onStartNewGame={() => {
+                                            if (!startNewGame()) {
+                                                setNeedsNewerVersion(true);
+                                                closePanel();
+                                            }
+                                        }}
+                                        clearDataOpen={clearDataOpen}
+                                        onRequestClearData={() => setClearDataOpen(true)}
+                                        onCancelClearData={() => setClearDataOpen(false)}
+                                        onConfirmClearData={confirmClearLocalData}
                                     />
                                 )}
                             </>
                         )}
                     </SeekerPanel>
                 )}
-                <SettingsPanel
-                    anchorEl={settingsAnchorEl}
-                    onClose={() => setSettingsAnchorEl(null)}
-                    isDarkMode={isDarkMode}
-                    onToggleDarkMode={toggleDarkMode}
-                    mapStyle={mapStyle}
-                    onMapStyleChange={setMapStyle}
-                    archives={archives}
-                    viewedArchiveId={viewedArchiveId}
-                    onToggleArchive={toggleArchive}
-                    onRestoreArchive={(archive: GameArchive) => {
-                        restoreArchive(archive);
-                        setSettingsAnchorEl(null);
-                    }}
-                    onDeleteArchive={removeArchive}
-                    onStartNewGame={() => {
-                        if (!startNewGame()) setNeedsNewerVersion(true);
-                        setSettingsAnchorEl(null);
-                    }}
-                    clearDataOpen={clearDataOpen}
-                    onRequestClearData={() => setClearDataOpen(true)}
-                    onCancelClearData={() => setClearDataOpen(false)}
-                    onConfirmClearData={confirmClearLocalData}
-                />
             </div>
         </div>
     );
