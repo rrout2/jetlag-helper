@@ -272,6 +272,7 @@ test("Seeker pending queue keeps exact references across multiple questions, man
     try {
         const page = devices.seeker.page;
         const first = await askRadarShare(page);
+        await page.getByTestId("pending-panel-close").click();
         const second = await askRadarShare(page);
         assert.notEqual(first.reference, second.reference);
         assert.notEqual(first.link, second.link);

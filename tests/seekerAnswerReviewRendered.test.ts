@@ -241,6 +241,9 @@ test("the shell close during an interrupted correction closes the workspace and 
         const page = devices.seeker.page;
         const question = await askRadarShare(page);
 
+        // The pending detail owns the shell until it is closed; Ask is
+        // intentionally unavailable there.
+        await page.getByTestId("pending-panel-close").click();
         // Build a separate Radar draft before borrowing the form for a
         // correction of the awaiting question.
         await page.getByTestId("nav-ask").click();
@@ -263,6 +266,9 @@ test("the shell close during an interrupted correction closes the workspace and 
             )
         );
 
+        // Close the draft workspace before opening Clues; the idle dock is
+        // intentionally hidden while a question is active.
+        await page.getByTestId("nav-ask").click();
         await page.getByTestId("nav-clues").click();
         await advance(page);
         await page.getByTestId("pending-open").first().click();

@@ -27,9 +27,9 @@ Your active game, saved draft, preferences, and past games are stored in the cur
 
 ## Interface
 
-The Seeker is transitioning to the F paper/ink interface on top of the decluttered phone map and Ask flow: one compact dock for secondary controls and status, with one Ask/Close control that floats outside the dock and is the sole exit when safe. Collapse remains separate from Close and oldest work is preserved; Hider surfaces, shared links, saved rounds/drafts, map preferences, question rules and area calculations stay unchanged. [Field Kit](DESIGN.md) owns the interface rules, the [F migration spec](.scratch/design-f/spec.md) owns behavior, and the [verification companion](.scratch/design-f/verification.md) records commands, measurements and evidence.
+The Seeker uses the F paper/ink interface on top of the decluttered phone map and Ask flow: one compact dock for secondary controls and status, with one Ask/Close control that floats outside the dock and is the sole exit when safe. Collapse remains separate from Close and oldest work is preserved; Hider surfaces, shared links, saved rounds/drafts, map preferences, question rules and area calculations stay unchanged. [Field Kit](DESIGN.md) owns the interface rules, the [F migration spec](.scratch/design-f/spec.md) owns behavior, and the [verification companion](.scratch/design-f/verification.md) records commands, measurements and evidence.
 
-Existing Streets, Light, Dark, Outdoors and Satellite map styles remain the shipping default. F's muted hybrid basemap, the phone floating-Close cutoff and the wide rail threshold are provisional until verified; the basemap choice stays open.
+Existing Streets, Light, Dark, Outdoors and Satellite map styles remain available and saved preferences are preserved. The existing basemaps remain the default pending a real-map and outdoor comparison. The rail starts at 720px; the floating Close capability depends on viewport height as documented in [Field Kit](DESIGN.md). See the [verification companion](.scratch/design-f/verification.md) for results and outstanding checks.
 
 ## Run locally
 

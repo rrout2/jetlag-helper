@@ -133,7 +133,7 @@ test("a later suggestion change is announced without replacing the confirmed ans
         await device.browser.close();
     }
 });
-test("Hider panel closes with a Hider-specific accessible name while Seeker keeps its default", {
+test("Hider panel closes with a Hider-specific accessible name while Seeker uses its floating exit", {
     timeout: 45_000,
 }, async () => {
     const device = await launchPage({
@@ -159,9 +159,9 @@ test("Hider panel closes with a Hider-specific accessible name while Seeker keep
         await page.getByTestId("nav-ask").click();
         await page.locator('[data-panel-view="ask"]').waitFor();
         assert.equal(
-            await page.getByRole("button", { name: "Close clue panel" }).count(),
+            await page.getByRole("button", { name: "Close", exact: true }).count(),
             1,
-            "Seeker keeps the existing close label"
+            "Seeker has one floating Close"
         );
     } finally {
         await device.context.close();

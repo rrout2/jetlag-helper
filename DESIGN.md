@@ -2,7 +2,7 @@
 
 Players use the map outdoors, often with one hand. Keep the map open and usable while they ask questions and record clues.
 
-The Seeker is migrating to design F: F combines Atlas's warm paper and ink with Signal's single floating Ask/Close control. The mobile baseline frozen on `1e171c4` is required behavior, not a draft style to replace. See the [F migration spec](.scratch/design-f/spec.md) for behavior and the [verification companion](.scratch/design-f/verification.md) for commands, measurements, screenshots and evidence.
+The Seeker uses design F: F combines Atlas's warm paper and ink with Signal's single floating Ask/Close control. The mobile baseline frozen on `1e171c4` is required behavior, not a draft style to replace. See the [F migration spec](.scratch/design-f/spec.md) for behavior and the [verification companion](.scratch/design-f/verification.md) for commands, measurements, screenshots and evidence.
 
 ## Scope and Hider boundary
 
@@ -49,13 +49,12 @@ Use `src/index.css` for shared values and CSS Modules for component layout. Matc
 - **Geometry:** phone key target 78px (72px allowed on 320px only if verified), 12px edge inset plus safe areas; single dock at the bottom with the sheet above it, and above the reserved key footprint when floating Close is active. Wide target is a 336px paper rail beside the map where verified, Clues/Layers at the rail foot when open or as a lower-left pair when closed, remaining/Fit readable at map top-left, and a 92px Ask/Close key at map lower-right with 24px right / 22px bottom inset.
 - **Map visibility and focus:** the sheet keeps at least 25% of the viewport above it for the map and must not force a compact step to scroll. Reserve safe areas, attribution, map controls and placement controls. Use shared CSS variables for dock/key/sheet offsets so `SeekerPanel`, `App.module.css`, `MapControls.module.css` and safe-area insets agree. Respect reduced motion; keep transitions between 150 and 200ms.
 
-## Provisional rules and open decisions
+## Adopted geometry and map decision
 
-- **Map style/basemap:** keep the existing light and dark Mapbox styles as the shipping default. F hybrid's muted candidate (`#edf0ef` land, `#aed6ea` water, `#c1dec6` park, white minor streets, `#c8d2da` major roads) is a candidate only: compare it with real streets, clues, remaining-area edges, overlays and outdoor legibility on both light and dark preferences before deciding in ticket 06. Do not ship illustrative transit lines; prototype transit lines, counts and geometry are illustrative only.
-- **Floating Close cutoff:** determine the phone cutoff by verification at 320×568, 375×667, 390×844 and 844×390. It is a named capability constant, not a list of device names. Where floating Close is not geometry-safe, the sheet-header fallback is intentional.
-- **Wide rail threshold:** compare the live 720px breakpoint with F's 760px/1024px mock split and record the adopted threshold in this file after verifying live map and placement geometry; keep a sheet arrangement if a 336px rail is cramped between 720 and 1023px.
-- **Wide pending detail:** the baseline still renders the desktop pending footer Map exit beside the header Close; F must consolidate that to the header Close while preserving review-specific Dismiss.
-- **Elevation and placement offsets:** shadow/edge values and the shared dock/key/sheet offset variables are starting points; verify them against the live map, safe areas, map controls and placement controls in tickets 02–05 before treating them as final. Record measurements and outcomes in the [verification companion](.scratch/design-f/verification.md).
+- **Basemap:** retain the existing map styles and saved preferences. The muted hybrid candidate has not been compared on real streets, overlays and outdoors; there is no evidence to change the defaults. Do not ship illustrative transit lines.
+- **Responsive shell:** use a 336px rail with 16px inset at 720px and wider. Below 720px use a sheet. The phone key is 78px with 12px plus safe-area inset; the wide key is 92px with 24px right and 22px bottom insets.
+- **Floating Close:** allow it at widths of at least 720px with height at least 500px, or below 720px with height at least 880px. The picker uses 844px instead of 880px. Otherwise use the header Close. Placement, pending, fallback and review retain their own header exit.
+- **Evidence limits:** the [verification companion](.scratch/design-f/verification.md) records automated results and deferred real-device, map comparison and accessibility checks. These remain release follow-ups, not implied passes.
 
 ## Changes
 

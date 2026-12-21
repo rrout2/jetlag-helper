@@ -341,6 +341,7 @@ test("a Matching correction survives reviewing and recording an unrelated reply,
         if (!radarParsed.ok) return;
         const radarRef = radarParsed.link.reference;
 
+        await page.getByTestId("pending-panel-close").click();
         await page.getByTestId("nav-ask").click();
         await advance(page);
         await page.getByTestId("ask-panel").waitFor();
@@ -362,6 +363,7 @@ test("a Matching correction survives reviewing and recording an unrelated reply,
         const matchingRef = matchingParsed.link.reference;
 
         // Start correcting the Matching awaiting question.
+        await page.getByTestId("pending-panel-close").click();
         await page.getByTestId("nav-clues").click();
         await advance(page);
         await page.getByTestId("pending-row").nth(1).waitFor();
