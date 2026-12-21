@@ -103,3 +103,114 @@
         font-size: var(--type-sm);
     }
 }
+
+/* Design F step trail. GuidedStep also renders in Hider and secondary Seeker
+   surfaces, so the paper/ink treatment stays scoped to the mounted Seeker
+   route and the legacy rules above remain for Hider. */
+:global(html[data-surface="seeker"]) .steps {
+    gap: var(--f-space-1);
+    color: var(--f-ink-secondary);
+    font: 600 var(--f-type-xs) / 1.25 var(--f-font-ui);
+}
+
+:global(html[data-surface="seeker"]) .steps li {
+    border-top: 3px solid var(--f-rule);
+    transition:
+        border-color var(--f-motion),
+        color var(--f-motion);
+}
+
+:global(html[data-surface="seeker"]) .steps li[aria-current] {
+    border-color: var(--f-action);
+    color: var(--f-action-pressed);
+}
+
+:global(html[data-surface="seeker"]) .steps button {
+    border-radius: var(--f-radius-control);
+    color: var(--f-ink);
+}
+
+:global(html[data-surface="seeker"]) .steps button:hover {
+    background: var(--f-action-wash);
+    color: var(--f-action-pressed);
+}
+
+:global(html[data-surface="seeker"]) .guide h3 {
+    color: var(--f-ink);
+    font: 700 var(--f-type-md) / 1.3 var(--f-font-ui);
+}
+
+:global(html[data-surface="seeker"]) .guide h3 span {
+    color: var(--f-ink-secondary);
+    font-family: var(--f-font-mono);
+}
+
+:global(html[data-surface="seeker"]) .segments li {
+    height: 3px;
+    border-radius: 1px;
+    background: var(--f-action);
+}
+
+:global(html[data-surface="seeker"]) .segments li[aria-current] ~ li {
+    background: var(--f-rule);
+}
+
+:global(html[data-surface="seeker"]) .prompt button {
+    border: var(--f-rule-width) solid var(--f-rule-strong);
+    border-radius: var(--f-radius-control);
+    background: var(--f-raised);
+    color: var(--f-ink);
+    transition:
+        background-color var(--f-motion),
+        border-color var(--f-motion),
+        transform var(--f-motion);
+}
+
+:global(html[data-surface="seeker"]) .prompt button:hover {
+    border-color: var(--f-ink);
+    background: var(--f-paper-hover);
+}
+
+:global(html[data-surface="seeker"]) .prompt button:active {
+    background: var(--f-inset);
+    transform: translateY(1px);
+}
+
+@media (max-width: 719px) {
+    :global(html[data-surface="seeker"] [data-asking="true"]) .guide {
+        margin-bottom: 0;
+    }
+
+    :global(html[data-surface="seeker"] [data-asking="true"]) .steps {
+        margin-bottom: var(--f-space-1);
+    }
+
+    :global(html[data-surface="seeker"] [data-asking="true"]) .segments {
+        margin-bottom: 2px;
+    }
+
+    :global(html[data-surface="seeker"] [data-asking="true"]) .guide h3 {
+        font-size: var(--f-type-sm);
+    }
+}
+
+@media (max-height: 480px) {
+    :global(html[data-surface="seeker"]) .guide {
+        margin-bottom: 0;
+    }
+
+    :global(html[data-surface="seeker"]) .steps {
+        margin-bottom: 2px;
+    }
+
+    :global(html[data-surface="seeker"]) .guide h3 {
+        font-size: var(--f-type-sm);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    :global(html[data-surface="seeker"]) .steps li,
+    :global(html[data-surface="seeker"]) .prompt button {
+        transition-duration: .01ms;
+    }
+}

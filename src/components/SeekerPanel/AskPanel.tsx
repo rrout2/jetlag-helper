@@ -2,6 +2,7 @@ import PanelIcon from "../PanelIcon";
 import type { DraftSummary } from "../../utils/questionDraftPlan";
 import type { QuestionKind } from "../../utils/questionLabels";
 import styles from "./panel.module.css";
+import ask from "./AskPanel.module.css";
 
 export type { DraftSummary, QuestionKind };
 
@@ -41,7 +42,7 @@ export default function AskPanel({
     onDiscardAndStart,
 }: AskPanelProps) {
     return (
-        <div data-testid="ask-panel">
+        <div className={ask.panel} data-testid="ask-panel">
             {draft && !replacingKind && (
                 <div className={styles.draft} data-testid="draft-banner">
                     <div>
@@ -92,17 +93,25 @@ export default function AskPanel({
                 </div>
             )}
             {!replacingKind && (
-                <div className={styles.choices}>
-                    {OPTIONS.map(({ kind, title, detail }) => (
+                <div className={`${styles.choices} ${ask.choices}`}>
+                    {OPTIONS.map(({ kind, title, detail }, index) => (
                         <button
                             key={kind}
                             type="button"
+                            className={ask.choice}
                             onClick={() => onPick(kind)}
                             data-testid={`ask-${kind}`}
                         >
-                            <PanelIcon name={kind} />
-                            <strong>{title}</strong>
-                            <span>{detail}</span>
+                            <span className={ask.index} aria-hidden="true">
+                                {String(index + 1).padStart(2, "0")}
+                            </span>
+                            <span className={ask.icon}>
+                                <PanelIcon name={kind} />
+                            </span>
+                            <span className={ask.text}>
+                                <strong className={ask.title}>{title}</strong>
+                                <span className={ask.detail}>{detail}</span>
+                            </span>
                         </button>
                     ))}
                 </div>
