@@ -2,6 +2,7 @@ import { MapStatus, type MapStatusType } from "../../consts/mapLayers";
 import type { LandmarkLayer } from "../../utils/landmarkLayers";
 import LandmarkCategoryPicker from "./LandmarkCategoryPicker";
 import styles from "./panel.module.css";
+import reviewStyles from "./Review.module.css";
 
 export type LayersPanelProps = {
     overlayVisible: boolean;
@@ -23,11 +24,11 @@ export default function LayersPanel({
     onClearLandmarkLayers,
 }: LayersPanelProps) {
     return (
-        <div data-testid="layers-panel">
+        <div className={reviewStyles.layers} data-testid="layers-panel">
             <button
                 type="button"
                 role="switch"
-                className={styles.button}
+                className={`${styles.button} ${reviewStyles.layerSwitch}`}
                 aria-checked={overlayVisible}
                 aria-label={`Remaining area overlay ${overlayVisible ? "on" : "off"}`}
                 onClick={() => onOverlayVisibleChange(!overlayVisible)}
@@ -38,7 +39,7 @@ export default function LayersPanel({
             <button
                 type="button"
                 role="switch"
-                className={styles.button}
+                className={`${styles.button} ${reviewStyles.layerSwitch}`}
                 aria-checked={clueBoundariesVisible}
                 aria-label={`Clue boundaries ${clueBoundariesVisible ? "on" : "off"}`}
                 onClick={() => onClueBoundariesVisibleChange(!clueBoundariesVisible)}

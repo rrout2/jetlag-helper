@@ -1,22 +1,57 @@
 /* Recorded clue log refinements. Shared row tokens come from panel.module.css;
-   this module only adds the compact phone disclosure and state indicator. */
+   this module adds the compact phone disclosure and F state indicator. */
+
+.kind {
+    color: var(--f-ink-secondary);
+    font-family: var(--f-font-mono);
+    font-size: var(--f-type-xs);
+    letter-spacing: .07em;
+}
 
 .state {
+    display: inline-flex;
     flex: none;
-    padding: 0 var(--space-1);
-    border: 1px solid var(--seeker-line);
-    border-radius: var(--seeker-radius);
-    color: var(--seeker-muted);
-    font-size: var(--type-xs);
-    font-weight: 600;
+    align-items: center;
+    gap: 6px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--f-radius-control);
+    background: transparent;
+    color: var(--f-ink-secondary);
+    font-size: var(--f-type-xs);
+    font-weight: 700;
     line-height: 1.35;
+    letter-spacing: .03em;
     white-space: nowrap;
 }
 
+.state::before {
+    content: "";
+    flex: none;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--f-action);
+}
+
 .state[data-state="disabled"] {
-    border-color: var(--seeker-strong);
-    background: var(--seeker-hover);
-    color: var(--seeker-ink);
+    color: var(--f-ink-secondary);
+}
+
+.state[data-state="disabled"]::before {
+    background: var(--f-ink-secondary);
+}
+
+:global(html[data-surface="seeker"]) p.conflictCause {
+    margin: var(--space-1) 0 0;
+    padding: var(--space-1) var(--space-2);
+    border: var(--f-rule-width) solid var(--f-warning);
+    border-inline-start: 3px solid var(--f-warning);
+    border-radius: var(--f-radius-control);
+    background: var(--f-warning-bg);
+    color: var(--f-warning);
+    font-size: var(--f-type-xs);
+    line-height: 1.4;
 }
 
 @media (max-width: 719px) {
@@ -61,12 +96,16 @@
     .details {
         margin-top: var(--space-2);
         padding: var(--space-2);
+        border: var(--f-rule-width) dashed var(--f-rule-strong);
+        border-radius: var(--f-radius-control);
+        background: var(--f-inset);
+        color: var(--f-ink-secondary);
     }
 
     .secondary {
         margin-top: var(--space-2);
         padding-top: var(--space-2);
-        border-top: 1px dashed var(--seeker-line);
+        border-top: 1px dashed var(--f-rule);
     }
 
     .tools {

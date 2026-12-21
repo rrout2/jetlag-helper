@@ -1,13 +1,13 @@
 .panel.panel {
     box-sizing: border-box;
     max-width: calc(100vw - var(--space-8));
-    color-scheme: dark;
-    background: var(--seeker-solid);
-    color: var(--seeker-ink);
-    border: 1px solid var(--seeker-strong);
-    border-radius: var(--seeker-panel-radius);
-    box-shadow: var(--seeker-shadow);
-    font: var(--type-sm)/1.4 var(--seeker-font);
+    color-scheme: light;
+    background: var(--f-raised);
+    color: var(--f-ink);
+    border: var(--f-edge-ink) solid var(--f-ink);
+    border-radius: var(--f-radius-sheet);
+    box-shadow: var(--f-shadow-raised);
+    font: var(--f-type-sm)/1.4 var(--f-font-ui);
 }
 
 .panel.popover {
@@ -25,23 +25,26 @@
     );
     max-height: 80dvh;
     overflow-y: auto;
+    border-radius: var(--f-radius-card);
+    box-shadow: var(--f-shadow-raised);
 }
 
 .panel h2 {
-    font: 600 var(--type-lg)/1.3 var(--seeker-font);
+    color: var(--f-ink);
+    font: 600 var(--f-type-lg)/1.15 var(--f-font-display);
 }
 
 .panel p,
 .archiveEmpty,
 .archiveMeta,
 .archiveDetails {
-    color: var(--seeker-muted);
-    font: var(--type-sm)/1.4 var(--seeker-font);
+    color: var(--f-ink-secondary);
+    font: var(--f-type-sm)/1.4 var(--f-font-ui);
     overflow-wrap: anywhere;
 }
 
 .panel hr {
-    border-color: var(--seeker-line);
+    border-color: var(--f-rule);
 }
 
 .settingsContent,
@@ -65,11 +68,10 @@
 }
 
 .sectionLabel {
-    color: var(--seeker-accent);
-    font-size: var(--type-xs);
-    font-weight: 600;
+    color: var(--f-ink-secondary);
+    font: 700 var(--f-type-xs)/1.3 var(--f-font-mono);
+    letter-spacing: 0.07em;
     text-transform: uppercase;
-    letter-spacing: 0.08em;
 }
 
 .panel .switchLabel {
@@ -78,44 +80,47 @@
     padding: 0 var(--space-1);
     gap: var(--space-2);
     align-items: center;
-    border-radius: var(--seeker-radius);
+    border-radius: var(--f-radius-control);
+    color: var(--f-ink);
 }
 
 .switchLabel > span:last-child {
-    color: var(--seeker-ink);
-    font: inherit;
+    color: var(--f-ink);
+    font: 600 var(--f-type-sm)/1.3 var(--f-font-ui);
 }
 
 .switchLabel :global(.MuiSwitch-switchBase) {
-    color: var(--seeker-muted);
+    color: var(--f-ink-secondary);
 }
 
 .switchLabel :global(.MuiSwitch-thumb) {
-    box-shadow: 0 1px 2px rgb(0 0 0 / 45%);
+    box-shadow: none;
 }
 
 .switchLabel :global(.MuiSwitch-track) {
-    background: rgba(242, 239, 228, 0.16);
-    border: 1px solid var(--seeker-strong);
+    background: var(--f-inset);
+    border: var(--f-rule-width) solid var(--f-rule-strong);
     opacity: 1;
 }
 
 .switchLabel:hover :global(.MuiSwitch-track) {
-    border-color: var(--seeker-ink);
+    border-color: var(--f-ink);
 }
 
 .switchLabel :global(.MuiSwitch-switchBase.Mui-checked) {
-    color: var(--seeker-solid);
+    color: var(--f-raised);
 }
 
 .switchLabel :global(.Mui-checked) + :global(.MuiSwitch-track) {
-    background: var(--seeker-accent);
-    border-color: var(--seeker-accent);
+    background: var(--f-action);
+    border-color: var(--f-action-pressed);
     opacity: 1;
 }
 
 .styleRow {
     gap: var(--space-2);
+    color: var(--f-ink);
+    font-weight: 600;
 }
 
 .styleSelect,
@@ -123,75 +128,98 @@
     max-width: 100%;
     min-height: var(--seeker-touch);
     padding: var(--space-2) var(--space-3);
-    border: 1px solid var(--seeker-strong);
-    border-radius: var(--seeker-radius);
-    background: transparent;
-    color: var(--seeker-ink);
-    font: 600 var(--type-sm)/1.3 var(--seeker-font);
+    border: var(--f-rule-width) solid var(--f-rule-strong);
+    border-radius: var(--f-radius-control);
+    background: var(--f-raised);
+    color: var(--f-ink);
+    font: 600 var(--f-type-sm)/1.3 var(--f-font-ui);
     text-transform: none;
     box-shadow: none;
     overflow-wrap: anywhere;
     cursor: pointer;
+    transition:
+        background-color var(--f-motion),
+        border-color var(--f-motion),
+        color var(--f-motion),
+        box-shadow var(--f-motion);
 }
 
 .styleSelect {
     box-sizing: border-box;
     width: 100%;
     padding-inline-end: var(--space-8);
-    background-color: var(--seeker-solid);
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5' fill='none' stroke='%23bbb8a9' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-color: var(--f-raised);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5' fill='none' stroke='%233F4E56' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
     background-repeat: no-repeat;
     background-position: right var(--space-3) center;
     background-size: 12px 8px;
     appearance: none;
-    font-size: var(--type-md);
+    font-size: var(--f-type-md);
 }
 
 .panel button:hover,
 .styleSelect:hover {
-    background-color: var(--seeker-hover);
+    border-color: var(--f-ink);
+    background-color: var(--f-paper-hover);
+}
+
+.panel button:active,
+.styleSelect:active {
+    background-color: var(--f-inset);
+    transform: translateY(1px);
 }
 
 .panel button.primary {
-    background: var(--seeker-accent);
-    color: var(--seeker-solid);
+    border-color: var(--f-action);
+    background: var(--f-action);
+    color: var(--f-raised);
 }
 
 .panel button.primary:hover {
-    background: var(--seeker-ink);
+    border-color: var(--f-action-pressed);
+    background: var(--f-action-pressed);
 }
 
 .panel button.danger {
-    color: var(--seeker-error);
     border-color: currentColor;
+    background: var(--f-raised);
+    color: var(--f-error);
+}
+
+.panel button.danger:hover {
+    border-color: var(--f-error);
+    background: var(--f-error-bg);
+    color: var(--f-error);
 }
 
 .panel button:focus-visible,
 .styleSelect:focus-visible,
 .switchLabel:has(input:focus-visible) {
-    outline: 2px solid var(--seeker-focus);
-    outline-offset: 2px;
+    outline: var(--f-focus-ring);
+    outline-offset: var(--f-focus-offset);
 }
 
 .archiveHeading {
+    color: var(--f-ink);
     font-weight: 600;
 }
 
 .archiveRow {
     padding-top: var(--space-2);
-    border-top: 1px solid var(--seeker-line);
+    border-top: 1px solid var(--f-rule);
 }
 
 .panel .archiveSummary {
     justify-content: center;
     padding: 0;
     border: 0;
+    background: transparent;
     text-align: left;
 }
 
 .archiveMeta,
 .archiveDetails {
-    font-size: var(--type-xs);
+    font-size: var(--f-type-xs);
 }
 
 .archiveActions {
@@ -202,4 +230,11 @@
 .archiveActions button {
     flex: 1;
     min-width: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .styleSelect,
+    .panel button {
+        transition: none;
+    }
 }
