@@ -8,14 +8,12 @@ import {
     DEFAULT_THERMOMETER_TARGET,
     THERMOMETER_PRESETS,
 } from "../../utils/thermometerQuestion";
-import { formatRemainingPercent } from "../RemainingAreaBadge/RemainingAreaBadge";
-import { GuidedStep } from "../GuidedStep";
 import FinalizeFlow from "../GuidedQuestion/FinalizeFlow";
 import ActionIcon from "../GuidedQuestion/ActionIcon";
+import GuidedTrailHeader from "../GuidedQuestion/GuidedTrailHeader";
+import PreviewSection from "../GuidedQuestion/PreviewSection";
 import {
     THERMOMETER_STEP_IDS,
-    finishStepPrompt,
-    guidedTrail,
     initialThermometerStep,
     isFinishStep,
     nextThermometerStepAfterDistance,
@@ -167,11 +165,6 @@ export default function ThermometerPanel({
     const previousFinish = useRef(finish);
     const previousLiveWalk = useRef(liveWalk);
     const targetError = target.trim() !== "" && targetMiles === null;
-    const trail = guidedTrail(THERMOMETER_STEP_IDS, thermometerStepLabels(), step);
-    const currentIndex = trail.current;
-    const prompt = isFinishStep(step)
-        ? finishStepPrompt(step)
-        : thermometerPrompt(step, liveWalk);
 
     useEffect(() => {
         const oldPlacing = previousPlacing.current;
@@ -313,15 +306,12 @@ export default function ThermometerPanel({
             data-testid="thermometer-panel"
             data-guided-step={step}
         >
-            <GuidedStep
-                branching={isFinishStep(step)}
-                steps={trail.steps}
-                current={currentIndex}
-                onStep={(index) => {
-                    const next = trail.stepAt(index);
-                    if (next) setStep(next);
-                }}
-                prompt={prompt}
+            <GuidedTrailHeader
+                stepIds={THERMOMETER_STEP_IDS}
+                labels={thermometerStepLabels()}
+                step={step}
+                prompt={(currentStep) => thermometerPrompt(currentStep, liveWalk)}
+                onStep={setStep}
             />
             {step !== "distance" && step !== "preview" && !isFinishStep(step) && <>
                 <p className={styles.direction} data-testid="thermometer-directions">
@@ -687,47 +677,13 @@ export default function ThermometerPanel({
             )}
 
             {step === "preview" && (
-                <div className={guided.previewSection}>
-                    <p className={guided.questionText}>
-                        Is the Hider closer to the finish than the start?
-                    </p>
-                    {preview && (
-                        <div
-                            className={`${styles.outcomes} ${guided.outcomesCard}`}
-                            role="group"
-                            aria-label="Preview each answer without recording it"
-                            data-testid="thermometer-outcomes"
-                        >
-                            <span className={styles.label}>Preview · share of current area</span>
-                            <div className={styles.outcomeButtons}>
-                                {([
-                                    ["keep", "Hotter"],
-                                    ["exclude", "Colder"],
-                                ] as const).map(([answer, label]) => {
-                                    const outcome = preview[answer];
-                                    const share = outcome.fractionOfCurrent === null
-                                        ? "—"
-                                        : `${formatRemainingPercent(outcome.fractionOfCurrent)} remains`;
-                                    return (
-                                        <button
-                                            key={answer}
-                                            type="button"
-                                            className={styles.outcomeButton}
-                                            aria-pressed={previewAnswer === answer}
-                                            onClick={() => onPreviewAnswerChange(answer)}
-                                            data-testid={`thermometer-preview-${answer}`}
-                                        >
-                                            <span>{label}</span>
-                                            <strong>{share}</strong>
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                            <p className={styles.hint} data-testid="thermometer-preview-note">
-                                Tap an outcome to preview it.
-                            </p>
-                        </div>
-                    )}
+                <PreviewSection
+                    kind="thermometer"
+                    question="Is the Hider closer to the finish than the start?"
+                    preview={preview}
+                    answer={previewAnswer}
+                    onAnswerChange={onPreviewAnswerChange}
+                >
                     {correctingPending && replaceError && (
                         <p
                             className={styles.error}
@@ -777,7 +733,7 @@ export default function ThermometerPanel({
                             </button>
                         </div>
                     )}
-                </div>
+                </PreviewSection>
             )}
 
             {!editing && !correctingPending && isFinishStep(step) && (

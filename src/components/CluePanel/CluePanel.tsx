@@ -14,13 +14,12 @@ import type {
 } from "../../utils/questionOutcome";
 import type { PendingQuestion } from "../../utils/pendingQuestions";
 import { PendingList } from "../SeekerPanel/PendingPanel";
-import { GuidedStep } from "../GuidedStep";
 import FinalizeFlow from "../GuidedQuestion/FinalizeFlow";
 import ActionIcon from "../GuidedQuestion/ActionIcon";
+import GuidedTrailHeader from "../GuidedQuestion/GuidedTrailHeader";
+import PreviewSection from "../GuidedQuestion/PreviewSection";
 import {
     RADAR_STEP_IDS,
-    finishStepPrompt,
-    guidedTrail,
     initialRadarStep,
     isFinishStep,
     nextRadarStepAfterOrigin,
@@ -193,9 +192,6 @@ function RadarForm(props: CluePanelProps) {
     const canSave = props.radarCenter !== null && !props.isPlacingRadar &&
         radius !== null && (editing || props.preview !== null);
     const selected = PRESETS.some(([preset]) => preset === radius) ? radius : null;
-    const trail = guidedTrail(RADAR_STEP_IDS, radarStepLabels(), step);
-    const currentIndex = trail.current;
-    const prompt = isFinishStep(step) ? finishStepPrompt(step) : radarPrompt(step);
 
     useEffect(() => {
         const wasPlacing = previousPlacing.current;
@@ -282,15 +278,12 @@ function RadarForm(props: CluePanelProps) {
             data-testid="radar-form"
             data-guided-step={step}
         >
-            <GuidedStep
-                branching={isFinishStep(step)}
-                steps={trail.steps}
-                current={currentIndex}
-                onStep={(index) => {
-                    const next = trail.stepAt(index);
-                    if (next) setStep(next);
-                }}
-                prompt={prompt}
+            <GuidedTrailHeader
+                stepIds={RADAR_STEP_IDS}
+                labels={radarStepLabels()}
+                step={step}
+                prompt={radarPrompt}
+                onStep={setStep}
             />
             {step === "origin" && <>
                 <p className={styles.direction} data-testid="radar-directions">
@@ -460,42 +453,13 @@ function RadarForm(props: CluePanelProps) {
             )}
 
             {step === "preview" && (
-                <div className={guided.previewSection}>
-                    <p className={guided.questionText}>{previewQuestion}</p>
-                    {props.preview && (
-                        <div
-                            className={styles.outcomes}
-                            role="group"
-                            aria-label="Preview each answer without recording it"
-                            data-testid="radar-outcomes"
-                        >
-                            <span className={styles.label}>Preview · share of current area</span>
-                            <div className={styles.outcomeButtons}>
-                                {([["keep", "Inside"], ["exclude", "Outside"]] as const).map(([answer, label]) => {
-                                    const outcome = props.preview![answer];
-                                    const share = outcome.fractionOfCurrent === null
-                                        ? "—"
-                                        : `${formatRemainingPercent(outcome.fractionOfCurrent)} remains`;
-                                    return (
-                                        <button
-                                            key={answer}
-                                            type="button"
-                                            className={styles.outcomeButton}
-                                            aria-pressed={props.previewAnswer === answer}
-                                            onClick={() => props.onPreviewAnswerChange(answer)}
-                                            data-testid={`radar-preview-${answer}`}
-                                        >
-                                            <span>{label}</span>
-                                            <strong>{share}</strong>
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                            <p className={styles.hint} data-testid="radar-preview-note">
-                                Tap an outcome to preview it.
-                            </p>
-                        </div>
-                    )}
+                <PreviewSection
+                    kind="radar"
+                    question={previewQuestion}
+                    preview={props.preview}
+                    answer={props.previewAnswer}
+                    onAnswerChange={props.onPreviewAnswerChange}
+                >
                     {editing ? (
                         <div className={guided.actionRow}>
                             <button
@@ -548,7 +512,7 @@ function RadarForm(props: CluePanelProps) {
                             </button>
                         </div>
                     )}
-                </div>
+                </PreviewSection>
             )}
 
             {!editing && !correcting && isFinishStep(step) && (

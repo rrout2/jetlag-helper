@@ -4,14 +4,12 @@ import type { Clue } from "../../utils/clues";
 import { formatMiles, type MatchingCandidate } from "../../utils/landmarkMatching";
 import type { LocationStatus } from "../../utils/pointPlacement";
 import type { QuestionAnswer, QuestionPreview } from "../../utils/questionOutcome";
-import { formatRemainingPercent } from "../RemainingAreaBadge/RemainingAreaBadge";
-import { GuidedStep } from "../GuidedStep";
 import FinalizeFlow from "../GuidedQuestion/FinalizeFlow";
 import ActionIcon from "../GuidedQuestion/ActionIcon";
+import GuidedTrailHeader from "../GuidedQuestion/GuidedTrailHeader";
+import PreviewSection from "../GuidedQuestion/PreviewSection";
 import {
     MATCHING_STEP_IDS,
-    finishStepPrompt,
-    guidedTrail,
     initialMatchingStep,
     isFinishStep,
     matchingPrompt,
@@ -138,11 +136,6 @@ export default function MatchingPanel({
     const distance = formatMiles(selection?.distanceMiles ?? null);
     const isDistrict = category === MapStatus.SUPERVISOR_DISTRICTS;
     const canSave = selection !== null && !isPlacing && preview !== null;
-    const trail = guidedTrail(MATCHING_STEP_IDS, matchingStepLabels(isDistrict), step);
-    const currentIndex = trail.current;
-    const prompt = isFinishStep(step)
-        ? finishStepPrompt(step)
-        : matchingPrompt(step, isDistrict);
 
     useEffect(() => {
         const wasPlacing = previousPlacing.current;
@@ -215,15 +208,12 @@ export default function MatchingPanel({
             data-overridden={isOverridden ? "true" : "false"}
             data-placing={isPlacing ? "true" : undefined}
         >
-            <GuidedStep
-                branching={isFinishStep(step)}
-                steps={trail.steps}
-                current={currentIndex}
-                onStep={(index) => {
-                    const next = trail.stepAt(index);
-                    if (next) setStep(next);
-                }}
-                prompt={prompt}
+            <GuidedTrailHeader
+                stepIds={MATCHING_STEP_IDS}
+                labels={matchingStepLabels(isDistrict)}
+                step={step}
+                prompt={(currentStep) => matchingPrompt(currentStep, isDistrict)}
+                onStep={setStep}
             />
             {step === "selection" && <>
                 <p className={styles.direction} data-testid="matching-directions">
@@ -355,50 +345,14 @@ export default function MatchingPanel({
             )}
 
             {step === "preview" && (
-                <div className={guided.previewSection}>
-                    <p className={guided.questionText}>{previewQuestion}</p>
-                    {preview && selection && (
-                        <div
-                            className={`${styles.outcomes} ${guided.outcomesCard}`}
-                            role="group"
-                            aria-label="Preview each answer without recording it"
-                            data-testid="matching-outcomes"
-                        >
-                            <span className={styles.label}>
-                                Preview · share of current area
-                            </span>
-                            <div className={styles.outcomeButtons}>
-                                {([
-                                    ["keep", "Same"],
-                                    ["exclude", "Different"],
-                                ] as const).map(([answer, label]) => {
-                                    const outcome = preview[answer];
-                                    const share =
-                                        outcome.fractionOfCurrent === null
-                                            ? "—"
-                                            : `${formatRemainingPercent(
-                                                  outcome.fractionOfCurrent
-                                              )} remains`;
-                                    return (
-                                        <button
-                                            key={answer}
-                                            type="button"
-                                            className={styles.outcomeButton}
-                                            aria-pressed={previewAnswer === answer}
-                                            onClick={() => onPreviewAnswerChange(answer)}
-                                            data-testid={`matching-preview-${answer}`}
-                                        >
-                                            <span>{label}</span>
-                                            <strong>{share}</strong>
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                            <p className={styles.hint} data-testid="matching-preview-note">
-                                Tap an outcome to preview it.
-                            </p>
-                        </div>
-                    )}
+                <PreviewSection
+                    kind="matching"
+                    question={previewQuestion}
+                    // Matching only previews outcomes for a chosen landmark/district.
+                    preview={preview && selection ? preview : null}
+                    answer={previewAnswer}
+                    onAnswerChange={onPreviewAnswerChange}
+                >
                     {correctingPending && replaceError && (
                         <p
                             className={styles.error}
@@ -448,7 +402,7 @@ export default function MatchingPanel({
                             </button>
                         </div>
                     )}
-                </div>
+                </PreviewSection>
             )}
 
             {!editing && !correctingPending && isFinishStep(step) && (
