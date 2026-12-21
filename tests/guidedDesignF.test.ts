@@ -149,7 +149,7 @@ test("guided steps announce aria-current and move focus to the new prompt", { ti
     }
 });
 
-test("short landscape Matching categories page four at a time and keep search", { timeout: 60_000 }, async () => {
+test("short landscape Matching categories page two at a time and keep search", { timeout: 60_000 }, async () => {
     const device = await launchPage({
         viewport: { width: 844, height: 390 },
         geolocation: { mode: "fixed", point: CENTER },
@@ -162,12 +162,12 @@ test("short landscape Matching categories page four at a time and keep search", 
         await page.locator('[data-testid="matching-panel"][data-guided-step="category"]').waitFor();
 
         const choices = page.locator('[data-testid="matching-category"]');
-        assert.equal(await choices.count(), 4, "short landscape pages categories");
-        assert.equal(await page.getByTestId("matching-category-page").innerText(), "1 / 3");
+        assert.equal(await choices.count(), 2, "short landscape pages two categories to preserve step height");
+        assert.equal(await page.getByTestId("matching-category-page").innerText(), "1 / 5");
         const firstPage = await choices.allInnerTexts();
 
         await page.getByTestId("matching-category-next").click();
-        assert.equal(await page.getByTestId("matching-category-page").innerText(), "2 / 3");
+        assert.equal(await page.getByTestId("matching-category-page").innerText(), "2 / 5");
         assert.notDeepEqual(await choices.allInnerTexts(), firstPage);
 
         await page.getByTestId("matching-category-search").fill("hosp");
@@ -180,8 +180,8 @@ test("short landscape Matching categories page four at a time and keep search", 
         );
 
         await page.getByTestId("matching-category-search-clear").click();
-        assert.equal(await choices.count(), 4);
-        assert.equal(await page.getByTestId("matching-category-page").innerText(), "1 / 3");
+        assert.equal(await choices.count(), 2);
+        assert.equal(await page.getByTestId("matching-category-page").innerText(), "1 / 5");
     } finally {
         await device.context.close();
         await device.browser.close();

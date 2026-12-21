@@ -251,6 +251,36 @@
         font-size: var(--f-type-md);
     }
 
+    :global(html[data-surface="seeker"] [data-testid="matching-category-search-status"]:empty) {
+        display: none;
+        margin: 0;
+    }
+
+    :global(html[data-surface="seeker"] [data-testid="matching-category-search-wrap"]) {
+        margin-bottom: var(--f-space-1);
+    }
+
+    :global(html[data-surface="seeker"] [data-testid="matching-category-search-wrap"] > label) {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
+    }
+
+    :global(html[data-surface="seeker"] [data-testid="matching-category-pager"]) {
+        margin-top: var(--f-space-1);
+    }
+
+    :global(html[data-surface="seeker"] [data-testid="matching-category"] ) {
+        min-height: var(--seeker-touch);
+        padding-block: var(--f-space-1);
+    }
+
     .action {
         padding: var(--f-space-1) var(--f-space-2);
     }
