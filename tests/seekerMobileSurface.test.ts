@@ -12,6 +12,7 @@ const PHONE_SIZES = [
     { width: 375, height: 667 },
     { width: 390, height: 844 },
 ];
+const ASK_STEP_SIZES = [...PHONE_SIZES, { width: 844, height: 390 }];
 const PANEL = '[data-testid="clue-panel-body"]';
 
 async function advance(page: Page) {
@@ -86,7 +87,9 @@ async function stepLayout(page: Page, rootTestId: string): Promise<StepLayout> {
             navVisible: visible('[data-testid="nav-clues"]'),
             remainingVisible: visible('[data-testid="remaining-percent"]'),
             pendingVisible: visible('[data-testid="pending-indicator"]'),
-            dockHidden: !dock || getComputedStyle(dock).display === "none",
+            dockHidden: !dock || getComputedStyle(dock).display === "none" || (
+                Array.from(dock.children).every((child) => getComputedStyle(child).display === "none")
+            ),
             shellExitCount,
         };
     }, rootTestId);
@@ -94,7 +97,14 @@ async function stepLayout(page: Page, rootTestId: string): Promise<StepLayout> {
 
 async function assertStepFits(page: Page, rootTestId: string, label: string) {
     const layout = await stepLayout(page, rootTestId);
-    assert.ok(layout.sheet.top >= layout.viewport.height * 0.25 - 1, `${label}: map stays visible above the sheet`);
+    if (layout.viewport.width < 720) {
+        assert.ok(layout.sheet.top >= layout.viewport.height * 0.25 - 1, `${label}: map stays visible above the sheet`);
+    } else {
+        assert.ok(
+            layout.viewport.width - layout.sheet.right >= layout.viewport.width * 0.25 - 1,
+            `${label}: map stays visible beside the rail`
+        );
+    }
     assert.ok(layout.sheet.bottom <= layout.viewport.height, `${label}: sheet stays on screen`);
     assert.ok(layout.body, `${label}: step body is present`);
     assert.ok(
@@ -108,6 +118,7 @@ async function assertStepFits(page: Page, rootTestId: string, label: string) {
     assert.equal(layout.pendingVisible, false, `${label}: duplicate pending badge is hidden while asking`);
     assert.equal(layout.dockHidden, true, `${label}: idle dock surface is hidden while asking`);
     assert.equal(layout.shellExitCount, 1, `${label}: exactly one shell exit control is visible`);
+    return layout;
 }
 
 async function idleDockLayout(page: Page) {
@@ -290,6 +301,9 @@ test("shorter tall phone keeps the header exit when Close would crowd a compact 
         await advance(page);
         await page.getByTestId("nav-ask").click();
         await page.getByTestId("ask-panel").waitFor();
+        assert.equal(await page.locator('[data-testid="nav-ask"][data-control="close"]').isVisible(), true);
+        await page.getByTestId("ask-matching").click();
+        await page.locator('[data-testid="matching-panel"][data-guided-step="category"]').waitFor();
         assert.equal(await page.getByTestId("nav-ask").count(), 0);
         assert.equal(await page.getByTestId("clue-panel-close").isVisible(), true);
         await page.getByTestId("clue-panel-close").click();
@@ -531,7 +545,7 @@ test("Clues and Layers keep map controls reachable and collapse restores the sta
 });
 
 test("every Seeker Ask step fits each phone size without scrolling or clipping", { timeout: 120_000 }, async () => {
-    for (const viewport of PHONE_SIZES) {
+    for (const viewport of ASK_STEP_SIZES) {
         const device = await launchPage({
             viewport,
             geolocation: { mode: "fixed", point: CENTER },
@@ -544,6 +558,10 @@ test("every Seeker Ask step fits each phone size without scrolling or clipping",
             await page.getByTestId("nav-ask").click();
             await page.getByTestId("ask-panel").waitFor();
             await assertStepFits(page, "ask-panel", `${size} ask picker`);
+            if (size === "390x844") {
+                assert.equal(await page.locator('[data-testid="nav-ask"][data-control="close"]').isVisible(), true,
+                    `${size}: picker retains floating Close`);
+            }
 
             // Radar: radius, origin, preview, action, sharing, manual answer and confirm.
             await page.getByTestId("ask-radar").click();
@@ -577,7 +595,15 @@ test("every Seeker Ask step fits each phone size without scrolling or clipping",
             // Matching: paged categories on short phones, selection and preview.
             await page.getByTestId("ask-matching").click();
             await page.locator('[data-testid="matching-panel"][data-guided-step="category"]').waitFor();
-            await assertStepFits(page, "matching-panel", `${size} matching category`);
+            const matchingCategoryLayout = await assertStepFits(page, "matching-panel", `${size} matching category`);
+            if (size === "844x390") {
+                console.info("844x390 Matching category measurements", JSON.stringify({
+                    bodyClientHeight: matchingCategoryLayout.body?.clientHeight,
+                    contentScrollHeight: matchingCategoryLayout.body?.scrollHeight,
+                    sheetHeight: matchingCategoryLayout.sheet.height,
+                    sheetTop: matchingCategoryLayout.sheet.top,
+                }));
+            }
             await page.locator('[data-testid="matching-category"]').first().click();
             await page.locator('[data-testid="matching-panel"][data-guided-step="selection"]').waitFor();
             await assertStepFits(page, "matching-panel", `${size} matching selection`);
@@ -606,20 +632,33 @@ test("every Seeker Ask step fits each phone size without scrolling or clipping",
             await page.locator('[data-testid="thermometer-panel"][data-guided-step="finish"]').waitFor();
             await assertStepFits(page, "thermometer-panel", `${size} thermometer finish`);
             await page.getByTestId("thermometer-place-finish").click();
-            await page.getByTestId("thermometer-crosshair").waitFor();
-            const mapY = await page.evaluate(() => {
-                const sheetTop = document.querySelector('[data-testid="clue-panel-body"]')
-                    ?.getBoundingClientRect().top ?? 180;
-                return Math.max(36, Math.min(100, sheetTop - 32));
-            });
-            await page.mouse.move(viewport.width / 2, mapY);
-            await page.mouse.down();
-            await page.mouse.move(viewport.width / 2 + 45, mapY + 50, { steps: 6 });
-            await page.mouse.up();
-            await advance(page);
-            await page.getByTestId("thermometer-confirm-crosshair").click();
+            if (viewport.width >= 720) {
+                await page.mouse.click(viewport.width - 120, viewport.height / 2);
+                await page.getByTestId("thermometer-confirm-finish-location").click();
+            } else {
+                await page.getByTestId("thermometer-crosshair").waitFor();
+                const mapY = await page.evaluate(() => {
+                    const sheetTop = document.querySelector('[data-testid="clue-panel-body"]')
+                        ?.getBoundingClientRect().top ?? 180;
+                    return Math.max(36, Math.min(100, sheetTop - 32));
+                });
+                await page.mouse.move(viewport.width / 2, mapY);
+                await page.mouse.down();
+                await page.mouse.move(viewport.width / 2 + 45, mapY + 50, { steps: 6 });
+                await page.mouse.up();
+                await advance(page);
+                await page.getByTestId("thermometer-confirm-crosshair").click();
+            }
             await waitForThermometerPreview(page, `${size} regular thermometer`);
-            await assertStepFits(page, "thermometer-panel", `${size} thermometer preview`);
+            const thermometerPreviewLayout = await assertStepFits(page, "thermometer-panel", `${size} thermometer preview`);
+            if (size === "844x390") {
+                console.info("844x390 Thermometer preview measurements", JSON.stringify({
+                    bodyClientHeight: thermometerPreviewLayout.body?.clientHeight,
+                    contentScrollHeight: thermometerPreviewLayout.body?.scrollHeight,
+                    sheetHeight: thermometerPreviewLayout.sheet.height,
+                    sheetTop: thermometerPreviewLayout.sheet.top,
+                }));
+            }
             await discardDraftAndClose(page, "thermometer-discard-draft");
         } finally {
             await device.context.close();

@@ -281,5 +281,12 @@
     .floatingKey { width: var(--f-key-size); height: var(--f-key-size); }
 }
 @media (min-width: 720px) {
+    /* Wide layouts use display: contents for the dock, so hide its contents
+       explicitly while an Ask surface owns the map interaction. */
+    .mapDock[data-asking="true"] .dockNav,
+    .mapDock[data-asking="true"] .dockRemaining {
+        display: none;
+    }
+
     .floatingKey { right: var(--f-key-wide-right); bottom: var(--f-key-wide-bottom); width: var(--f-key-size-wide); height: var(--f-key-size-wide); }
 }

@@ -689,7 +689,7 @@ button.cancelDraft:hover {
     border-radius: 50%;
 }
 
-@media (max-width: 719px) {
+@media (max-width: 719px), (max-height: 480px) {
     :global([data-asking="true"]) .footer {
         margin-top: 0;
         padding-top: var(--space-1);

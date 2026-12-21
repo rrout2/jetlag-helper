@@ -86,8 +86,13 @@ export function useCrosshairPlacement(): boolean {
 export const FLOATING_CLOSE_GEOMETRY_QUERY =
     "(min-width: 720px) and (min-height: 500px), (max-width: 719px) and (min-height: 880px)";
 
-export function useFloatingCloseGeometry(): boolean {
-    return useMediaQuery(FLOATING_CLOSE_GEOMETRY_QUERY);
+export const FLOATING_CLOSE_PICKER_GEOMETRY_QUERY =
+    "(min-width: 720px) and (min-height: 500px), (max-width: 719px) and (min-height: 844px)";
+
+export function useFloatingCloseGeometry(isPicker = false): boolean {
+    const standard = useMediaQuery(FLOATING_CLOSE_GEOMETRY_QUERY);
+    const picker = useMediaQuery(FLOATING_CLOSE_PICKER_GEOMETRY_QUERY);
+    return isPicker ? picker : standard;
 }
 
 /** Phone-width layout; shared by the bottom sheet and compact controls. */

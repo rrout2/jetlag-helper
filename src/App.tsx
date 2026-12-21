@@ -1293,7 +1293,7 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
                 pendingDetail?.placement === "saved"));
     // On phones the idle map dock steps aside while a question or answer
     // surface owns the floating interaction area.
-    const geometrySafe = useFloatingCloseGeometry();
+    const geometrySafe = useFloatingCloseGeometry(panelView === "ask");
     const keyControl = floatingControl({ panelView, geometrySafe, placementActive, showingPendingDetail: showingPendingDetail || handoffFallback !== null });
     const previousPanelView = useRef<typeof panelView>(panelView);
     const closeInvoker = useRef<"floating" | "header">("floating");
