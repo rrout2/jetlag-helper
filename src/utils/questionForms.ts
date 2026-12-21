@@ -343,6 +343,7 @@ export function questionFormsForClue(
             isPlacingRadar: false,
             isPlacingMatching: false,
             thermometerPlacing: null,
+            radarPreviewAnswer: clue.answer,
         };
     }
     if (clue.kind === "matching") {

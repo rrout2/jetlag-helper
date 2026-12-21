@@ -340,6 +340,163 @@ test("old pending questions fall back to a payload with an unknown matching revi
     assert.equal(isPendingQuestion(corrupted), false);
 });
 
+test("adding a pending question with an existing reference is a no-op", () => {
+    const original = createPendingQuestion(radar("Original"), {
+        id: "same-ref",
+        askedAt: "2026-01-01T10:00:00.000Z",
+    });
+    const duplicate = addPendingQuestion([original], radar("Duplicate"), {
+        id: "same-ref",
+        askedAt: "2026-01-01T10:05:00.000Z",
+    });
+    assert.deepEqual(duplicate, [original]);
+
+    const mismatched = {
+        reference: "same-ref",
+        question: {
+            kind: "matching" as const,
+            category: 5,
+            selection: {
+                type: "district" as const,
+                id: "district-9",
+                name: "District 9",
+            },
+            revision: null,
+        },
+    };
+    const imported = addPendingQuestion([original], radar("Imported"), {
+        id: "same-ref",
+        askedAt: "2026-01-01T10:10:00.000Z",
+        finalized: mismatched,
+    });
+    assert.deepEqual(imported, [original]);
+});
+
+test("a mismatched frozen payload is ignored in favor of the configured question", () => {
+    const mismatched = {
+        reference: "ref-import",
+        question: {
+            kind: "matching" as const,
+            category: 5,
+            selection: {
+                type: "district" as const,
+                id: "district-9",
+                name: "District 9",
+            },
+            revision: null,
+        },
+    };
+    const [pending] = addPendingQuestion([], radar("Radar"), {
+        id: "ref-import",
+        askedAt: "2026-01-01T10:00:00.000Z",
+        finalized: mismatched,
+    });
+    assert.equal(isPendingQuestion(pending), true);
+    assert.deepEqual(pending.finalized, {
+        reference: "ref-import",
+        question: {
+            kind: "radar",
+            center: { longitude: 2, latitude: 5 },
+            radiusMiles: 1,
+        },
+    });
+    assert.deepEqual(pendingFinalizedQuestion(pending), pending.finalized);
+
+    const altered = {
+        ...pending,
+        finalized: {
+            reference: "ref-import",
+            question: {
+                kind: "radar" as const,
+                center: { longitude: 2, latitude: 5 },
+                radiusMiles: 9,
+            },
+        },
+    };
+    assert.equal(isPendingQuestion(altered), false);
+    assert.deepEqual(pendingFinalizedQuestion(altered), pending.finalized);
+});
+
+test("replacing a pending question rejects reused or colliding references", () => {
+    const first = createPendingQuestion(radar("First"), {
+        id: "ref-one",
+        askedAt: "2026-01-01T10:00:00.000Z",
+    });
+    const second = createPendingQuestion(radar("Second"), {
+        id: "ref-two",
+        askedAt: "2026-01-01T10:05:00.000Z",
+    });
+
+    assert.equal(
+        replacePendingQuestion([first, second], "ref-one", radar("Reused"), {
+            id: "ref-one",
+            askedAt: "2026-01-01T10:10:00.000Z",
+        }),
+        null
+    );
+    assert.equal(
+        replacePendingQuestion([first, second], "ref-one", radar("Collided"), {
+            id: "ref-two",
+            askedAt: "2026-01-01T10:10:00.000Z",
+        }),
+        null
+    );
+    assert.deepEqual(
+        [first, second].map(({ id }) => id),
+        ["ref-one", "ref-two"]
+    );
+});
+
+test("answering cannot record a duplicate clue reference or ambiguous pending id", () => {
+    const pending = [
+        createPendingQuestion(radar("First"), {
+            id: "reused-ref",
+            askedAt: "2026-01-01T10:00:00.000Z",
+        }),
+    ];
+    const first = answerPendingQuestion(
+        pending,
+        "reused-ref",
+        [],
+        PLAYABLE,
+        "keep",
+        { id: "clue-one", answeredAt: "2026-01-01T11:00:00.000Z" }
+    );
+    assert.ok(first);
+
+    const reused = addPendingQuestion(first.pending, radar("Again"), {
+        id: "reused-ref",
+        askedAt: "2026-01-01T10:05:00.000Z",
+    });
+    assert.equal(reused.length, 1);
+    assert.equal(
+        answerPendingQuestion(
+            reused,
+            "reused-ref",
+            first.clues,
+            PLAYABLE,
+            "exclude",
+            { id: "clue-two", answeredAt: "2026-01-01T11:05:00.000Z" }
+        ),
+        null
+    );
+
+    const duplicatePending = [
+        createPendingQuestion(radar("One"), {
+            id: "ambiguous",
+            askedAt: "2026-01-01T10:00:00.000Z",
+        }),
+        createPendingQuestion(radar("Two"), {
+            id: "ambiguous",
+            askedAt: "2026-01-01T10:05:00.000Z",
+        }),
+    ];
+    assert.equal(
+        answerPendingQuestion(duplicatePending, "ambiguous", [], PLAYABLE, "keep"),
+        null
+    );
+});
+
 test("replacing a pending question retires the original and adds the new reference together", () => {
     const original = createPendingQuestion(radar("Original"), {
         id: "old-ref",

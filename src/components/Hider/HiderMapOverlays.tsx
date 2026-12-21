@@ -115,13 +115,9 @@ export default function HiderMapOverlays({
 
             {question.kind === "thermometer" && assistance.kind === "thermometer" && (
                 <>
-                    {assistance.sides && (
-                        <Line
-                            coords={assistance.sides.divider}
-                            color={RADAR_COLOR}
-                            width={2}
-                        />
-                    )}
+                    {assistance.sides?.dividerArcs.map((arc, index) => (
+                        <Line key={index} coords={arc} color={RADAR_COLOR} width={2} />
+                    ))}
                     <PointMarker
                         point={question.start}
                         color={THERMOMETER_START_COLOR}

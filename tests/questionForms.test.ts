@@ -203,7 +203,18 @@ test("an editor loads the recorded clue without replacing another form's draft",
     assert.deepEqual(editingRadar.radarCenter, radar.center);
     assert.equal(editingRadar.radarRadius, "2");
     assert.equal(editingRadar.isPlacingRadar, false);
+    assert.equal(editingRadar.radarPreviewAnswer, radar.answer);
     assert.deepEqual(editingRadar.matchingAnchor, base.matchingAnchor);
+
+    const keepRadar: Clue = { ...radar, answer: "keep" };
+    const stalePreviewBase = {
+        ...base,
+        radarPreviewAnswer: "exclude" as const,
+    };
+    assert.equal(
+        questionFormsForClue(stalePreviewBase, keepRadar).radarPreviewAnswer,
+        "keep"
+    );
 
     const matching: Clue = {
         id: "m1",

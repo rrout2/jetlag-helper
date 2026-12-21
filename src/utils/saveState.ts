@@ -26,17 +26,25 @@ const RECOVERY_KEY = `${GAME_STORAGE_KEY}-recovery`;
 export const CURRENT_SAVE_VERSION = 2;
 
 /**
+ * A record written by a newer build must not be rewritten by this one. Its
+ * version tag stays intact when it is copied into an archive, but active-game
+ * writes are rejected so the original bytes remain available to that build.
+ */
+export function isFutureSaveVersion(version: unknown): version is number {
+    return typeof version === "number" &&
+        Number.isInteger(version) &&
+        version > CURRENT_SAVE_VERSION;
+}
+
+/**
  * Stamp fresh snapshots with this build's schema. A newer numeric version is
- * kept so opaque fields from a future record retain their tag, while legacy or
- * malformed tags cannot leave fresh data unreadable by this build.
+ * kept on archive copies so opaque fields from a future record retain their
+ * tag, while legacy or malformed tags cannot leave fresh data unreadable by
+ * this build.
  */
 export function saveVersionForWrite(stored: Record<string, unknown> | null): number {
     const version = stored?.version;
-    return typeof version === "number" &&
-        Number.isInteger(version) &&
-        version > CURRENT_SAVE_VERSION
-        ? version
-        : CURRENT_SAVE_VERSION;
+    return isFutureSaveVersion(version) ? version : CURRENT_SAVE_VERSION;
 }
 
 type ViewState = { longitude: number; latitude: number; zoom?: number };
@@ -132,8 +140,34 @@ function isSavedClue(value: unknown): value is Clue {
         (areaClue.thermometer === undefined || isThermometerMetadata(areaClue.thermometer));
 }
 
-function preserveRejectedSave(raw: string) {
-    console.warn("Some saved clues have invalid geometry or fields. Loading the remaining clues.");
+const PREFERENCE_FIELDS = [
+    "isDarkMode",
+    "landmarkLayers",
+    "overlayVisible",
+    "clueBoundariesVisible",
+    "mapStyle",
+    "viewState",
+] as const;
+
+/** Remove display-preference fields left beside an older active game. */
+export function stripLegacyPreferenceFields(record: Record<string, unknown>): boolean {
+    let changed = false;
+    for (const key of PREFERENCE_FIELDS) {
+        if (Object.hasOwn(record, key)) {
+            delete record[key];
+            changed = true;
+        }
+    }
+    return changed;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+/** Keep an unreadable or filtered active-game record before replacing it. */
+export function preserveRejectedSave(raw: string) {
+    console.warn("Saved game data could not be fully loaded. Keeping the original record for recovery.");
     try {
         localStorage.setItem(RECOVERY_KEY, raw);
     } catch (error) {
@@ -158,24 +192,75 @@ function restoreLandmarkBounds(item: Clue | PendingQuestion["question"]) {
 }
 
 export function loadSavedState(): SavedState | null {
+    let raw: string | null = null;
     try {
-        const raw = localStorage.getItem(GAME_STORAGE_KEY);
+        raw = localStorage.getItem(GAME_STORAGE_KEY);
         if (!raw) return null;
-        const data = JSON.parse(raw);
-        if (data?.version !== CURRENT_SAVE_VERSION || !Array.isArray(data.clues)) return null;
-        const clues = data.clues.filter(isSavedClue) as Clue[];
-        if (clues.length !== data.clues.length) preserveRejectedSave(raw);
-        const pendingQuestions: PendingQuestion[] = Array.isArray(data.pendingQuestions)
-            ? data.pendingQuestions.filter(isPendingQuestion).map(upgradePendingQuestion)
-            : [];
-        if (pendingQuestions.length !== (data.pendingQuestions?.length ?? 0)) {
+        let data: unknown;
+        try {
+            data = JSON.parse(raw);
+        } catch (error) {
             preserveRejectedSave(raw);
+            throw error;
         }
+        if (
+            !isRecord(data) ||
+            data.version !== CURRENT_SAVE_VERSION ||
+            !Array.isArray(data.clues)
+        ) {
+            preserveRejectedSave(raw);
+            return null;
+        }
+
+        let rejected = false;
+        const clues = data.clues.filter(isSavedClue) as Clue[];
+        if (clues.length !== data.clues.length) rejected = true;
+
+        let pendingCandidates: PendingQuestion[] = [];
+        if (data.pendingQuestions !== undefined) {
+            if (!Array.isArray(data.pendingQuestions)) {
+                rejected = true;
+            } else {
+                pendingCandidates = data.pendingQuestions
+                    .filter(isPendingQuestion)
+                    .map(upgradePendingQuestion);
+                if (pendingCandidates.length !== data.pendingQuestions.length) {
+                    rejected = true;
+                }
+            }
+        }
+
+        let retiredQuestionRefs: string[] = [];
+        if (data.retiredQuestionRefs !== undefined) {
+            if (!Array.isArray(data.retiredQuestionRefs)) {
+                rejected = true;
+            } else {
+                retiredQuestionRefs = data.retiredQuestionRefs.filter(isQuestionReference);
+                if (retiredQuestionRefs.length !== data.retiredQuestionRefs.length) {
+                    rejected = true;
+                }
+            }
+        }
+
+        // A pending question must not reuse an answered or retired reference,
+        // and duplicate pending ids must resolve to the first saved question.
+        const claimedRefs = new Set<string>(retiredQuestionRefs);
+        for (const clue of clues) {
+            if (clue.reference !== undefined) claimedRefs.add(clue.reference);
+        }
+        const pendingQuestions: PendingQuestion[] = [];
+        for (const pending of pendingCandidates) {
+            if (claimedRefs.has(pending.id)) {
+                rejected = true;
+                continue;
+            }
+            claimedRefs.add(pending.id);
+            pendingQuestions.push(pending);
+        }
+
+        if (rejected) preserveRejectedSave(raw);
         clues.forEach(restoreLandmarkBounds);
         pendingQuestions.forEach(({ question }) => restoreLandmarkBounds(question));
-        const retiredQuestionRefs: string[] = Array.isArray(data.retiredQuestionRefs)
-            ? data.retiredQuestionRefs.filter(isQuestionReference)
-            : [];
         return {
             version: CURRENT_SAVE_VERSION,
             clues,
@@ -198,12 +283,29 @@ function retainedStoredFields(stored: Record<string, unknown> | null): Record<st
     delete retained.pendingQuestions;
     delete retained.retiredQuestionRefs;
     delete retained.version;
+    stripLegacyPreferenceFields(retained);
     return retained;
 }
 
 export function saveState(state: Omit<SavedState, "version">): boolean {
     try {
-        const stored = loadSavedGameRecord();
+        const raw = localStorage.getItem(GAME_STORAGE_KEY);
+        let stored: Record<string, unknown> | null = null;
+        let malformedRaw: string | null = null;
+        if (raw) {
+            try {
+                const parsed: unknown = JSON.parse(raw);
+                if (isRecord(parsed)) stored = parsed;
+                else malformedRaw = raw;
+            } catch {
+                malformedRaw = raw;
+            }
+        }
+        if (stored && isFutureSaveVersion(stored.version)) {
+            console.error("Refusing to overwrite a saved game from a newer version.");
+            return false;
+        }
+        if (malformedRaw !== null) preserveRejectedSave(malformedRaw);
         localStorage.setItem(GAME_STORAGE_KEY, JSON.stringify({
             ...retainedStoredFields(stored),
             ...state,
@@ -236,37 +338,45 @@ function isViewState(value: unknown): value is ViewState {
 
 function hasPreferences(value: unknown): boolean {
     if (!value || typeof value !== "object") return false;
-    return ["isDarkMode", "landmarkLayers", "overlayVisible",
-        "clueBoundariesVisible", "mapStyle", "viewState"]
-        .some((key) => key in value);
+    return PREFERENCE_FIELDS.some((key) => Object.hasOwn(value, key));
 }
 
 /**
  * Stored display preferences. Saves written before preferences had their own
- * key keep them beside the game, so fall back to that copy once.
+ * key keep them beside the game, so fall back to that copy when the dedicated
+ * key is absent. A future game record is never interpreted as legacy prefs.
  */
 export function loadDisplayPreferences(): DisplayPreferences | null {
     try {
-        const raw = localStorage.getItem(PREFERENCES_STORAGE_KEY) ??
-            localStorage.getItem(GAME_STORAGE_KEY);
+        const dedicated = localStorage.getItem(PREFERENCES_STORAGE_KEY);
+        const legacyRaw = dedicated === null ? localStorage.getItem(GAME_STORAGE_KEY) : null;
+        const raw = dedicated ?? legacyRaw;
         if (!raw) return null;
-        const data = JSON.parse(raw) as Partial<DisplayPreferences> | null;
+        const data: unknown = JSON.parse(raw);
+        if (
+            legacyRaw !== null &&
+            isRecord(data) &&
+            isFutureSaveVersion(data.version)
+        ) {
+            return null;
+        }
         if (!hasPreferences(data)) return null;
+        const stored = data as Partial<DisplayPreferences>;
         return {
-            isDarkMode: typeof data?.isDarkMode === "boolean"
-                ? data.isDarkMode : DEFAULT_DISPLAY_PREFERENCES.isDarkMode,
-            landmarkLayers: normalizeLandmarkLayers(data?.landmarkLayers),
-            overlayVisible: typeof data?.overlayVisible === "boolean"
-                ? data.overlayVisible
+            isDarkMode: typeof stored.isDarkMode === "boolean"
+                ? stored.isDarkMode : DEFAULT_DISPLAY_PREFERENCES.isDarkMode,
+            landmarkLayers: normalizeLandmarkLayers(stored.landmarkLayers),
+            overlayVisible: typeof stored.overlayVisible === "boolean"
+                ? stored.overlayVisible
                 : DEFAULT_DISPLAY_PREFERENCES.overlayVisible,
-            clueBoundariesVisible: typeof data?.clueBoundariesVisible === "boolean"
-                ? data.clueBoundariesVisible
+            clueBoundariesVisible: typeof stored.clueBoundariesVisible === "boolean"
+                ? stored.clueBoundariesVisible
                 : DEFAULT_DISPLAY_PREFERENCES.clueBoundariesVisible,
-            mapStyle: isMapStyleId(data?.mapStyle)
-                ? data.mapStyle
+            mapStyle: isMapStyleId(stored.mapStyle)
+                ? stored.mapStyle
                 : DEFAULT_DISPLAY_PREFERENCES.mapStyle,
-            viewState: isViewState(data?.viewState)
-                ? data.viewState : DEFAULT_DISPLAY_PREFERENCES.viewState,
+            viewState: isViewState(stored.viewState)
+                ? stored.viewState : DEFAULT_DISPLAY_PREFERENCES.viewState,
         };
     } catch (error) {
         console.error("Failed to load display preferences:", error);
@@ -296,11 +406,25 @@ export function loadSavedGameRecord(): Record<string, unknown> | null {
     return readStoredRecord(GAME_STORAGE_KEY);
 }
 
-/** Removes display preferences, leaving the active game and archives alone. */
+/**
+ * Removes display preferences, including a legacy copy stored beside an older
+ * game record, while leaving the game itself intact.
+ */
 export function clearDisplayPreferences() {
     try {
         localStorage.removeItem(PREFERENCES_STORAGE_KEY);
     } catch (error) {
         console.error("Failed to clear display preferences:", error);
+    }
+    try {
+        const raw = localStorage.getItem(GAME_STORAGE_KEY);
+        if (!raw) return;
+        const data: unknown = JSON.parse(raw);
+        if (!isRecord(data) || isFutureSaveVersion(data.version)) return;
+        if (stripLegacyPreferenceFields(data)) {
+            localStorage.setItem(GAME_STORAGE_KEY, JSON.stringify(data));
+        }
+    } catch (error) {
+        console.error("Failed to clear legacy display preferences:", error);
     }
 }

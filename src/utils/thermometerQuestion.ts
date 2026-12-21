@@ -44,7 +44,6 @@ const MAP_CENTER_LONGITUDE = (WEST + EAST) / 2;
 const MAP_CENTER_LATITUDE_RADIANS = MAP_CENTER_LATITUDE * RADIANS_PER_DEGREE;
 const MAP_BOUNDS_EPSILON = 1e-9;
 const BOUNDARY_POINT_EPSILON = 1e-8;
-const PERIMETER_POSITION_EPSILON = 1e-10;
 const PLANE_COMPONENT_EPSILON = 1e-14;
 const GEOGRAPHIC_DIVIDER_SEGMENTS = 128;
 const DIVIDER_COORDINATE_SCALE = 1e10;
@@ -247,7 +246,9 @@ export type ThermometerSides = {
     start: Area;
     /** The half of the map closer to the finish. */
     finish: Area;
-    /** The dividing line (a polyline clipped to the map bounds). */
+    /** Render each clipped arc independently to avoid drawing across gaps. */
+    dividerArcs: CluePoint[][];
+    /** All divider samples, for callers inspecting individual points. */
     divider: CluePoint[];
 };
 
@@ -261,7 +262,7 @@ export function thermometerSides(
         : geographicThermometerSides(start, finish);
 }
 
-/** The displayed Thermometer divider, using the same rule as the deductions. */
+/** Divider samples. Use dividerArcs on the sides for rendering. */
 export function thermometerDivider(
     start: CluePoint,
     finish: CluePoint,
@@ -354,23 +355,26 @@ function geographicThermometerSides(
     if (!bisector) return null;
 
     const intersections = boundaryIntersections(bisector.normal);
-    if (!intersections || intersections.length !== 2) return null;
-    const divider = sampleGeographicDivider(intersections[0], intersections[1]);
-    if (!divider) return null;
-    const rings = splitBoundsByDivider(divider);
-    if (!rings) return null;
+    if (!intersections) return null;
+    // A great circle can cut the map as two disjoint arcs (for example when
+    // its apex peeks past the north edge). Partition the planar graph of the
+    // bounds and those arcs so each connected component keeps its real side.
+    const arcs = clippedGreatCircleArcs(intersections, bisector.normal);
+    if (!arcs) return null;
 
-    const [ringA, ringB] = rings;
-    const sideA = ringSide(ringA, bisector);
-    const sideB = ringSide(ringB, bisector);
-    if (!sideA || !sideB || sideA === sideB) return null;
-    const startPoints = sideA === "start" ? ringA : ringB;
-    const finishPoints = sideA === "finish" ? ringA : ringB;
-    const startArea = polygonArea(startPoints);
-    const finishArea = polygonArea(finishPoints);
+    const partition = partitionBoundsByArcs(arcs, bisector);
+    if (!partition) return null;
+
+    const startArea = facesToArea(partition.start);
+    const finishArea = facesToArea(partition.finish);
     if (!startArea || !finishArea) return null;
 
-    return { start: startArea, finish: finishArea, divider };
+    return {
+        start: startArea,
+        finish: finishArea,
+        dividerArcs: arcs,
+        divider: arcs.length === 1 ? arcs[0] : arcs.flat(),
+    };
 }
 
 function boundaryIntersections(normal: Vec3): CluePoint[] | null {
@@ -446,34 +450,7 @@ function boundaryIntersections(normal: Vec3): CluePoint[] | null {
         }
     }
 
-    return points.length === 2 ? points : null;
-}
-
-function sampleGeographicDivider(
-    first: CluePoint,
-    second: CluePoint
-): CluePoint[] | null {
-    const firstVector = toUnitVector(first);
-    const secondVector = toUnitVector(second);
-    const omega = Math.acos(clamp(dot(firstVector, secondVector), -1, 1));
-    if (!Number.isFinite(omega) || omega <= Number.EPSILON) return null;
-    const sinOmega = Math.sin(omega);
-    if (Math.abs(sinOmega) <= Number.EPSILON) return null;
-
-    const points: CluePoint[] = [first];
-    for (let index = 1; index < GEOGRAPHIC_DIVIDER_SEGMENTS; index++) {
-        const fraction = index / GEOGRAPHIC_DIVIDER_SEGMENTS;
-        const firstWeight = Math.sin((1 - fraction) * omega) / sinOmega;
-        const secondWeight = Math.sin(fraction * omega) / sinOmega;
-        const vector: Vec3 = [
-            firstVector[0] * firstWeight + secondVector[0] * secondWeight,
-            firstVector[1] * firstWeight + secondVector[1] * secondWeight,
-            firstVector[2] * firstWeight + secondVector[2] * secondWeight,
-        ];
-        points.push(fromUnitVector(vector));
-    }
-    points.push(second);
-    return points;
+    return points.length >= 2 && points.length % 2 === 0 ? points : null;
 }
 
 const BOUNDS_CORNERS: readonly CluePoint[] = [
@@ -482,42 +459,6 @@ const BOUNDS_CORNERS: readonly CluePoint[] = [
     { longitude: EAST, latitude: NORTH },
     { longitude: WEST, latitude: NORTH },
 ];
-
-function splitBoundsByDivider(
-    divider: CluePoint[]
-): [CluePoint[], CluePoint[]] | null {
-    if (divider.length < 2) return null;
-    let ordered = divider;
-    let startPosition = perimeterPosition(ordered[0]);
-    let endPosition = perimeterPosition(ordered[ordered.length - 1]);
-    if (!Number.isFinite(startPosition) || !Number.isFinite(endPosition)) return null;
-    if (startPosition > endPosition) {
-        ordered = [...divider].reverse();
-        [startPosition, endPosition] = [endPosition, startPosition];
-    }
-    if (Math.abs(endPosition - startPosition) <= PERIMETER_POSITION_EPSILON) {
-        return null;
-    }
-
-    const first = ordered[0];
-    const last = ordered[ordered.length - 1];
-    const interior = ordered.slice(1, -1);
-    const forwardArc = cornerPointsBetween(startPosition, endPosition);
-    const backwardArc = cornerPointsBetween(endPosition, startPosition);
-    const ringA = [
-        first,
-        ...forwardArc,
-        last,
-        ...interior.slice().reverse(),
-    ];
-    const ringB = [
-        last,
-        ...backwardArc,
-        first,
-        ...interior,
-    ];
-    return [ringA, ringB];
-}
 
 function perimeterWidth(): number {
     return EAST - WEST;
@@ -546,46 +487,272 @@ function perimeterPosition(point: CluePoint): number {
     return Number.NaN;
 }
 
-function cornerPointsBetween(from: number, to: number): CluePoint[] {
-    const width = perimeterWidth();
-    const height = perimeterHeight();
-    const total = 2 * (width + height);
-    const end = to > from ? to : to + total;
-    const cornerPositions = [0, width, width + height, 2 * width + height];
-    const found: { position: number; point: CluePoint }[] = [];
-    BOUNDS_CORNERS.forEach((point, index) => {
-        const base = cornerPositions[index];
-        for (const offset of [0, total]) {
-            const position = base + offset;
-            if (
-                position > from + PERIMETER_POSITION_EPSILON &&
-                position < end - PERIMETER_POSITION_EPSILON
-            ) {
-                found.push({ position, point });
-            }
-        }
-    });
-    return found
-        .sort((a, b) => a.position - b.position)
-        .map(({ point }) => point);
+const FULL_CIRCLE_RADIANS = Math.PI * 2;
+
+function cross(a: Vec3, b: Vec3): Vec3 {
+    return [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ];
 }
 
-function ringSide(
-    ring: readonly CluePoint[],
-    bisector: GeographicBisector
-): ThermometerPointSide | null {
-    for (const corner of BOUNDS_CORNERS) {
-        if (!ring.some((point) =>
-            Math.abs(point.longitude - corner.longitude) <= BOUNDARY_POINT_EPSILON &&
-            Math.abs(point.latitude - corner.latitude) <= BOUNDARY_POINT_EPSILON
-        )) {
-            continue;
-        }
-        const side = sideForBisector(bisector, corner);
-        if (side) return side;
-    }
-    return null;
+function greatCircleBasis(normal: Vec3): [Vec3, Vec3] | null {
+    const reference: Vec3 = Math.abs(normal[2]) < 0.9
+        ? [0, 0, 1]
+        : [1, 0, 0];
+    const first = normalize(cross(normal, reference));
+    if (!first) return null;
+    const second = cross(normal, first);
+    return [first, second];
 }
+
+function greatCircleAngle(point: CluePoint, first: Vec3, second: Vec3): number {
+    const vector = toUnitVector(point);
+    const angle = Math.atan2(dot(vector, second), dot(vector, first));
+    return angle < 0 ? angle + FULL_CIRCLE_RADIANS : angle;
+}
+
+function greatCirclePointAt(
+    first: Vec3,
+    second: Vec3,
+    angle: number
+): CluePoint {
+    const cosine = Math.cos(angle);
+    const sine = Math.sin(angle);
+    return fromUnitVector([
+        first[0] * cosine + second[0] * sine,
+        first[1] * cosine + second[1] * sine,
+        first[2] * cosine + second[2] * sine,
+    ]);
+}
+
+function insideBounds(point: CluePoint): boolean {
+    return point.longitude >= WEST - MAP_BOUNDS_EPSILON &&
+        point.longitude <= EAST + MAP_BOUNDS_EPSILON &&
+        point.latitude >= SOUTH - MAP_BOUNDS_EPSILON &&
+        point.latitude <= NORTH + MAP_BOUNDS_EPSILON;
+}
+
+function clippedGreatCircleArcs(
+    intersections: readonly CluePoint[],
+    normal: Vec3
+): CluePoint[][] | null {
+    const basis = greatCircleBasis(normal);
+    if (!basis) return null;
+    const [first, second] = basis;
+    const ordered = intersections
+        .map((point) => ({
+            point,
+            angle: greatCircleAngle(point, first, second),
+        }))
+        .sort((a, b) => a.angle - b.angle);
+    if (ordered.length < 2) return null;
+
+    const arcs: CluePoint[][] = [];
+    for (let index = 0; index < ordered.length; index++) {
+        const from = ordered[index];
+        const to = ordered[(index + 1) % ordered.length];
+        const delta = (to.angle - from.angle + FULL_CIRCLE_RADIANS) %
+            FULL_CIRCLE_RADIANS;
+        if (delta <= Number.EPSILON) continue;
+        const middle = greatCirclePointAt(
+            first,
+            second,
+            from.angle + delta / 2
+        );
+        if (!insideBounds(middle)) continue;
+
+        const points: CluePoint[] = [from.point];
+        let previousKey = pointKey(from.point);
+        for (let step = 1; step < GEOGRAPHIC_DIVIDER_SEGMENTS; step++) {
+            const angle = from.angle + delta * (step / GEOGRAPHIC_DIVIDER_SEGMENTS);
+            const point = greatCirclePointAt(first, second, angle);
+            const key = pointKey(point);
+            if (key === previousKey) continue;
+            points.push(point);
+            previousKey = key;
+        }
+        const endKey = pointKey(to.point);
+        if (previousKey !== endKey) points.push(to.point);
+        if (points.length >= 2) arcs.push(points);
+    }
+    return arcs.length > 0 ? arcs : null;
+}
+
+type PartitionFace = {
+    side: ThermometerPointSide;
+    ring: CluePoint[];
+};
+
+function partitionBoundsByArcs(
+    arcs: readonly CluePoint[][],
+    bisector: GeographicBisector
+): { start: CluePoint[][]; finish: CluePoint[][] } | null {
+    const vertices = new Map<string, CluePoint>();
+    const register = (point: CluePoint): string => {
+        const key = pointKey(point);
+        if (!vertices.has(key)) vertices.set(key, point);
+        return key;
+    };
+
+    const adjacency = new Map<string, Set<string>>();
+    const allEdges = new Set<string>();
+    const boundaryEdges = new Set<string>();
+    const connect = (
+        firstPoint: CluePoint,
+        secondPoint: CluePoint,
+        boundary: boolean
+    ): void => {
+        const first = register(firstPoint);
+        const second = register(secondPoint);
+        if (first === second) return;
+        const edgeKey = first < second ? `${first}|${second}` : `${second}|${first}`;
+        if (!allEdges.has(edgeKey)) {
+            allEdges.add(edgeKey);
+            if (!adjacency.has(first)) adjacency.set(first, new Set());
+            if (!adjacency.has(second)) adjacency.set(second, new Set());
+            adjacency.get(first)!.add(second);
+            adjacency.get(second)!.add(first);
+        }
+        if (boundary) boundaryEdges.add(edgeKey);
+    };
+
+    for (const corner of BOUNDS_CORNERS) register(corner);
+    const boundaryPoints = new Map<string, { point: CluePoint; position: number }>();
+    const considerBoundary = (point: CluePoint): void => {
+        const key = register(point);
+        const position = perimeterPosition(point);
+        if (!Number.isFinite(position)) return;
+        boundaryPoints.set(key, { point, position });
+    };
+    for (const corner of BOUNDS_CORNERS) considerBoundary(corner);
+    for (const arc of arcs) {
+        considerBoundary(arc[0]);
+        considerBoundary(arc[arc.length - 1]);
+    }
+    const orderedBoundary = [...boundaryPoints.values()].sort((a, b) =>
+        a.position - b.position
+    );
+    if (orderedBoundary.length < 4) return null;
+    for (let index = 0; index < orderedBoundary.length; index++) {
+        const current = orderedBoundary[index].point;
+        const next = orderedBoundary[(index + 1) % orderedBoundary.length].point;
+        connect(current, next, true);
+    }
+    for (const arc of arcs) {
+        for (let index = 1; index < arc.length; index++) {
+            connect(arc[index - 1], arc[index], false);
+        }
+    }
+
+    const orderedNeighbors = new Map<string, string[]>();
+    for (const [key, neighbors] of adjacency) {
+        const origin = vertices.get(key)!;
+        orderedNeighbors.set(
+            key,
+            [...neighbors].sort((a, b) => {
+                const pointA = vertices.get(a)!;
+                const pointB = vertices.get(b)!;
+                const angleA = Math.atan2(
+                    pointA.latitude - origin.latitude,
+                    pointA.longitude - origin.longitude
+                );
+                const angleB = Math.atan2(
+                    pointB.latitude - origin.latitude,
+                    pointB.longitude - origin.longitude
+                );
+                return angleA - angleB;
+            })
+        );
+    }
+
+    const visited = new Set<string>();
+    const faces: PartitionFace[] = [];
+    for (const start of vertices.keys()) {
+        for (const nextStart of orderedNeighbors.get(start) ?? []) {
+            if (visited.has(`${start}>${nextStart}`)) continue;
+            const ringKeys: string[] = [];
+            let previous = start;
+            let current = nextStart;
+            let closed = false;
+            for (let step = 0; step <= allEdges.size * 2 + 2; step++) {
+                const directed = `${previous}>${current}`;
+                if (visited.has(directed)) break;
+                visited.add(directed);
+                ringKeys.push(previous);
+                const neighbors = orderedNeighbors.get(current);
+                if (!neighbors) break;
+                const incoming = neighbors.indexOf(previous);
+                if (incoming === -1) break;
+                const next = neighbors[
+                    (incoming - 1 + neighbors.length) % neighbors.length
+                ];
+                previous = current;
+                current = next;
+                if (previous === start && current === nextStart) {
+                    closed = true;
+                    break;
+                }
+            }
+            if (!closed || ringKeys.length < 3) continue;
+            const ring = ringKeys.map((key) => vertices.get(key)!);
+            const signedArea = ringSignedArea(ring);
+            if (!Number.isFinite(signedArea) || signedArea <= 0) continue;
+
+            let side: ThermometerPointSide | null = null;
+            for (let index = 0; index < ringKeys.length && side === null; index++) {
+                const fromKey = ringKeys[index];
+                const toKey = ringKeys[(index + 1) % ringKeys.length];
+                const edgeKey = fromKey < toKey
+                    ? `${fromKey}|${toKey}`
+                    : `${toKey}|${fromKey}`;
+                if (!boundaryEdges.has(edgeKey)) continue;
+                const from = vertices.get(fromKey)!;
+                const to = vertices.get(toKey)!;
+                side = sideForBisector(bisector, {
+                    longitude: (from.longitude + to.longitude) / 2,
+                    latitude: (from.latitude + to.latitude) / 2,
+                });
+            }
+            if (!side) return null;
+            faces.push({ side, ring });
+        }
+    }
+    if (faces.length < 2) return null;
+    const start = faces.filter((face) => face.side === "start").map((face) => face.ring);
+    const finish = faces.filter((face) => face.side === "finish").map((face) => face.ring);
+    if (start.length === 0 || finish.length === 0) return null;
+    return { start, finish };
+}
+
+function facesToArea(rings: readonly CluePoint[][]): Area | null {
+    const polygons = rings.map((ring) => polygonArea(ring));
+    if (polygons.some((polygon) => polygon === null)) return null;
+    const valid = polygons as NonNullable<(typeof polygons)[number]>[];
+    if (valid.length === 1) return valid[0];
+    return {
+        type: "MultiPolygon",
+        coordinates: valid.map((polygon) => polygon.coordinates),
+    };
+}
+
+function ringSignedArea(ring: readonly CluePoint[]): number {
+    let twiceArea = 0;
+    for (let index = 0; index < ring.length; index++) {
+        const current = ring[index];
+        const next = ring[(index + 1) % ring.length];
+        twiceArea += current.longitude * next.latitude -
+            next.longitude * current.latitude;
+    }
+    return twiceArea / 2;
+}
+
+function pointKey(point: CluePoint): string {
+    return `${Math.round(point.longitude * DIVIDER_COORDINATE_SCALE)}:` +
+        `${Math.round(point.latitude * DIVIDER_COORDINATE_SCALE)}`;
+}
+
 
 /* -------------------------------------------------------------------------- */
 /* Legacy projected boundary (kept for existing recorded clues)               */
@@ -629,7 +796,7 @@ function projectedThermometerSides(
     const finishArea = polygonArea(finishPoints);
     if (!startArea || !finishArea) return null;
 
-    return { start: startArea, finish: finishArea, divider: dividerPoints };
+    return { start: startArea, finish: finishArea, divider: dividerPoints, dividerArcs: [dividerPoints] };
 }
 
 function project(point: CluePoint): XY {
