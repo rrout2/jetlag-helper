@@ -102,7 +102,9 @@ export default function QuestionOverlays({
             {inspectedClueArea &&
                 areaSource("inspected-clue-area", inspectedClueArea, INSPECTED_CLUE_COLOR, 0.14, 3)}
             {thermometerSideAreas && panelView === "thermometer" && (
-                <Line coords={thermometerSideAreas.divider} color={RADAR_COLOR} width={2} />
+                thermometerSideAreas.dividerArcs.map((arc, index) => (
+                    <Line key={index} coords={arc} color={RADAR_COLOR} width={2} />
+                ))
             )}
             {activeWalk?.finish && (
                 <Line

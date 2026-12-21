@@ -12,6 +12,8 @@ import {
 } from "../utils/gameArchives";
 import {
     clearSavedGameRecord,
+    isFutureSaveVersion,
+    loadSavedGameRecord,
     loadSavedState,
     saveState,
     type SavedState,
@@ -45,6 +47,8 @@ export function useSeekerArchives({
     const [clearDataOpen, setClearDataOpen] = useState(false);
 
     function startNewGame() {
+        // Recheck storage in case another tab has upgraded the game.
+        if (isFutureSaveVersion(loadSavedGameRecord()?.version)) return false;
         const archive = archiveGame(gameState, remainingFraction);
         if (archive) {
             const next = appendArchive(archives, archive);
@@ -56,6 +60,7 @@ export function useSeekerArchives({
         saveState({ clues: [], pendingQuestions: [] });
         resetForNewGame();
         setViewedArchiveId(null);
+        return true;
     }
 
     function restoreArchive(archive: GameArchive) {

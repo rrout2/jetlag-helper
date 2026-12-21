@@ -27,7 +27,9 @@ import {
     type LandmarkLayer,
 } from "./utils/landmarkLayers";
 import {
+    isFutureSaveVersion,
     loadDisplayPreferences,
+    loadSavedGameRecord,
     loadSavedState,
     savedStateForGame,
     type SavedState,
@@ -266,6 +268,7 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
     } = exchange;
     const editingPendingId = correction?.targetId ?? null;
     const viewingPendingId = pendingDetail?.id ?? null;
+    const [needsNewerVersion, setNeedsNewerVersion] = useState(false);
     const [gameLoaded, setGameLoaded] = useState(false);
 
     useEffect(() => {
@@ -555,7 +558,14 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
             setViewState(preferences.viewState);
             setMapStyle(preferences.mapStyle);
         }
-        if (saved) applySavedGame(saved);
+        if (saved) {
+            applySavedGame(saved);
+        } else {
+            const version = loadSavedGameRecord()?.version;
+            if (isFutureSaveVersion(version)) {
+                setNeedsNewerVersion(true);
+            }
+        }
         setGameLoaded(true);
     }, []);
 
@@ -696,6 +706,9 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
         question: ConfiguredQuestion
     ): string {
         const id = activeQuestionRef;
+        if (retiredQuestionRefs.includes(id) || clues.some((clue) => clue.reference === id)) {
+            throw new Error("This question link is no longer active. Start a new question.");
+        }
         const existing = findPendingQuestion(pendingQuestions, id);
         const nextPending = existing
             ? pendingQuestions
@@ -780,6 +793,15 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
             }
         }
         const newRef = correction?.nextReference ?? createQuestionReference();
+        if (
+            newRef === oldId ||
+            findPendingQuestion(pendingQuestions, newRef) ||
+            retiredQuestionRefs.includes(newRef) ||
+            clues.some((clue) => clue.reference === newRef)
+        ) {
+            setCorrectionError("This question link is already in use. Cancel and reopen the editor.");
+            return;
+        }
         const replacement = replacePendingQuestion(
             pendingQuestions,
             oldId,
@@ -1132,6 +1154,7 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
         draftSlot.clear();
         setActiveWalk(null);
         setClues([]);
+        setNeedsNewerVersion(false);
         resetForNewGame();
         resetTransientQuestionState();
     }
@@ -1628,6 +1651,11 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
                         placement={placement}
                         asking={askingSurface}
                     >
+                        {needsNewerVersion && (
+                            <p className={panelStyles.conflict} role="alert">
+                                Update the app to open your saved game. Changes here won’t be saved.
+                            </p>
+                        )}
                         {panelNotice && (
                             <p
                                 className={panelStyles.conflict}
@@ -1853,7 +1881,7 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
                     }}
                     onDeleteArchive={removeArchive}
                     onStartNewGame={() => {
-                        startNewGame();
+                        if (!startNewGame()) setNeedsNewerVersion(true);
                         setSettingsAnchorEl(null);
                     }}
                     clearDataOpen={clearDataOpen}

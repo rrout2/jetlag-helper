@@ -4,6 +4,7 @@ import {
     DEFAULT_DISPLAY_PREFERENCES,
     GAME_STORAGE_KEY,
     PREFERENCES_STORAGE_KEY,
+    clearDisplayPreferences,
     loadDarkModeFromStorage,
     loadDisplayPreferences,
     loadSavedState,
@@ -35,6 +36,7 @@ function useStorageEntries(t: TestContext, entries: Record<string, object>) {
         value: {
             getItem: (name: string) => stored.get(name) ?? null,
             setItem: (name: string, value: string) => { stored.set(name, value); },
+            removeItem: (name: string) => { stored.delete(name); },
         },
     });
     t.after(() => {
@@ -70,6 +72,7 @@ test("a version 1 save is not migrated", (t) => {
         eliminatedPolygons: [{ name: "old", coords: [] }],
         showEliminatedAreas: false,
     });
+    t.mock.method(console, "warn", () => {});
     assert.equal(loadSavedState(), null);
 });
 
@@ -355,6 +358,52 @@ test("answered references and retired question references survive a reload", (t)
     assert.deepEqual(saved.retiredQuestionRefs, ["retired-ref"]);
 });
 
+test("pending questions with duplicate, answered or retired references are dropped and recovered", (t) => {
+    const question = {
+        kind: "radar" as const,
+        center: { longitude: -122.43, latitude: 37.76 },
+        radiusMiles: 1,
+    };
+    const pending = (id: string, label: string) => ({
+        id,
+        askedAt: "2026-01-01T10:00:00.000Z",
+        question: { ...question, label },
+    });
+    const answered = {
+        id: "answered-clue",
+        kind: "radar" as const,
+        label: "Radar",
+        enabled: true,
+        answer: "keep" as const,
+        center: { longitude: -122.43, latitude: 37.76 },
+        radiusMiles: 1,
+        answeredAt: "2026-01-01T10:00:00.000Z",
+        reference: "answered-ref",
+    };
+    const initial = {
+        version: 2,
+        clues: [answered],
+        pendingQuestions: [
+            pending("kept", "first"),
+            pending("kept", "duplicate"),
+            pending("answered-ref", "already answered"),
+            pending("retired-ref", "retired replacement"),
+            pending("other", "valid"),
+        ],
+        retiredQuestionRefs: ["retired-ref"],
+    };
+    const stored = useStorage(t, initial);
+    t.mock.method(console, "warn", () => {});
+
+    const saved = loadSavedState();
+    assert.ok(saved);
+    assert.deepEqual(saved.pendingQuestions?.map(({ id }) => id), ["kept", "other"]);
+    assert.equal(saved.pendingQuestions?.[0].question.label, "first");
+    assert.deepEqual(saved.clues.map(({ id }) => id), ["answered-clue"]);
+    assert.deepEqual(saved.retiredQuestionRefs, ["retired-ref"]);
+    assert.equal(stored.get(`${GAME_STORAGE_KEY}-recovery`), JSON.stringify(initial));
+});
+
 test("a full game snapshot clears retired references omitted as empty and keeps unknown stored fields", (t) => {
     const stored = useStorage(t, {
         version: 2,
@@ -378,18 +427,64 @@ test("a full game snapshot clears retired references omitted as empty and keeps 
     assert.deepEqual(raw.draft, { kind: "radar", center: null, radius: "2" });
 });
 
-test("a save over a newer-version record keeps its future tag and opaque fields", (t) => {
-    const stored = useStorage(t, {
+test("a save over a newer-version record is rejected without changing its bytes", (t) => {
+    const initial = {
         version: 3,
         clues: [],
         futureField: { kept: true },
+    };
+    const stored = useStorage(t, initial);
+    const rawBefore = stored.get(GAME_STORAGE_KEY);
+    t.mock.method(console, "error", () => {});
+
+    assert.equal(saveState({ clues: [] }), false);
+
+    assert.equal(stored.get(GAME_STORAGE_KEY), rawBefore);
+    assert.deepEqual(JSON.parse(stored.get(GAME_STORAGE_KEY) ?? "{}"), initial);
+});
+
+test("malformed and unsupported saved records are preserved for recovery", (t) => {
+    const stored = useStorageEntries(t, {});
+    t.mock.method(console, "warn", () => {});
+    t.mock.method(console, "error", () => {});
+    const cases = [
+        "{broken",
+        JSON.stringify({ version: 2, pendingQuestions: [] }),
+        JSON.stringify({ version: 3, clues: [] }),
+    ];
+    for (const raw of cases) {
+        stored.set(GAME_STORAGE_KEY, raw);
+        assert.equal(loadSavedState(), null);
+        assert.equal(stored.get(`${GAME_STORAGE_KEY}-recovery`), raw);
+    }
+});
+
+test("legacy display preferences beside the game are cleared without rewriting gameplay", (t) => {
+    const radar = {
+        kind: "radar", id: "radar", label: "Radar", enabled: true, answer: "keep",
+        center: { longitude: -122.43, latitude: 37.76 }, radiusMiles: 1,
+        answeredAt: "2026-01-01T00:00:00.000Z",
+    };
+    const stored = useStorage(t, {
+        version: 2,
+        clues: [radar],
+        pendingQuestions: [],
+        isDarkMode: true,
+        mapStyle: "satellite",
     });
+    assert.equal(loadDisplayPreferences()?.isDarkMode, true);
+    assert.equal(loadDisplayPreferences()?.mapStyle, "satellite");
 
-    assert.equal(saveState({ clues: [] }), true);
+    clearDisplayPreferences();
 
+    assert.equal(loadDisplayPreferences(), null);
+    assert.equal(loadDarkModeFromStorage(), false);
     const raw = JSON.parse(stored.get(GAME_STORAGE_KEY) ?? "{}") as Record<string, unknown>;
-    assert.equal(raw.version, 3);
-    assert.deepEqual(raw.futureField, { kept: true });
+    assert.equal("isDarkMode" in raw, false);
+    assert.equal("mapStyle" in raw, false);
+    const saved = loadSavedState();
+    assert.ok(saved);
+    assert.deepEqual(saved.clues, [radar]);
 });
 
 test("saveState reports storage failure instead of pretending it wrote", (t) => {
@@ -530,4 +625,18 @@ test("a legacy awaiting Thermometer question reloads with geographic geometry", 
         CURRENT_THERMOMETER_GEOMETRY_VERSION
     );
     assert.equal(areaContains(loaded.question.area, BETWEEN_DIVIDERS), true);
+});
+
+test("a split Thermometer area survives a pending question round trip", (t) => {
+    useStorageEntries(t, {});
+    const question = thermometerQuestion(
+        { longitude: -122.50648049294978, latitude: 37.834989569866586 },
+        { longitude: -122.50648049999998, latitude: 37.834997 },
+        1
+    );
+    assert.ok(question?.kind === "thermometer");
+    assert.equal(question.area.type, "MultiPolygon");
+    const pending = { id: "split-area", askedAt: "2026-01-01T10:00:00.000Z", question };
+    assert.equal(saveState({ clues: [], pendingQuestions: [pending] }), true);
+    assert.deepEqual(loadSavedState()?.pendingQuestions?.[0]?.question.area, question.area);
 });

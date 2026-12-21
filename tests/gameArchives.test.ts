@@ -179,6 +179,78 @@ test("an archive built over a legacy-tagged record restores with the current ver
     assert.deepEqual(restored.clues, [RADAR]);
 });
 
+test("restoring refuses to overwrite a newer-version active game", (t) => {
+    const stored = useStorage(t);
+    const archive = archiveGame({ clues: [RADAR] }, 0.5);
+    assert.ok(archive);
+    const futureRaw = JSON.stringify({
+        version: 3,
+        clues: [],
+        futureField: { kept: true },
+    });
+    stored.set(GAME_STORAGE_KEY, futureRaw);
+    const activeDraft = { kind: "radar", center: null, radius: "1" };
+    localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(activeDraft));
+    t.mock.method(console, "error", () => {});
+
+    assert.equal(restoreGameSnapshot(archive), false);
+
+    assert.equal(stored.get(GAME_STORAGE_KEY), futureRaw);
+    assert.equal(stored.get(DRAFT_STORAGE_KEY), JSON.stringify(activeDraft));
+});
+
+test("restoring refuses to write an archive tagged for a newer version", (t) => {
+    const stored = useStorage(t, {
+        [GAME_STORAGE_KEY]: { version: 2, clues: [RADAR] },
+    });
+    const rawBefore = stored.get(GAME_STORAGE_KEY);
+    const archive = archiveGame({ clues: [RADAR] }, 0.5);
+    assert.ok(archive);
+    archive.game.version = 3;
+    t.mock.method(console, "error", () => {});
+
+    assert.equal(restoreGameSnapshot(archive), false);
+    assert.equal(stored.get(GAME_STORAGE_KEY), rawBefore);
+});
+
+test("archiving and restoring drop legacy display preferences from game records", (t) => {
+    const stored = useStorage(t, {
+        [GAME_STORAGE_KEY]: {
+            version: 2,
+            clues: [RADAR],
+            pendingQuestions: [],
+            isDarkMode: true,
+            mapStyle: "satellite",
+        },
+    });
+
+    const archive = archiveGame({ clues: [RADAR] }, 0.5);
+    assert.ok(archive);
+    assert.equal("isDarkMode" in archive.game, false);
+    assert.equal("mapStyle" in archive.game, false);
+
+    archive.game.isDarkMode = true;
+    archive.game.mapStyle = "satellite";
+    assert.equal(restoreGameSnapshot(archive), true);
+    const raw = JSON.parse(stored.get(GAME_STORAGE_KEY) ?? "{}") as Record<string, unknown>;
+    assert.equal("isDarkMode" in raw, false);
+    assert.equal("mapStyle" in raw, false);
+    assert.deepEqual(raw.clues, [RADAR]);
+});
+
+test("restoring preserves a malformed active record for recovery", (t) => {
+    const stored = useStorage(t);
+    const archive = archiveGame({ clues: [RADAR] }, 0.5);
+    assert.ok(archive);
+    stored.set(GAME_STORAGE_KEY, "{broken");
+    t.mock.method(console, "warn", () => {});
+    t.mock.method(console, "error", () => {});
+
+    assert.equal(restoreGameSnapshot(archive), true);
+    assert.equal(stored.get(`${GAME_STORAGE_KEY}-recovery`), "{broken");
+    assert.equal(loadSavedState()?.clues[0].id, "clue-1");
+});
+
 test("archives are listed newest first, deleted one at a time, and invalid entries ignored", (t) => {
     useStorage(t);
     const older = archiveGame(
