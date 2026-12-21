@@ -20,37 +20,40 @@
     gap: 2px;
     min-width: 0;
     padding: var(--space-2);
-    border: 1px solid var(--seeker-line);
-    border-radius: var(--seeker-radius);
-    background: rgb(255 255 255 / 3%);
+    border: var(--f-rule-width) solid var(--f-rule-strong);
+    border-radius: var(--f-radius-card);
+    background: var(--f-raised);
+    color: var(--f-ink);
 }
 
 .cardLabel,
 .answerChoiceLabel {
-    color: var(--seeker-muted);
-    font-size: var(--type-xs);
-    font-weight: 600;
-    letter-spacing: 0.06em;
+    color: var(--f-ink-secondary);
+    font-family: var(--f-font-mono);
+    font-size: var(--f-type-xs);
+    font-weight: 700;
+    letter-spacing: .07em;
     text-transform: uppercase;
 }
 
 .cardTitle {
-    font-size: var(--type-sm);
+    color: var(--f-ink);
+    font-size: var(--f-type-sm);
     font-weight: 700;
     line-height: 1.35;
     overflow-wrap: anywhere;
 }
 
 .cardLine {
-    color: var(--seeker-muted);
-    font: var(--type-xs)/1.45 var(--seeker-mono);
+    color: var(--f-ink-secondary);
+    font: var(--f-type-xs)/1.45 var(--f-font-mono);
     font-variant-numeric: tabular-nums;
     overflow-wrap: anywhere;
 }
 
 .answerText {
-    color: var(--seeker-ink);
-    font-size: var(--type-md);
+    color: var(--f-ink);
+    font-size: var(--f-type-md);
     font-weight: 700;
     line-height: 1.3;
     overflow-wrap: anywhere;
@@ -72,41 +75,56 @@
     min-width: 0;
     min-height: var(--seeker-touch);
     padding: var(--space-2);
-    border: 1px solid var(--seeker-strong);
-    border-radius: var(--seeker-radius);
-    background: rgb(242 239 228 / 10%);
-    box-shadow: inset 0 1px rgb(255 255 255 / 12%), 0 2px 2px rgb(0 0 0 / 35%);
-    color: var(--seeker-ink);
-    font: 600 var(--type-sm)/1.3 var(--seeker-font);
+    border: var(--f-rule-width) solid var(--f-rule-strong);
+    border-radius: var(--f-radius-card);
+    background: var(--f-raised);
+    box-shadow: none;
+    color: var(--f-ink);
+    font: 600 var(--f-type-sm)/1.3 var(--f-font-ui);
     text-align: left;
     overflow-wrap: anywhere;
     cursor: pointer;
     transition:
-        background-color 160ms ease,
-        border-color 160ms ease,
-        color 160ms ease,
-        box-shadow 160ms ease;
+        background-color var(--f-motion),
+        border-color var(--f-motion),
+        color var(--f-motion),
+        box-shadow var(--f-motion),
+        transform var(--f-motion);
 }
 
 .flow button.answerChoice > svg {
     flex: none;
-    color: var(--seeker-accent);
+    color: var(--f-action);
 }
 
-.flow button.answerChoice:hover {
-    background: rgb(242 239 228 / 16%);
+.flow button.answerChoice:hover:enabled {
+    border-color: var(--f-ink);
+    background: var(--f-paper-hover);
+}
+
+.flow button.answerChoice:active:enabled {
+    background: var(--f-inset);
+    transform: translateY(1px);
 }
 
 .flow button.answerChoice[aria-pressed="true"] {
-    border-color: var(--seeker-ink);
-    background: var(--seeker-ink);
-    box-shadow: inset 0 -3px rgb(0 0 0 / 35%);
-    color: var(--seeker-solid);
+    border-color: var(--f-action);
+    background: var(--f-action-wash);
+    box-shadow: inset 4px 0 0 var(--f-action);
+    color: var(--f-ink);
     font-weight: 700;
 }
 
+.flow button.answerChoice[aria-pressed="true"]:is(:hover, :active):enabled {
+    border-color: var(--f-action);
+    background: var(--f-action-wash);
+    box-shadow: inset 4px 0 0 var(--f-action);
+    color: var(--f-ink);
+    transform: none;
+}
+
 .flow button.answerChoice[aria-pressed="true"] > svg {
-    color: var(--seeker-solid);
+    color: var(--f-action);
 }
 
 .answerChoiceStack {
@@ -117,12 +135,11 @@
 }
 
 .flow button.answerChoice[aria-pressed="true"] .answerChoiceLabel {
-    color: var(--seeker-solid);
-    opacity: 0.78;
+    color: var(--f-ink-secondary);
 }
 
 .answerChoiceStrong {
-    font-size: var(--type-sm);
+    font-size: var(--f-type-sm);
     font-weight: 700;
     overflow-wrap: anywhere;
 }
@@ -133,15 +150,25 @@
     gap: var(--space-2);
     min-width: 0;
     padding: var(--space-2);
-    border: 1px solid var(--seeker-line);
-    border-radius: var(--seeker-radius);
-    background: rgb(216 200 138 / 8%);
+    border: var(--f-rule-width) solid var(--f-rule-strong);
+    border-radius: var(--f-radius-card);
+    background: var(--f-raised);
+    color: var(--f-ink);
 }
 
 .impact > svg {
     flex: none;
     margin-top: 2px;
-    color: var(--seeker-accent);
+    color: var(--f-action);
+}
+
+.impact[data-conflict="true"] {
+    border-color: var(--f-warning);
+    background: var(--f-warning-bg);
+}
+
+.impact[data-conflict="true"] > svg {
+    color: var(--f-warning);
 }
 
 .impactBody {
@@ -152,15 +179,16 @@
 }
 
 .impactStrong {
-    font-size: var(--type-sm);
+    color: var(--f-ink);
+    font-size: var(--f-type-sm);
     font-weight: 700;
     line-height: 1.35;
     overflow-wrap: anywhere;
 }
 
 .impactMeta {
-    color: var(--seeker-muted);
-    font-size: var(--type-xs);
+    color: var(--f-ink-secondary);
+    font-size: var(--f-type-xs);
     line-height: 1.4;
     overflow-wrap: anywhere;
 }
@@ -191,43 +219,53 @@
     min-width: 0;
     min-height: var(--seeker-touch);
     padding: var(--space-2) var(--space-3);
-    border-radius: var(--seeker-radius);
-    font: 700 var(--type-sm)/1.3 var(--seeker-font);
+    border-radius: var(--f-radius-control);
+    font: 700 var(--f-type-sm)/1.3 var(--f-font-ui);
     overflow-wrap: anywhere;
     cursor: pointer;
     transition:
-        background-color 160ms ease,
-        border-color 160ms ease,
-        color 160ms ease;
+        background-color var(--f-motion),
+        border-color var(--f-motion),
+        color var(--f-motion),
+        transform var(--f-motion);
 }
 
 .flow button.primary {
-    border: 1px solid var(--seeker-accent);
-    background: var(--seeker-accent);
-    color: var(--seeker-solid);
+    border: var(--f-rule-width) solid var(--f-action);
+    background: var(--f-action);
+    color: var(--f-raised);
 }
 
 .flow button.primary:hover:enabled {
-    border-color: var(--seeker-accent-hover);
-    background: var(--seeker-accent-hover);
+    border-color: var(--f-action-pressed);
+    background: var(--f-action-pressed);
+}
+
+.flow button.primary:active:enabled,
+.flow button.secondary:active:enabled {
+    transform: translateY(1px);
 }
 
 .flow button.secondary {
-    border: 1px solid var(--seeker-strong);
-    background: rgb(242 239 228 / 10%);
-    color: var(--seeker-ink);
+    border: var(--f-rule-width) solid var(--f-rule-strong);
+    background: var(--f-raised);
+    color: var(--f-ink);
     font-weight: 600;
 }
 
 .flow button.secondary:hover:enabled {
-    border-color: var(--seeker-accent);
-    background: var(--seeker-hover);
+    border-color: var(--f-ink);
+    background: var(--f-paper-hover);
 }
 
 .flow button.primary:disabled,
 .flow button.secondary:disabled {
-    opacity: 0.55;
+    border-color: var(--f-rule);
+    background: var(--f-inset);
+    color: var(--f-ink-secondary);
+    opacity: .62;
     box-shadow: none;
+    transform: none;
     cursor: not-allowed;
 }
 
@@ -239,10 +277,10 @@
     min-height: var(--seeker-touch);
     padding: var(--space-1) var(--space-2);
     border: 0;
-    border-radius: var(--seeker-radius);
+    border-radius: var(--f-radius-control);
     background: transparent;
-    color: var(--seeker-ink);
-    font: 600 var(--type-sm)/1.3 var(--seeker-font);
+    color: var(--f-ink);
+    font: 600 var(--f-type-sm)/1.3 var(--f-font-ui);
     text-align: left;
     overflow-wrap: anywhere;
     cursor: pointer;
@@ -250,15 +288,19 @@
 
 .flow button.textButton > svg {
     flex: none;
-    color: var(--seeker-muted);
+    color: var(--f-ink-secondary);
 }
 
 .flow button.textButton:hover {
-    color: var(--seeker-accent);
+    color: var(--f-action);
 }
 
 .flow button.textButton:hover > svg {
-    color: var(--seeker-accent);
+    color: var(--f-action);
+}
+
+.flow button.textButton:active {
+    background: var(--f-inset);
 }
 
 .footer {
@@ -270,7 +312,7 @@
     min-width: 0;
     margin-top: var(--space-2);
     padding-top: var(--space-2);
-    border-top: 1px solid var(--seeker-line);
+    border-top: 1px solid var(--f-rule);
 }
 
 .footerTools {
@@ -283,8 +325,12 @@
 
 .error {
     margin: var(--space-1) 0 0;
-    color: var(--seeker-error);
-    font-size: var(--type-xs);
+    padding: 0 var(--space-2);
+    border-inline-start: 2px solid var(--f-error);
+    border-radius: var(--f-radius-control);
+    background: var(--f-error-bg);
+    color: var(--f-error);
+    font-size: var(--f-type-xs);
     font-weight: 600;
     line-height: 1.4;
     overflow-wrap: anywhere;
@@ -292,8 +338,8 @@
 
 .hint {
     margin: 0;
-    color: var(--seeker-muted);
-    font-size: var(--type-xs);
+    color: var(--f-ink-secondary);
+    font-size: var(--f-type-xs);
     line-height: 1.4;
     overflow-wrap: anywhere;
 }
@@ -317,12 +363,52 @@
     cursor: pointer;
     min-height: var(--seeker-touch);
     line-height: var(--seeker-touch);
-    color: var(--seeker-muted);
-    font-size: var(--type-sm);
+    color: var(--f-ink-secondary);
+    font-size: var(--f-type-sm);
+    font-weight: 600;
 }
 
 @media (max-width: 719px) {
     :global([data-asking="true"]) .flow {
         gap: var(--space-1);
     }
+}
+
+/* Layers switch rows live in the same owned secondary-surface stylesheet. */
+.layers {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+
+:global(html[data-surface="seeker"]) button.layerSwitch {
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    width: 100%;
+    padding: var(--space-2) var(--space-3);
+    text-align: left;
+}
+
+/* Shared F button hover rules out-rank the pressed/checked selector because
+   they include :hover/:enabled. Keep selected Layers controls on their F
+   selected state while the pointer or touch remains over them. */
+:global(html[data-surface="seeker"]) .layers button[aria-pressed="true"],
+:global(html[data-surface="seeker"]) .layers button[aria-pressed="true"]:is(:hover, :active):enabled {
+    border-color: var(--f-action);
+    background: var(--f-action);
+    box-shadow: none;
+    color: var(--f-raised);
+    font-weight: 700;
+}
+
+:global(html[data-surface="seeker"]) .layerSwitch[aria-checked="true"],
+:global(html[data-surface="seeker"]) .layerSwitch[aria-checked="true"]:is(:hover, :active):enabled {
+    border-color: var(--f-action);
+    background: var(--f-action-wash);
+    box-shadow: inset 4px 0 0 var(--f-action);
+    color: var(--f-ink);
+    font-weight: 700;
 }

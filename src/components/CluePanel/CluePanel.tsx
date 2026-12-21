@@ -720,7 +720,7 @@ function ClueLog(props: CluePanelProps) {
                         data-enabled={clue.enabled ? "true" : "false"}
                         data-conflicting={conflicting || undefined} data-testid="clue-row">
                         <div className={`${styles.rowTop} ${clueStyles.top}`}>
-                            <span className={styles.kind}>{QUESTION_KIND_LABELS[clue.kind]}</span>
+                            <span className={`${styles.kind} ${clueStyles.kind}`}>{QUESTION_KIND_LABELS[clue.kind]}</span>
                             <span className={styles.name} data-testid="clue-label">{name}</span>
                             <button type="button" className={styles.answerToggle} title="Reverse answer"
                                 aria-label={`Answer: ${answer}. Reverse to ${answerText(clue, next)}.`}
@@ -752,12 +752,12 @@ function ClueLog(props: CluePanelProps) {
                             </button>
                         </div>
                         {entry.conflictCause && (
-                            <p className={styles.error} data-testid="clue-conflict-cause">
+                            <p className={`${styles.error} ${clueStyles.conflictCause}`} data-testid="clue-conflict-cause">
                                 No area remains after this clue.
                             </p>
                         )}
                         {conflicting && !entry.conflictCause && (
-                            <p className={styles.error} data-testid="clue-also-conflicts">
+                            <p className={`${styles.error} ${clueStyles.conflictCause}`} data-testid="clue-also-conflicts">
                                 Also conflicts with the other answers.
                             </p>
                         )}

@@ -115,3 +115,55 @@
         margin-top: var(--space-1);
     }
 }
+
+/* Design F paper/ink treatment on the Seeker; shared Hider surfaces keep the
+   legacy declarations above. */
+:global(html[data-surface="seeker"]) .handoff .primary {
+    border-color: var(--f-action);
+    background: var(--f-action);
+    color: var(--f-raised);
+}
+
+:global(html[data-surface="seeker"]) .handoff .primary:hover:enabled {
+    border-color: var(--f-action-pressed);
+    background: var(--f-action-pressed);
+    color: var(--f-raised);
+}
+
+:global(html[data-surface="seeker"]) .handoff .secondary {
+    border-color: var(--f-rule-strong);
+    background: var(--f-raised);
+    color: var(--f-ink);
+}
+
+:global(html[data-surface="seeker"]) .handoff .secondary:hover:enabled {
+    border-color: var(--f-ink);
+    background: var(--f-paper-hover);
+}
+
+:global(html[data-surface="seeker"]) .status {
+    color: var(--f-action);
+}
+
+:global(html[data-surface="seeker"]) .explanation {
+    color: var(--f-ink);
+}
+
+:global(html[data-surface="seeker"]) .fallback {
+    border: var(--f-rule-width) solid var(--f-rule-strong);
+    border-radius: var(--f-radius-card);
+    background: var(--f-raised);
+}
+
+:global(html[data-surface="seeker"]) .message {
+    border: var(--f-rule-width) solid var(--f-rule-strong);
+    border-radius: var(--f-radius-control);
+    background: var(--f-paper);
+    color: var(--f-ink);
+    font-family: var(--f-font-ui);
+}
+
+:global(html[data-surface="seeker"]) .message:focus-visible {
+    outline: var(--f-focus-ring);
+    outline-offset: var(--f-focus-offset);
+}
