@@ -1296,15 +1296,21 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
     const geometrySafe = useFloatingCloseGeometry(panelView === "ask");
     const keyControl = floatingControl({ panelView, geometrySafe, placementActive, showingPendingDetail: showingPendingDetail || handoffFallback !== null });
     const previousPanelView = useRef<typeof panelView>(panelView);
-    const closeInvoker = useRef<"floating" | "header">("floating");
+    const closeInvoker = useRef<"floating" | "header">("header");
+    const panelOpener = useRef<HTMLElement | null>(null);
     useEffect(() => {
         if (previousPanelView.current !== null && panelView === null) {
+            const floatingAsk = document.querySelector<HTMLButtonElement>('[data-testid="nav-ask"]');
+            const opener = panelOpener.current;
             const target = closeInvoker.current === "floating"
-                ? "nav-ask"
-                : previousPanelView.current === "clues" || previousPanelView.current === "layers"
-                    ? `nav-${previousPanelView.current}`
-                    : "nav-ask";
-            document.querySelector<HTMLButtonElement>(`[data-testid="${target}"]`)?.focus();
+                ? floatingAsk
+                : opener?.isConnected && opener.getClientRects().length > 0
+                    ? opener
+                    : opener?.dataset.testid === "nav-ask"
+                        ? floatingAsk
+                        : document.querySelector<HTMLButtonElement>('button[aria-label="Map settings"]');
+            target?.focus();
+            panelOpener.current = null;
         }
         previousPanelView.current = panelView;
     }, [panelView]);
@@ -1606,7 +1612,10 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
                         activeView={panelView}
                         hintVisible={!askHintDismissed && panelView === null}
                         onDismissHint={dismissAskHint}
-                        onOpen={openNav}
+                        onOpen={(view, opener) => {
+                            if (panelView !== view) panelOpener.current = opener;
+                            openNav(view);
+                        }}
                     />
                     <RemainingAreaBadge
                         className={styles.dockRemaining}
@@ -1624,12 +1633,16 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
                         data-testid="nav-ask"
                         data-control={keyControl}
                         aria-label={keyControl === "ask" ? "Ask" : "Close"}
-                        aria-controls="seeker-panel"
+                        aria-controls={keyControl === "close" ? "seeker-panel" : undefined}
                         aria-expanded={keyControl === "close"}
-                        onClick={() => {
-                            closeInvoker.current = "floating";
-                            if (keyControl === "close") closePanel();
-                            else openNav("ask");
+                        onClick={(event) => {
+                            if (keyControl === "close") {
+                                closeInvoker.current = "floating";
+                                closePanel();
+                            } else {
+                                panelOpener.current = event.currentTarget;
+                                openNav("ask");
+                            }
                         }}
                     >
                         <span aria-hidden="true">+</span>

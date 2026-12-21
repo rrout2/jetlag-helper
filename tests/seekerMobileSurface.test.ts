@@ -831,3 +831,68 @@ test("short phone Matching categories page through all choices and keep search",
         await device.browser.close();
     }
 });
+
+test("idle Ask has no dangling panel reference and Close uses paper and ink", { timeout: 30_000 }, async () => {
+    const device = await launchPage({ viewport: { width: 390, height: 900 } });
+    try {
+        const { page } = device;
+        const key = page.getByTestId("nav-ask");
+        assert.equal(await key.getAttribute("aria-controls"), null);
+        await key.click();
+        await page.getByTestId("ask-panel").waitFor();
+        const colors = await key.evaluate((element) => {
+            const style = getComputedStyle(element);
+            const root = getComputedStyle(document.documentElement);
+            const probe = document.createElement("span");
+            document.body.append(probe);
+            probe.style.color = root.getPropertyValue("--f-paper");
+            const paper = getComputedStyle(probe).color;
+            probe.style.color = root.getPropertyValue("--f-ink");
+            const ink = getComputedStyle(probe).color;
+            probe.remove();
+            return { background: style.backgroundColor, color: style.color, paper, ink };
+        });
+        assert.equal(colors.background, colors.paper);
+        assert.equal(colors.color, colors.ink);
+    } finally {
+        await device.context.close();
+        await device.browser.close();
+    }
+});
+
+test("closing Clues restores focus to the pending shortcut that opened it", { timeout: 30_000 }, async () => {
+    const device = await launchPage({ viewport: { width: 390, height: 844 } });
+    try {
+        const { page } = device;
+        await seedPendingGame(page);
+        await page.getByTestId("pending-indicator").click();
+        await page.locator(`${PANEL}[data-panel-view="clues"]`).waitFor();
+        await page.getByTestId("clue-panel-close").click();
+        await page.locator(PANEL).waitFor({ state: "detached" });
+        assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("data-testid")), "pending-indicator");
+    } finally {
+        await device.context.close();
+        await device.browser.close();
+    }
+});
+
+test("floating Close follows the sheet layout at geometry boundaries", { timeout: 60_000 }, async () => {
+    for (const { width, height, floating } of [
+        { width: 719, height: 843, floating: false },
+        { width: 719, height: 844, floating: true },
+        { width: 720, height: 499, floating: false },
+        { width: 720, height: 500, floating: true },
+    ]) {
+        const device = await launchPage({ viewport: { width, height } });
+        try {
+            const { page } = device;
+            await page.getByTestId("nav-ask").click();
+            await page.getByTestId("ask-panel").waitFor();
+            assert.equal(await page.locator('[data-testid="nav-ask"][data-control="close"]').count(), Number(floating), `${width}x${height}`);
+            assert.equal(await page.getByTestId("clue-panel-close").count(), Number(!floating), `${width}x${height}`);
+        } finally {
+            await device.context.close();
+            await device.browser.close();
+        }
+    }
+});

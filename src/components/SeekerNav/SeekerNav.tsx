@@ -11,7 +11,7 @@ export type SeekerNavProps = {
     activeView: string | null;
     hintVisible: boolean;
     onDismissHint: () => void;
-    onOpen: (view: SeekerNavView) => void;
+    onOpen: (view: SeekerNavView, opener: HTMLButtonElement) => void;
     className?: string;
 };
 
@@ -46,7 +46,7 @@ export default function SeekerNav({
                 <button
                     type="button"
                     className={styles.pending}
-                    onClick={() => onOpen("clues")}
+                    onClick={(event) => onOpen("clues", event.currentTarget)}
                     data-testid="pending-indicator"
                     data-pending-count={pendingCount}
                 >
@@ -58,7 +58,7 @@ export default function SeekerNav({
                 <button
                     type="button"
                     aria-pressed={activeView === "clues"}
-                    onClick={() => onOpen("clues")}
+                    onClick={(event) => onOpen("clues", event.currentTarget)}
                     data-testid="nav-clues"
                 >
                     Clues <span className={styles.count}>{clueCount}</span>
@@ -66,7 +66,7 @@ export default function SeekerNav({
                 <button
                     type="button"
                     aria-pressed={activeView === "layers"}
-                    onClick={() => onOpen("layers")}
+                    onClick={(event) => onOpen("layers", event.currentTarget)}
                     data-testid="nav-layers"
                 >
                     Layers

@@ -272,6 +272,8 @@
     transition: transform var(--f-motion);
 }
 .floatingKey span { font: 400 32px/.9 var(--f-font-ui); transition: transform var(--f-motion); }
+.floatingKey[data-control="close"] { background: var(--f-paper); color: var(--f-ink); }
+.floatingKey[data-control="close"]:focus-visible { outline-color: var(--f-ink); }
 .floatingKey[data-control="close"] span { transform: rotate(45deg); }
 .floatingKey:active { transform: translateY(3px); }
 .floatingKey:focus-visible { outline: 3px solid var(--f-focus-on-action); outline-offset: -6px; }

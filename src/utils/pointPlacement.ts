@@ -82,7 +82,10 @@ export function useCrosshairPlacement(): boolean {
     return useMediaQuery(CROSSHAIR_VIEWPORT_QUERY);
 }
 
-/** Reserve a full key below compact sheets only where the map retains space. */
+/** Reserve a full key below compact sheets only where the map retains space.
+ * The 720px split matches App.module.css and SeekerPanel.module.css. Keep those
+ * layout breakpoints in sync; the rendered boundary regression exercises both.
+ */
 export const FLOATING_CLOSE_GEOMETRY_QUERY =
     "(min-width: 720px) and (min-height: 500px), (max-width: 719px) and (min-height: 880px)";
 
