@@ -693,7 +693,7 @@ export default function ThermometerPanel({
                     </p>
                     {preview && (
                         <div
-                            className={styles.outcomes}
+                            className={`${styles.outcomes} ${guided.outcomesCard}`}
                             role="group"
                             aria-label="Preview each answer without recording it"
                             data-testid="thermometer-outcomes"

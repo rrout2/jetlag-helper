@@ -16,8 +16,11 @@ import styles from "./panel.module.css";
 /** Short phone sheets show a few categories at a time so every choice fits. */
 export const COMPACT_CATEGORY_PAGE_SIZE = 4;
 export const TINY_CATEGORY_PAGE_SIZE = 2;
+export const LANDSCAPE_CATEGORY_PAGE_SIZE = 2;
 const TINY_CATEGORY_VIEWPORT_QUERY =
     "(max-width: 719px) and (max-height: 600px), (max-width: 340px)";
+const SHORT_LANDSCAPE_CATEGORY_QUERY =
+    "(max-height: 480px) and (orientation: landscape)";
 
 export type MatchingCategorySearchProps = {
     values: readonly MapStatusType[];
@@ -35,9 +38,15 @@ export default function MatchingCategorySearch({
 }: MatchingCategorySearchProps) {
     const [query, setQuery] = useState("");
     const [page, setPage] = useState(0);
-    const paged = useNarrowShortViewport();
+    const narrowShort = useNarrowShortViewport();
+    const shortLandscape = useMediaQuery(SHORT_LANDSCAPE_CATEGORY_QUERY);
+    const paged = narrowShort || shortLandscape;
     const tiny = useMediaQuery(TINY_CATEGORY_VIEWPORT_QUERY);
-    const pageSize = tiny ? TINY_CATEGORY_PAGE_SIZE : COMPACT_CATEGORY_PAGE_SIZE;
+    const pageSize = shortLandscape
+        ? LANDSCAPE_CATEGORY_PAGE_SIZE
+        : tiny
+            ? TINY_CATEGORY_PAGE_SIZE
+            : COMPACT_CATEGORY_PAGE_SIZE;
     const inputRef = useRef<HTMLInputElement>(null);
     const inputId = useId();
     const statusId = useId();
@@ -83,7 +92,7 @@ export default function MatchingCategorySearch({
     }
 
     return (
-        <div className={styles.categorySearch}>
+        <div className={styles.categorySearch} data-testid="matching-category-search-wrap">
             <label className={styles.categorySearchLabel} htmlFor={inputId}>
                 Search categories
             </label>

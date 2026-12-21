@@ -359,7 +359,7 @@ export default function MatchingPanel({
                     <p className={guided.questionText}>{previewQuestion}</p>
                     {preview && selection && (
                         <div
-                            className={styles.outcomes}
+                            className={`${styles.outcomes} ${guided.outcomesCard}`}
                             role="group"
                             aria-label="Preview each answer without recording it"
                             data-testid="matching-outcomes"

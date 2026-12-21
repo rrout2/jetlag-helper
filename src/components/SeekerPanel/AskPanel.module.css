@@ -1,0 +1,122 @@
+/* F paper/ink treatment for the Ask picker rows. The shared panel primitives
+   own the control boundary and focus states; this module adds the numbered
+   index, ink icon tile and compact type scale from the F atlas. */
+
+.panel {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.choices {
+    gap: var(--f-space-2);
+}
+
+.choices .choice {
+    grid-template-columns: 22px 34px minmax(0, 1fr);
+    align-items: center;
+    gap: var(--f-space-2);
+    min-height: 54px;
+    padding: var(--f-space-2) var(--f-space-3);
+    padding-inline-end: var(--f-space-8);
+    border-color: var(--f-rule-strong);
+    border-radius: var(--f-radius-card);
+    background: var(--f-raised);
+    box-shadow: none;
+    text-align: left;
+    transition:
+        background-color var(--f-motion),
+        border-color var(--f-motion);
+}
+
+.choices .choice:hover:enabled {
+    border-color: var(--f-ink);
+    background: var(--f-paper-hover);
+}
+
+.choices .choice:active:enabled {
+    background: var(--f-inset);
+    transform: translateY(1px);
+}
+
+.index {
+    color: var(--f-ink-tertiary);
+    font: 700 11px / 1 var(--f-font-mono);
+    letter-spacing: 0.05em;
+}
+
+.icon {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border: var(--f-rule-width) solid var(--f-ink);
+    border-radius: var(--f-radius-control);
+    background: var(--f-paper);
+    color: var(--f-ink);
+}
+
+.icon svg {
+    width: 20px;
+    height: 20px;
+}
+
+.text {
+    display: block;
+    min-width: 0;
+}
+
+.title {
+    display: block;
+    color: var(--f-ink);
+    font: 700 var(--f-type-md) / 1.2 var(--f-font-ui);
+    letter-spacing: -0.01em;
+    overflow-wrap: anywhere;
+}
+
+.detail {
+    display: block;
+    margin-top: 3px;
+    color: var(--f-ink-secondary);
+    font: 400 13px / 1.3 var(--f-font-ui);
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 719px), (max-height: 480px) {
+    .choices {
+        gap: 6px;
+    }
+
+    .choices .choice {
+        grid-template-columns: 18px 30px minmax(0, 1fr);
+        gap: var(--f-space-2);
+        min-height: 52px;
+        padding: 6px 9px;
+        padding-inline-end: var(--f-space-6);
+    }
+
+    .icon {
+        width: 30px;
+        height: 30px;
+    }
+
+    .icon svg {
+        width: 18px;
+        height: 18px;
+    }
+
+    .title {
+        font-size: 15px;
+    }
+
+    .detail {
+        margin-top: 1px;
+        font-size: var(--f-type-xs);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .choices .choice {
+        transition-duration: .01ms;
+    }
+}
