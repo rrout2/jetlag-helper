@@ -242,12 +242,61 @@
         gap: 2px;
     }
 
+    .root .outcomesCard,
+    .root [data-testid="radar-outcomes"] {
+        margin-top: var(--f-space-1);
+    }
+
     .questionText {
         font-size: var(--f-type-md);
     }
 
     .action {
         padding: var(--f-space-1) var(--f-space-2);
+    }
+
+    :global(html[data-surface="seeker"]) :is(
+        [data-testid="radar-form"],
+        [data-testid="matching-panel"],
+        [data-testid="thermometer-panel"]
+    ) > div:has(
+        > button[data-testid$="-discard-draft"],
+        > button[data-testid$="-cancel-edit"],
+        > button[data-testid$="-cancel-correction"],
+        > button[data-testid$="-cancel-walk"]
+    ) {
+        margin-top: var(--f-space-1);
+        padding-top: var(--f-space-1);
+    }
+
+    :global(html[data-surface="seeker"]) div:has(
+        > input[data-testid="radar-radius"],
+        > input[data-testid="thermometer-target-input"]
+    ) {
+        margin-top: var(--f-space-1);
+    }
+
+    :global(html[data-surface="seeker"]) :is(
+        [data-testid="radar-form"],
+        [data-testid="matching-panel"],
+        [data-testid="thermometer-panel"]
+    ) [data-testid$="-directions"] {
+        margin-bottom: var(--f-space-1);
+        font-size: var(--f-type-xs);
+        line-height: 1.3;
+    }
+
+    :global(html[data-surface="seeker"]) div:has(> div > [data-testid="matching-category-search"]) {
+        margin-bottom: 0;
+    }
+
+    :global(html[data-surface="seeker"]) div:has(> [data-testid="matching-category-prev"]) {
+        margin-top: var(--f-space-1);
+        gap: var(--f-space-1);
+    }
+
+    :global(html[data-surface="seeker"]) [data-testid="matching-panel"] div:has(> [data-testid="matching-category"]) {
+        gap: var(--f-space-1);
     }
 
     /* Keep the same compact support-copy policy as phone sheets when a short
@@ -258,7 +307,17 @@
         [data-testid="thermometer-preview-note"],
         [data-testid="radar-location-status"][data-status="available"],
         [data-testid="matching-panel"]:not([data-selection=""]) [data-testid="matching-directions"],
-        [data-testid="matching-panel"]:not([data-placing="true"]) [data-testid="matching-map-direction"]
+        [data-testid="matching-panel"]:not([data-placing="true"]) [data-testid="matching-map-direction"],
+        [data-testid="radar-form"] label,
+        [data-testid="matching-panel"] label,
+        [data-testid="thermometer-panel"] label,
+        :has(> [data-testid="radar-radius-presets"]) > span:first-child,
+        :has(> [data-testid="thermometer-targets"]) > span:first-child,
+        [data-testid="radar-outcomes"] > span:first-child,
+        [data-testid="matching-outcomes"] > span:first-child,
+        [data-testid="thermometer-outcomes"] > span:first-child,
+        [data-testid="thermometer-target-hint"],
+        [data-testid="matching-category-search-status"]
     ) {
         position: absolute;
         inline-size: 1px;
