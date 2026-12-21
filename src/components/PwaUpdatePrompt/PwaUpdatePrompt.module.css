@@ -1,0 +1,114 @@
+.prompt {
+    position: fixed;
+    top: calc(var(--space-2) + env(safe-area-inset-top, 0px));
+    left: max(var(--space-2), env(safe-area-inset-left, 0px));
+    z-index: 45;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    width: min(
+        380px,
+        calc(
+            100vw - var(--seeker-touch) - var(--space-6) -
+                env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)
+        )
+    );
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--seeker-strong);
+    border-radius: var(--seeker-panel-radius);
+    background: var(--seeker-solid);
+    box-shadow: var(--seeker-shadow);
+    color: var(--seeker-muted);
+    font: var(--type-xs)/1.35 var(--seeker-font);
+    animation: prompt-enter 180ms ease-out;
+}
+
+/* Keep the answer result readable instead of stacking two notices. */
+:global(body:has([data-testid="pwa-update-prompt"])) [data-testid="answer-summary"] {
+    top: calc(var(--space-2) + 68px + env(safe-area-inset-top, 0px));
+}
+
+.text {
+    display: grid;
+    min-width: 0;
+    gap: 1px;
+}
+
+.text strong {
+    color: var(--seeker-ink);
+    font-size: var(--type-sm);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.text span {
+    overflow-wrap: anywhere;
+}
+
+.actions {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-2);
+    margin-left: auto;
+}
+
+.actions button {
+    min-height: var(--seeker-touch);
+    padding: 0 var(--space-3);
+    border-radius: var(--seeker-radius);
+    font: 600 var(--type-sm)/1.2 var(--seeker-font);
+    cursor: pointer;
+}
+
+.update {
+    border: 1px solid var(--seeker-accent);
+    background: var(--seeker-accent);
+    color: var(--seeker-solid);
+}
+
+.update:hover:enabled {
+    border-color: var(--seeker-ink);
+    background: var(--seeker-ink);
+}
+
+.later {
+    border: 1px solid var(--seeker-strong);
+    background: transparent;
+    color: var(--seeker-ink);
+}
+
+.later:hover:enabled {
+    border-color: var(--seeker-ink);
+    background: var(--seeker-hover);
+}
+
+.actions button:disabled {
+    opacity: 0.55;
+    cursor: progress;
+}
+
+.actions button:focus-visible {
+    outline: 2px solid var(--seeker-focus);
+    outline-offset: 2px;
+}
+
+@keyframes prompt-enter {
+    from {
+        opacity: 0;
+        transform: translateY(-4px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .prompt {
+        animation: none;
+    }
+}

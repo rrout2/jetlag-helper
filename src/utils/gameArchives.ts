@@ -11,8 +11,11 @@ import {
     GAME_STORAGE_KEY,
     clearDisplayPreferences,
     clearSavedGameRecord,
+    isFutureSaveVersion,
     loadSavedGameRecord,
+    preserveRejectedSave,
     saveVersionForWrite,
+    stripLegacyPreferenceFields,
 } from "./saveState.ts";
 
 export const ARCHIVES_STORAGE_KEY = "jetlag-helper-archives";
@@ -83,6 +86,16 @@ export function archiveGame(
 
     const archivedAt = now.toISOString();
     const clues = Array.isArray(game.clues) ? game.clues : [];
+    // Stored fields first so the live state wins, while fields that only
+    // exist in the debounced save (for example a pending draft) survive.
+    const archivedGame: Record<string, unknown> = {
+        ...(stored ?? {}),
+        ...game,
+        version: saveVersionForWrite(stored),
+    };
+    if (!isFutureSaveVersion(archivedGame.version)) {
+        stripLegacyPreferenceFields(archivedGame);
+    }
     return {
         id: crypto.randomUUID(),
         archivedAt,
@@ -91,13 +104,7 @@ export function archiveGame(
         remainingFraction: remainingFraction === null
             ? null
             : Math.min(1, Math.max(0, remainingFraction)),
-        // Stored fields first so the live state wins, while fields that only
-        // exist in the debounced save (for example a pending draft) survive.
-        game: {
-            ...(stored ?? {}),
-            ...game,
-            version: saveVersionForWrite(stored),
-        },
+        game: archivedGame,
         draft,
         activeWalk,
     };
@@ -157,7 +164,20 @@ export function deleteArchive(archives: GameArchive[], id: string): GameArchive[
 /** Writes an archived game back as the active game, ready for the next load. */
 export function restoreGameSnapshot(archive: GameArchive): boolean {
     try {
-        localStorage.setItem(GAME_STORAGE_KEY, JSON.stringify(archive.game));
+        const raw = localStorage.getItem(GAME_STORAGE_KEY);
+        const stored = loadSavedGameRecord();
+        if (stored && isFutureSaveVersion(stored.version)) {
+            console.error("Refusing to overwrite a saved game from a newer version.");
+            return false;
+        }
+        if (isFutureSaveVersion(archive.game.version)) {
+            console.error("Refusing to restore a saved game from a newer version.");
+            return false;
+        }
+        if (raw && !stored) preserveRejectedSave(raw);
+        const restoredGame = { ...archive.game };
+        stripLegacyPreferenceFields(restoredGame);
+        localStorage.setItem(GAME_STORAGE_KEY, JSON.stringify(restoredGame));
         if (archive.draft === null) localStorage.removeItem(DRAFT_STORAGE_KEY);
         else if (archive.draft !== undefined) {
             localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(archive.draft));

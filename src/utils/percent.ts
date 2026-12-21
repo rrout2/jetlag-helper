@@ -13,7 +13,9 @@ export function formatPercent(fraction: number): string {
     const percent = fraction * 100;
     if (percent === FULL_PERCENT) return "100%";
     if (percent > NEARLY_FULL_PERCENT) return ">99%";
-    if (percent >= WHOLE_PERCENT_MIN) return `${Math.round(percent)}%`;
+    // Rounding a value just below full must not borrow the reserved 100%
+    // wording; cap the whole-percent wording at 99% until ">99%" takes over.
+    if (percent >= WHOLE_PERCENT_MIN) return `${Math.min(99, Math.round(percent))}%`;
     if (percent > 0 && percent < NEGLIGIBLE_PERCENT) return "<0.1%";
     return `${percent.toFixed(1)}%`;
 }

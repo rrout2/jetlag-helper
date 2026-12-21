@@ -332,6 +332,96 @@ test("the measured distance is straight-line miles between the endpoints", () =>
     closeTo(thermometerDistanceMiles(START, { ...START }), 0);
 });
 
+test("bisector touching the north boundary twice preserves both sides and their partition", () => {
+    const start: CluePoint = {
+        longitude: -122.50648049999998,
+        latitude: 37.834997,
+    };
+    const finish: CluePoint = {
+        longitude: -122.50648049294978,
+        latitude: 37.834989569866586,
+    };
+    const sides = thermometerSides(start, finish);
+    assert.ok(sides);
+    // The great circle dips outside the north edge between two crossings, so
+    // the start side is two separate pockets rather than a single polygon.
+    assert.equal(sides.start.type, "MultiPolygon");
+    assert.equal(sides.start.coordinates.length, 2);
+    assert.equal(sides.finish.type, "Polygon");
+
+    const bounds = squareMiles(TEST_PLAYABLE_AREA);
+    const partition = squareMiles(sides.start) + squareMiles(sides.finish);
+    assert.ok(
+        Math.abs(partition - bounds) / bounds <= 1e-6,
+        `sides did not partition the map bounds: ${partition} vs ${bounds}`
+    );
+
+    const probes: CluePoint[] = [
+        start,
+        finish,
+        {
+            longitude: TOP_LEFT.longitude + 0.005,
+            latitude: TOP_LEFT.latitude - 1e-6,
+        },
+        {
+            longitude: BOTTOM_RIGHT.longitude - 0.005,
+            latitude: TOP_LEFT.latitude - 1e-6,
+        },
+        {
+            longitude: (TOP_LEFT.longitude + BOTTOM_RIGHT.longitude) / 2,
+            latitude: TOP_LEFT.latitude - 1e-6,
+        },
+        {
+            longitude: (TOP_LEFT.longitude + BOTTOM_RIGHT.longitude) / 2,
+            latitude: (TOP_LEFT.latitude + BOTTOM_RIGHT.latitude) / 2,
+        },
+    ];
+    for (const probe of probes) {
+        const side = thermometerPointSide(start, finish, probe);
+        assert.notEqual(side, null, `no side for probe ${JSON.stringify(probe)}`);
+        const inStart = areaContains(sides.start, probe);
+        const inFinish = areaContains(sides.finish, probe);
+        assert.equal(
+            inStart,
+            side === "start",
+            `start area disagrees with point side for ${JSON.stringify(probe)}`
+        );
+        assert.equal(
+            inFinish,
+            side === "finish",
+            `finish area disagrees with point side for ${JSON.stringify(probe)}`
+        );
+    }
+
+    const reversed = thermometerSides(finish, start);
+    assert.ok(reversed);
+    assert.equal(reversed.start.type, "Polygon");
+    assert.equal(reversed.finish.type, "MultiPolygon");
+    for (const probe of probes) {
+        assert.equal(
+            areaContains(reversed.start, probe),
+            areaContains(sides.finish, probe)
+        );
+        assert.equal(
+            areaContains(reversed.finish, probe),
+            areaContains(sides.start, probe)
+        );
+    }
+
+    assert.equal(sides.dividerArcs.length, 2);
+    assert.ok(sides.dividerArcs.every((arc) => arc.length >= 2));
+    for (const point of sides.divider) {
+        assert.ok(point.longitude >= TOP_LEFT.longitude);
+        assert.ok(point.longitude <= BOTTOM_RIGHT.longitude);
+        assert.ok(point.latitude >= BOTTOM_RIGHT.latitude);
+        assert.ok(point.latitude <= TOP_LEFT.latitude);
+    }
+    assert.deepEqual(
+        thermometerDivider(start, finish, CURRENT_THERMOMETER_GEOMETRY_VERSION),
+        sides.divider
+    );
+});
+
 test("thermometer drafts round-trip and compare", () => {
     const draft = {
         kind: "thermometer" as const,

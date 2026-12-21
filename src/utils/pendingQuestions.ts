@@ -93,6 +93,41 @@ function isTimestamp(value: unknown): value is string {
     return typeof value === "string" && !Number.isNaN(Date.parse(value));
 }
 
+function sameCluePoint(a: CluePoint, b: CluePoint): boolean {
+    return a.longitude === b.longitude && a.latitude === b.latitude;
+}
+
+function sameQuestionContent(a: QuestionContent, b: QuestionContent): boolean {
+    if (a.kind !== b.kind) return false;
+    if (a.kind === "radar" && b.kind === "radar") {
+        return a.radiusMiles === b.radiusMiles && sameCluePoint(a.center, b.center);
+    }
+    if (a.kind === "matching" && b.kind === "matching") {
+        return a.category === b.category &&
+            a.selection.type === b.selection.type &&
+            a.selection.id === b.selection.id &&
+            a.selection.name === b.selection.name &&
+            a.revision === b.revision;
+    }
+    if (a.kind === "thermometer" && b.kind === "thermometer") {
+        return sameCluePoint(a.start, b.start) && sameCluePoint(a.finish, b.finish);
+    }
+    return false;
+}
+
+function finalizedMatchesQuestion(
+    finalized: unknown,
+    question: ConfiguredQuestion,
+    reference: string
+): finalized is FinalizedQuestion {
+    if (!isFinalizedQuestion(finalized) || finalized.reference !== reference) {
+        return false;
+    }
+    const canonical = finalizeConfiguredQuestion(question, reference);
+    return canonical !== null &&
+        sameQuestionContent(finalized.question, canonical.question);
+}
+
 export function isPendingQuestion(value: unknown): value is PendingQuestion {
     const pending = value as Partial<PendingQuestion> | null;
     if (
@@ -105,9 +140,11 @@ export function isPendingQuestion(value: unknown): value is PendingQuestion {
         return false;
     }
     if (pending.finalized !== undefined) {
-        return isFinalizedQuestion(pending.finalized) &&
-            pending.finalized.reference === pending.id &&
-            pending.finalized.question.kind === pending.question.kind;
+        return finalizedMatchesQuestion(
+            pending.finalized,
+            pending.question,
+            pending.id
+        );
     }
     return true;
 }
@@ -193,8 +230,7 @@ export function pendingFinalizedQuestion(
 ): FinalizedQuestion | null {
     if (
         pending.finalized &&
-        isFinalizedQuestion(pending.finalized) &&
-        pending.finalized.reference === pending.id
+        finalizedMatchesQuestion(pending.finalized, pending.question, pending.id)
     ) {
         return pending.finalized;
     }
@@ -222,8 +258,7 @@ export function createPendingQuestion(
     }: PendingOptions = {}
 ): PendingQuestion {
     const payload = finalized &&
-        isFinalizedQuestion(finalized) &&
-        finalized.reference === id
+        finalizedMatchesQuestion(finalized, question, id)
         ? structuredClone(finalized)
         : finalizeConfiguredQuestion(question, id);
     return {
@@ -234,15 +269,39 @@ export function createPendingQuestion(
     };
 }
 
+function freshPendingId(
+    pending: readonly PendingQuestion[],
+    excludedId?: string
+): string {
+    let id = createQuestionReference();
+    while (
+        id === excludedId ||
+        pending.some((question) => question.id === id)
+    ) {
+        id = createQuestionReference();
+    }
+    return id;
+}
+
 export function addPendingQuestion(
     pending: readonly PendingQuestion[],
     question: ConfiguredQuestion,
     options?: PendingOptions
 ): PendingQuestion[] {
-    return chronological([
-        ...pending,
-        createPendingQuestion(question, options),
-    ]);
+    const requestedId = options?.id;
+    if (
+        requestedId !== undefined &&
+        (requestedId.length === 0 ||
+            pending.some((question) => question.id === requestedId))
+    ) {
+        return [...pending];
+    }
+    const id = requestedId ?? freshPendingId(pending);
+    const created = createPendingQuestion(question, { ...options, id });
+    if (!isPendingQuestion(created) || pending.some(({ id: existing }) => existing === id)) {
+        return [...pending];
+    }
+    return chronological([...pending, created]);
 }
 
 /**
@@ -272,25 +331,37 @@ export function replacePendingQuestion(
     question: ConfiguredQuestion,
     options?: PendingOptions
 ): { pending: PendingQuestion[]; replacement: PendingQuestion } | null {
-    if (!findPendingQuestion(pending, id)) return null;
-    const replacement = createPendingQuestion(question, options);
+    const matches = pending.filter((candidate) => candidate.id === id);
+    if (matches.length !== 1) return null;
+    const requestedId = options?.id;
+    if (
+        requestedId !== undefined &&
+        (requestedId.length === 0 ||
+            requestedId === id ||
+            pending.some((candidate) => candidate.id === requestedId))
+    ) {
+        return null;
+    }
+    const newId = requestedId ?? freshPendingId(pending, id);
+    const replacement = createPendingQuestion(question, { ...options, id: newId });
+    if (!isPendingQuestion(replacement)) return null;
+    const remaining = removePendingQuestion(pending, id);
+    if (remaining.some((candidate) => candidate.id === replacement.id)) return null;
     return {
-        pending: chronological([
-            ...removePendingQuestion(pending, id),
-            replacement,
-        ]),
+        pending: chronological([...remaining, replacement]),
         replacement,
     };
 }
 
 /**
  * Put a pending question back after Undo, keeping its original identity and
- * chronological position. A no-op when it is already present.
+ * chronological position. A no-op when it is already present or invalid.
  */
 export function restorePendingQuestion(
     pending: readonly PendingQuestion[],
     question: PendingQuestion
 ): PendingQuestion[] {
+    if (!isPendingQuestion(question)) return [...pending];
     if (pending.some(({ id }) => id === question.id)) return [...pending];
     return chronological([...pending, question]);
 }
@@ -321,8 +392,18 @@ export function answerPendingQuestion(
     answer: QuestionAnswer,
     options?: { id?: string; answeredAt?: string }
 ): PendingAnswer | null {
-    const found = findPendingQuestion(pending, id);
-    if (!found) return null;
+    const matches = pending.filter((question) => question.id === id);
+    if (matches.length !== 1) return null;
+    const found = matches[0];
+    if (!isPendingQuestion(found)) return null;
+    if (answer !== "keep" && answer !== "exclude") return null;
+    if (clues.some((clue) => clue.reference === id)) return null;
+    if (
+        options?.id !== undefined &&
+        clues.some((clue) => clue.id === options.id)
+    ) {
+        return null;
+    }
     const question = upgradePendingQuestion(found);
 
     const result = recordQuestionAnswer(
