@@ -8,7 +8,6 @@ export type SeekerNavProps = {
     /** Questions waiting for the hider, reachable without opening Ask. */
     pendingCount: number;
     /** True while Ask or one of its question panels is open. */
-    askActive: boolean;
     activeView: string | null;
     hintVisible: boolean;
     onDismissHint: () => void;
@@ -19,7 +18,6 @@ export type SeekerNavProps = {
 export default function SeekerNav({
     clueCount,
     pendingCount,
-    askActive,
     activeView,
     hintVisible,
     onDismissHint,
@@ -64,15 +62,6 @@ export default function SeekerNav({
                     data-testid="nav-clues"
                 >
                     Clues <span className={styles.count}>{clueCount}</span>
-                </button>
-                <button
-                    type="button"
-                    className={styles.ask}
-                    aria-pressed={askActive}
-                    onClick={() => onOpen("ask")}
-                    data-testid="nav-ask"
-                >
-                    Ask
                 </button>
                 <button
                     type="button"

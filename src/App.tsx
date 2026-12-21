@@ -78,6 +78,7 @@ import {
     readMapCenter,
     readMapPoint,
     useCrosshairPlacement,
+    useFloatingCloseGeometry,
     useLiveLocation,
     useOpeningLocation,
 } from "./utils/pointPlacement";
@@ -105,6 +106,7 @@ import { resolveExchangeQuestions } from "./utils/seekerExchange";
 import {
     correctionPanelProps,
     isQuestionPanelView,
+    floatingControl,
     seekerPanelMeta,
     type PanelView,
 } from "./utils/seekerPanelPresentation";
@@ -1291,6 +1293,8 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
                 pendingDetail?.placement === "saved"));
     // On phones the idle map dock steps aside while a question or answer
     // surface owns the floating interaction area.
+    const geometrySafe = useFloatingCloseGeometry();
+    const keyControl = floatingControl({ panelView, geometrySafe, placementActive, showingPendingDetail: showingPendingDetail || handoffFallback !== null });
     const askingSurface =
         panelView === "ask" ||
         isQuestionPanelView(panelView) ||
@@ -1586,8 +1590,6 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
                         className={styles.dockNav}
                         clueCount={clues.length}
                         pendingCount={pendingQuestions.length}
-                        askActive={panelView === "ask" ||
-                            isQuestionPanelView(panelView)}
                         activeView={panelView}
                         hintVisible={!askHintDismissed && panelView === null}
                         onDismissHint={dismissAskHint}
@@ -1602,6 +1604,21 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
                         onReview={reviewConflict}
                     />
                 </div>
+                {keyControl && (
+                    <button
+                        type="button"
+                        className={styles.floatingKey}
+                        data-testid="nav-ask"
+                        data-control={keyControl}
+                        aria-label={keyControl === "ask" ? "Ask" : "Close"}
+                        aria-controls="seeker-panel"
+                        aria-expanded={keyControl === "close"}
+                        onClick={() => keyControl === "close" ? closePanel() : openNav("ask")}
+                    >
+                        <span aria-hidden="true">{keyControl === "ask" ? "+" : "×"}</span>
+                        {keyControl === "ask" ? "Ask" : "Close"}
+                    </button>
+                )}
                 {answerSummary && (
                     <AnswerSummary
                         record={answerSummary}
@@ -1627,6 +1644,7 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
                         onClose={closePanel}
                         placement={placement}
                         asking={askingSurface}
+                        floatingClose={keyControl === "close"}
                     >
                         {panelNotice && (
                             <p

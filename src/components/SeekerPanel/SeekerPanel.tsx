@@ -28,6 +28,7 @@ export type SeekerPanelProps = {
     variant?: "seeker" | "hider";
     /** Mark the Seeker's question/answer surfaces for compact phone layout. */
     asking?: boolean;
+    floatingClose?: boolean;
     children: ReactNode;
 };
 
@@ -48,6 +49,7 @@ export default function SeekerPanel({
     placement = null,
     variant = "seeker",
     asking = false,
+    floatingClose = false,
     children,
 }: SeekerPanelProps) {
     const [collapsed, setCollapsed] = useState(false);
@@ -80,12 +82,14 @@ export default function SeekerPanel({
     return (
         <section
             ref={panelRef}
+            id={variant === "seeker" ? "seeker-panel" : undefined}
             className={styles.sheet}
             aria-label={title}
             data-testid="clue-panel-body"
             data-panel-view={view}
             data-variant={variant}
             data-asking={asking ? "true" : "false"}
+            data-floating-close={floatingClose ? "true" : undefined}
             data-collapsed={collapsed && !placement ? "true" : "false"}
             data-placing={placement ? "true" : undefined}
         >
@@ -143,14 +147,14 @@ export default function SeekerPanel({
                             <PanelIcon name={collapsed ? "expand" : "collapse"} />
                         </button>
                     )}
-                    <button
+                    {!floatingClose && <button
                         type="button"
                         aria-label={closeLabel}
                         onClick={onClose}
                         data-testid="clue-panel-close"
                     >
                         <PanelIcon name="close" />
-                    </button>
+                    </button>}
                 </div>
             </header>
             {placement && (

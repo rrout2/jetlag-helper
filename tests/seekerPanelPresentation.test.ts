@@ -70,3 +70,19 @@ test("only the correcting question panel receives the correction error and repla
     assert.equal(radar.correctingPending, false);
     assert.equal(radar.replaceError, null);
 });
+
+test("floating control respects panel state, placement and geometry", async () => {
+    const { floatingControl } = await import("../src/utils/seekerPanelPresentation.ts");
+    const base = { geometrySafe: true, placementActive: false, showingPendingDetail: false };
+    for (const panelView of [null, "clues", "layers"] as const) {
+        assert.equal(floatingControl({ ...base, panelView }), "ask");
+    }
+    for (const panelView of ["ask", "radar", "matching", "thermometer"] as const) {
+        assert.equal(floatingControl({ ...base, panelView }), "close");
+    }
+    assert.equal(floatingControl({ ...base, panelView: "ask", geometrySafe: false }), null);
+    assert.equal(floatingControl({ ...base, panelView: "radar", placementActive: true }), null);
+    assert.equal(floatingControl({ ...base, panelView: "matching", showingPendingDetail: true }), null);
+    assert.equal(floatingControl({ ...base, panelView: "pending" }), null);
+    assert.equal(floatingControl({ ...base, panelView: "answer-review" }), null);
+});

@@ -82,6 +82,14 @@ export function useCrosshairPlacement(): boolean {
     return useMediaQuery(CROSSHAIR_VIEWPORT_QUERY);
 }
 
+/** Reserve a full key below compact sheets only where the map retains space. */
+export const FLOATING_CLOSE_GEOMETRY_QUERY =
+    "(min-width: 720px) and (min-height: 500px), (max-width: 719px) and (min-height: 840px)";
+
+export function useFloatingCloseGeometry(): boolean {
+    return useMediaQuery(FLOATING_CLOSE_GEOMETRY_QUERY);
+}
+
 /** Phone-width layout; shared by the bottom sheet and compact controls. */
 export const NARROW_VIEWPORT_QUERY = "(max-width: 719px)";
 

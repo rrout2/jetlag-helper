@@ -249,3 +249,35 @@
         border-right: 1px solid var(--seeker-line);
     }
 }
+
+/* The independent key stays available when the phone dock steps aside. */
+.floatingKey {
+    position: absolute;
+    z-index: 31;
+    right: var(--f-key-right);
+    bottom: var(--f-key-bottom);
+    width: var(--f-key-size);
+    height: var(--f-key-size);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    border: 2px solid var(--f-ink);
+    border-radius: 50%;
+    background: var(--f-action);
+    color: var(--f-raised);
+    box-shadow: var(--f-shadow-key);
+    font: 700 12px/1 var(--f-font-ui);
+    cursor: pointer;
+    transition: transform var(--f-motion);
+}
+.floatingKey span { font: 400 32px/.9 var(--f-font-ui); }
+.floatingKey:active { transform: translateY(3px); }
+.floatingKey:focus-visible { outline: 3px solid var(--f-focus-on-action); outline-offset: -6px; }
+@media (max-width: 719px) {
+    .mapDock { right: var(--f-dock-right); left: var(--f-dock-left); bottom: var(--f-dock-bottom); }
+    .dockNav [data-testid="nav-bar"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 720px) {
+    .floatingKey { right: var(--f-key-wide-right); bottom: var(--f-key-wide-bottom); width: var(--f-key-size-wide); height: var(--f-key-size-wide); }
+}

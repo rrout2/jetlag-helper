@@ -30,6 +30,18 @@ export function isQuestionPanelView(view: PanelView | null): view is QuestionPan
     return view === "radar" || view === "matching" || view === "thermometer";
 }
 
+/** The key replaces the shell exit only for ordinary, geometry-safe Ask surfaces. */
+export function floatingControl({ panelView, geometrySafe, placementActive, showingPendingDetail }: {
+    panelView: PanelView | null;
+    geometrySafe: boolean;
+    placementActive: boolean;
+    showingPendingDetail: boolean;
+}): "ask" | "close" | null {
+    if (placementActive || showingPendingDetail || panelView === "pending" || panelView === "answer-review") return null;
+    if (panelView === null || panelView === "clues" || panelView === "layers") return "ask";
+    return geometrySafe ? "close" : null;
+}
+
 export type SeekerPanelMeta = {
     kicker: string;
     title: string;
