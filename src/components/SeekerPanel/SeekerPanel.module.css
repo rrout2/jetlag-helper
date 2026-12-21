@@ -266,6 +266,13 @@
         max-height: calc(100dvh - var(--space-6) - env(safe-area-inset-bottom));
     }
 
+    .sheet[data-variant="seeker"] {
+        top: var(--f-rail-inset);
+        left: var(--f-rail-inset);
+        width: min(var(--f-rail-width), calc(100vw - 2 * var(--f-rail-inset)));
+        max-height: calc(100dvh - 2 * var(--f-rail-inset) - var(--pending-height, 0px) - var(--f-safe-bottom));
+    }
+
     .handle {
         display: none;
     }

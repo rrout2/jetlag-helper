@@ -12,6 +12,6 @@
     .mapWrapper:has(> [data-testid="clue-panel-body"][data-panel-view="clues"][data-collapsed="false"]) :global(.mapboxgl-ctrl-top-right .mapboxgl-ctrl-group:has(.mapboxgl-ctrl-zoom-in)),
     .mapWrapper:has(> [data-testid="clue-panel-body"][data-panel-view="layers"][data-collapsed="false"]) :global(.mapboxgl-ctrl-top-right .mapboxgl-ctrl-group:has(.mapboxgl-ctrl-zoom-in)) {
         clear: none;
-        margin-top: 10px;
+        margin-top: var(--f-map-control-inset);
     }
 }

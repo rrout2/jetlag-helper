@@ -84,7 +84,7 @@
     /* A result shown while a side panel stays open sits beside the panel and
        clear of the map controls instead of covering either. */
     .mapWrapper:has(> [data-testid="clue-panel-body"]) [data-testid="answer-summary"] {
-        left: calc(var(--space-3) + min(360px, 40vw) + var(--space-2));
+        left: calc(var(--f-rail-inset) + var(--f-rail-width) + var(--f-space-2));
         right: calc(var(--space-2) + var(--seeker-touch) + var(--space-2));
     }
 }
@@ -271,12 +271,14 @@
     cursor: pointer;
     transition: transform var(--f-motion);
 }
-.floatingKey span { font: 400 32px/.9 var(--f-font-ui); }
+.floatingKey span { font: 400 32px/.9 var(--f-font-ui); transition: transform var(--f-motion); }
+.floatingKey[data-control="close"] span { transform: rotate(45deg); }
 .floatingKey:active { transform: translateY(3px); }
 .floatingKey:focus-visible { outline: 3px solid var(--f-focus-on-action); outline-offset: -6px; }
 @media (max-width: 719px) {
     .mapDock { right: var(--f-dock-right); left: var(--f-dock-left); bottom: var(--f-dock-bottom); }
     .dockNav [data-testid="nav-bar"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .floatingKey { width: var(--f-key-size); height: var(--f-key-size); }
 }
 @media (min-width: 720px) {
     .floatingKey { right: var(--f-key-wide-right); bottom: var(--f-key-wide-bottom); width: var(--f-key-size-wide); height: var(--f-key-size-wide); }

@@ -64,7 +64,7 @@ async function stepLayout(page: Page, rootTestId: string): Promise<StepLayout> {
         const dock = document.querySelector("[data-asking]");
         const shellExitCount = ["clue-panel-close", "pending-panel-close"].filter((testId) =>
             visible(`[data-testid="${testId}"]`)
-        ).length;
+        ).length + Number(visible('[data-testid="nav-ask"][data-control="close"]'));
         return {
             viewport: { width: innerWidth, height: innerHeight },
             sheet: {
@@ -153,6 +153,12 @@ async function idleDockLayout(page: Page) {
                 }
             }
         }
+        const ask = document.querySelector<HTMLElement>('[data-testid="nav-ask"]');
+        const askRect = ask?.getBoundingClientRect();
+        const askHit = askRect && document.elementFromPoint(
+            askRect.left + askRect.width / 2,
+            askRect.top + askRect.height / 2
+        );
         return {
             dock: {
                 left: dockRect.left,
@@ -162,13 +168,20 @@ async function idleDockLayout(page: Page) {
             },
             rects,
             overlaps,
+            ask: askRect ? {
+                left: askRect.left, top: askRect.top, right: askRect.right, bottom: askRect.bottom,
+                inside: dock.contains(ask),
+                reachable: Boolean(askHit && (askHit === ask || ask.contains(askHit))),
+            } : null,
             viewport: { width: innerWidth, height: innerHeight },
         };
     });
 }
 
 async function closePanel(page: Page) {
-    await page.getByTestId("clue-panel-close").click();
+    const floating = page.locator('[data-testid="nav-ask"][data-control="close"]');
+    if (await floating.isVisible()) await floating.click();
+    else await page.getByTestId("clue-panel-close").click();
     await page.locator(PANEL).waitFor({ state: "detached" });
 }
 
@@ -198,7 +211,7 @@ async function seedPendingGame(page: Page) {
     await advance(page);
 }
 
-test("phone idle map consolidates Clues, Ask, Layers and remaining Fit into one reachable dock", { timeout: 45_000 }, async () => {
+test("phone idle map keeps Clues and Layers in one dock with floating Ask", { timeout: 45_000 }, async () => {
     for (const viewport of PHONE_SIZES) {
         const device = await launchPage({
             viewport,
@@ -210,7 +223,6 @@ test("phone idle map consolidates Clues, Ask, Layers and remaining Fit into one 
             const layout = await idleDockLayout(page);
             for (const id of [
                 "nav-clues",
-                "nav-ask",
                 "nav-layers",
                 "remaining-percent",
             ]) {
@@ -223,6 +235,11 @@ test("phone idle map consolidates Clues, Ask, Layers and remaining Fit into one 
                 assert.ok(control!.rect.top >= layout.dock.top - 1);
                 assert.ok(control!.rect.bottom <= layout.dock.bottom + 1);
             }
+            assert.ok(layout.ask, `${viewport.width}px: floating Ask is rendered`);
+            assert.equal(layout.ask!.inside, false, `${viewport.width}px: floating Ask is outside the dock`);
+            assert.equal(layout.ask!.reachable, true, `${viewport.width}px: floating Ask is tappable`);
+            assert.equal(layout.ask!.right <= viewport.width, true, `${viewport.width}px: Ask stays on screen`);
+            assert.equal(layout.ask!.bottom <= viewport.height, true, `${viewport.width}px: Ask stays on screen`);
             assert.deepEqual(layout.overlaps, [], `${viewport.width}px: dock controls do not overlap`);
             assert.ok(layout.dock.left >= 0 && layout.dock.right <= viewport.width);
             assert.ok(layout.dock.top >= 0 && layout.dock.bottom <= viewport.height);
@@ -230,6 +247,57 @@ test("phone idle map consolidates Clues, Ask, Layers and remaining Fit into one 
             await device.context.close();
             await device.browser.close();
         }
+    }
+});
+
+test("geometry-safe Ask morphs to the sole Close and returns focus on exit", { timeout: 30_000 }, async () => {
+    const device = await launchPage({ viewport: { width: 390, height: 900 } });
+    const page = device.page;
+    try {
+        await advance(page);
+        await page.getByTestId("nav-ask").click();
+        await page.getByTestId("ask-panel").waitFor();
+        const key = page.getByTestId("nav-ask");
+        assert.equal(await key.getAttribute("data-control"), "close");
+        assert.equal(await key.getAttribute("aria-label"), "Close");
+        assert.equal(await key.getAttribute("aria-expanded"), "true");
+        assert.equal(await key.getAttribute("aria-controls"), "seeker-panel");
+        assert.equal(await page.getByTestId("clue-panel-close").count(), 0);
+        assert.equal(await page.locator('[data-testid="nav-ask"][data-control="close"]').count(), 1);
+        await key.click();
+        await page.locator(PANEL).waitFor({ state: "detached" });
+        assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("data-testid")), "nav-ask");
+
+        await page.getByTestId("nav-clues").click();
+        await page.locator(`${PANEL}[data-panel-view="clues"]`).waitFor();
+        assert.equal(await key.getAttribute("data-control"), "ask");
+        assert.equal(await key.getAttribute("aria-expanded"), "false");
+        assert.equal(await page.getByTestId("clue-panel-close").isVisible(), true);
+        await key.click();
+        await page.getByTestId("ask-panel").waitFor();
+        assert.equal(await key.getAttribute("data-control"), "close");
+        assert.equal(await page.getByTestId("clue-panel-close").count(), 0);
+    } finally {
+        await device.context.close();
+        await device.browser.close();
+    }
+});
+
+test("shorter tall phone keeps the header exit when Close would crowd a compact step", { timeout: 30_000 }, async () => {
+    const device = await launchPage({ viewport: { width: 390, height: 844 } });
+    const page = device.page;
+    try {
+        await advance(page);
+        await page.getByTestId("nav-ask").click();
+        await page.getByTestId("ask-panel").waitFor();
+        assert.equal(await page.getByTestId("nav-ask").count(), 0);
+        assert.equal(await page.getByTestId("clue-panel-close").isVisible(), true);
+        await page.getByTestId("clue-panel-close").click();
+        await page.locator(PANEL).waitFor({ state: "detached" });
+        assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("data-testid")), "nav-ask");
+    } finally {
+        await device.context.close();
+        await device.browser.close();
     }
 });
 
@@ -300,6 +368,20 @@ async function waitForMapControls(page: Page) {
             return rect.width > 0 && rect.height > 0;
         });
     }, MAP_CONTROL_SELECTORS);
+}
+
+async function waitForThermometerPreview(page: Page, label: string) {
+    try {
+        await page.locator('[data-testid="thermometer-panel"][data-guided-step="preview"]').waitFor();
+    } catch (error) {
+        const state = await page.evaluate(() => ({
+            panel: document.querySelector('[data-testid="thermometer-panel"]')?.getAttribute("data-guided-step"),
+            placing: document.querySelector('[data-testid="clue-panel-body"]')?.getAttribute("data-placing"),
+            error: document.querySelector('[data-testid="thermometer-error"]')?.textContent,
+            pointConfirmDisabled: (document.querySelector('[data-testid="thermometer-confirm-crosshair"]') as HTMLButtonElement | null)?.disabled,
+        }));
+        throw new Error(`${label}: thermometer preview did not open; ${JSON.stringify(state)}; ${String(error)}`);
+    }
 }
 
 async function mapControlLayout(page: Page) {
@@ -525,13 +607,18 @@ test("every Seeker Ask step fits each phone size without scrolling or clipping",
             await assertStepFits(page, "thermometer-panel", `${size} thermometer finish`);
             await page.getByTestId("thermometer-place-finish").click();
             await page.getByTestId("thermometer-crosshair").waitFor();
-            await page.mouse.move(viewport.width / 2, 170);
+            const mapY = await page.evaluate(() => {
+                const sheetTop = document.querySelector('[data-testid="clue-panel-body"]')
+                    ?.getBoundingClientRect().top ?? 180;
+                return Math.max(36, Math.min(100, sheetTop - 32));
+            });
+            await page.mouse.move(viewport.width / 2, mapY);
             await page.mouse.down();
-            await page.mouse.move(viewport.width / 2 + 45, 220, { steps: 6 });
+            await page.mouse.move(viewport.width / 2 + 45, mapY + 50, { steps: 6 });
             await page.mouse.up();
             await advance(page);
             await page.getByTestId("thermometer-confirm-crosshair").click();
-            await page.locator('[data-testid="thermometer-panel"][data-guided-step="preview"]').waitFor();
+            await waitForThermometerPreview(page, `${size} regular thermometer`);
             await assertStepFits(page, "thermometer-panel", `${size} thermometer preview`);
             await discardDraftAndClose(page, "thermometer-discard-draft");
         } finally {
@@ -657,6 +744,7 @@ test("the phone question arrow collapses to the map and one tap reopens the exac
         await page.getByTestId("clue-panel-close").click();
         await page.locator(PANEL).waitFor({ state: "detached" });
         assert.equal(await page.getByTestId("nav-ask").isVisible(), true);
+        assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("data-testid")), "nav-ask");
         const afterClose = await page.evaluate(() => {
             const raw = localStorage.getItem("jetlag-helper-state");
             const saved = raw ? JSON.parse(raw) : null;

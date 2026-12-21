@@ -1295,6 +1295,19 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
     // surface owns the floating interaction area.
     const geometrySafe = useFloatingCloseGeometry();
     const keyControl = floatingControl({ panelView, geometrySafe, placementActive, showingPendingDetail: showingPendingDetail || handoffFallback !== null });
+    const previousPanelView = useRef<typeof panelView>(panelView);
+    const closeInvoker = useRef<"floating" | "header">("floating");
+    useEffect(() => {
+        if (previousPanelView.current !== null && panelView === null) {
+            const target = closeInvoker.current === "floating"
+                ? "nav-ask"
+                : previousPanelView.current === "clues" || previousPanelView.current === "layers"
+                    ? `nav-${previousPanelView.current}`
+                    : "nav-ask";
+            document.querySelector<HTMLButtonElement>(`[data-testid="${target}"]`)?.focus();
+        }
+        previousPanelView.current = panelView;
+    }, [panelView]);
     const askingSurface =
         panelView === "ask" ||
         isQuestionPanelView(panelView) ||
@@ -1613,9 +1626,13 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
                         aria-label={keyControl === "ask" ? "Ask" : "Close"}
                         aria-controls="seeker-panel"
                         aria-expanded={keyControl === "close"}
-                        onClick={() => keyControl === "close" ? closePanel() : openNav("ask")}
+                        onClick={() => {
+                            closeInvoker.current = "floating";
+                            if (keyControl === "close") closePanel();
+                            else openNav("ask");
+                        }}
                     >
-                        <span aria-hidden="true">{keyControl === "ask" ? "+" : "×"}</span>
+                        <span aria-hidden="true">+</span>
                         {keyControl === "ask" ? "Ask" : "Close"}
                     </button>
                 )}
@@ -1641,7 +1658,10 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
                                 ? backToAsk
                                 : undefined
                         }
-                        onClose={closePanel}
+                        onClose={() => {
+                            closeInvoker.current = "header";
+                            closePanel();
+                        }}
                         placement={placement}
                         asking={askingSurface}
                         floatingClose={keyControl === "close"}

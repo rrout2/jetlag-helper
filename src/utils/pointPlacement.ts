@@ -84,7 +84,7 @@ export function useCrosshairPlacement(): boolean {
 
 /** Reserve a full key below compact sheets only where the map retains space. */
 export const FLOATING_CLOSE_GEOMETRY_QUERY =
-    "(min-width: 720px) and (min-height: 500px), (max-width: 719px) and (min-height: 840px)";
+    "(min-width: 720px) and (min-height: 500px), (max-width: 719px) and (min-height: 880px)";
 
 export function useFloatingCloseGeometry(): boolean {
     return useMediaQuery(FLOATING_CLOSE_GEOMETRY_QUERY);
