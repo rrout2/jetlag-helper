@@ -45,6 +45,10 @@ export function useSeekerArchives({
     const [archives, setArchives] = useState<GameArchive[]>(loadArchives);
     const [viewedArchiveId, setViewedArchiveId] = useState<string | null>(null);
     const [clearDataOpen, setClearDataOpen] = useState(false);
+    const [pendingDeleteArchiveId, setPendingDeleteArchiveId] = useState<string | null>(null);
+    const pendingDeleteArchive = pendingDeleteArchiveId === null
+        ? null
+        : archives.find((archive) => archive.id === pendingDeleteArchiveId) ?? null;
 
     function startNewGame() {
         // Recheck storage in case another tab has upgraded the game.
@@ -78,11 +82,25 @@ export function useSeekerArchives({
         setViewedArchiveId(null);
     }
 
+    function requestRemoveArchive(id: string) {
+        setPendingDeleteArchiveId(id);
+    }
+
+    function cancelRemoveArchive() {
+        setPendingDeleteArchiveId(null);
+    }
+
     function removeArchive(id: string) {
         const next = deleteArchive(archives, id);
         saveArchives(next);
         setArchives(next);
         setViewedArchiveId((current) => current === id ? null : current);
+    }
+
+    function confirmRemoveArchive() {
+        if (pendingDeleteArchive === null) return;
+        removeArchive(pendingDeleteArchive.id);
+        setPendingDeleteArchiveId(null);
     }
 
     function confirmClearLocalData() {
@@ -104,7 +122,10 @@ export function useSeekerArchives({
         toggleArchive,
         startNewGame,
         restoreArchive,
-        removeArchive,
+        pendingDeleteArchive,
+        requestRemoveArchive,
+        cancelRemoveArchive,
+        confirmRemoveArchive,
         clearDataOpen,
         setClearDataOpen,
         confirmClearLocalData,

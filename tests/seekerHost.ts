@@ -743,6 +743,8 @@ async function removeClue(page: Page, index: number) {
     const row = page.getByTestId("clue-row").nth(index);
     await ensureClueActions(page, row);
     await row.getByTestId("clue-remove").click();
+    await page.getByTestId("clue-remove-confirm").click();
+    await page.getByTestId("clue-remove-confirm").waitFor({ state: "detached" });
 }
 
 async function editRadarRadius(page: Page, index: number, miles: string) {
@@ -1473,6 +1475,8 @@ async function restoreArchive(page: Page, index: number) {
 async function deleteArchive(page: Page, index: number) {
     await openSettingsPanel(page);
     await (await archiveRow(page, index)).getByTestId("archive-delete").click();
+    await page.getByTestId("archive-delete-confirm").click();
+    await page.getByTestId("archive-delete-confirm").waitFor({ state: "detached" });
 }
 
 async function cancelClearLocalData(page: Page) {

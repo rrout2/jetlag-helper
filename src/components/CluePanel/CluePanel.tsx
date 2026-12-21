@@ -14,6 +14,7 @@ import type {
 } from "../../utils/questionOutcome";
 import type { PendingQuestion } from "../../utils/pendingQuestions";
 import { PendingList } from "../SeekerPanel/PendingPanel";
+import ConfirmDialog from "../ConfirmDialog/ConfirmDialog";
 import FinalizeFlow from "../GuidedQuestion/FinalizeFlow";
 import ActionIcon from "../GuidedQuestion/ActionIcon";
 import GuidedTrailHeader from "../GuidedQuestion/GuidedTrailHeader";
@@ -71,7 +72,10 @@ export type CluePanelProps = {
     /** Open the shared editor for any question that has an editable configuration. */
     onEditClue: (clue: Clue) => void;
     onUpdateClue: (clue: Clue) => void;
-    onRemoveClue: (id: string) => void;
+    pendingRemoveClue: Clue | null;
+    onRequestRemoveClue: (id: string) => void;
+    onCancelRemoveClue: () => void;
+    onConfirmRemoveClue: () => void;
     isPlacingRadar: boolean;
     locationStatus: LocationStatus;
     crosshairMode: boolean;
@@ -659,7 +663,7 @@ function ClueLog(props: CluePanelProps) {
                                 {clue.enabled ? "On" : "Off"}
                             </button>
                             <button type="button" className={styles.text}
-                                onClick={() => props.onRemoveClue(clue.id)}
+                                onClick={() => props.onRequestRemoveClue(clue.id)}
                                 aria-label={`Remove ${name}`} data-testid="clue-remove">
                                 Remove
                             </button>
@@ -756,5 +760,27 @@ function ClueLog(props: CluePanelProps) {
 
 /** Content for the Radar and Clues surfaces; SeekerPanel supplies the shell. */
 export default function CluePanel(props: CluePanelProps) {
-    return props.view === "radar" ? <RadarForm {...props} /> : <ClueLog {...props} />;
+    const pendingEntry = props.pendingRemoveClue === null
+        ? null
+        : props.history.find(({ clue }) => clue.id === props.pendingRemoveClue?.id) ?? null;
+    const pendingName = props.pendingRemoveClue === null
+        ? ""
+        : clueTitle(props.pendingRemoveClue, (pendingEntry?.order ?? 1) - 1);
+
+    return (
+        <>
+            {props.view === "radar" ? <RadarForm {...props} /> : <ClueLog {...props} />}
+            <ConfirmDialog
+                open={props.pendingRemoveClue !== null}
+                title="Remove clue?"
+                message={`Removes ${pendingName} from this game. The map area recalculates without it.`}
+                confirmLabel="Remove"
+                cancelTestId="clue-remove-cancel"
+                confirmTestId="clue-remove-confirm"
+                dialogTestId="clue-remove-dialog"
+                onCancel={props.onCancelRemoveClue}
+                onConfirm={props.onConfirmRemoveClue}
+            />
+        </>
+    );
 }

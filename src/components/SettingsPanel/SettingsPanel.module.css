@@ -1,21 +1,3 @@
-.panel.panel {
-    box-sizing: border-box;
-    max-width: calc(100vw - var(--space-8));
-    color-scheme: light;
-    background: var(--f-raised);
-    color: var(--f-ink);
-    border: var(--f-edge-ink) solid var(--f-ink);
-    border-radius: var(--f-radius-sheet);
-    box-shadow: var(--f-shadow-raised);
-    font: var(--f-type-sm)/1.4 var(--f-font-ui);
-}
-
-.panel h2 {
-    color: var(--f-ink);
-    font: 600 var(--f-type-lg)/1.15 var(--f-font-display);
-}
-
-.panel p,
 .archiveEmpty,
 .archiveMeta,
 .archiveDetails {
@@ -93,7 +75,7 @@
 }
 
 .styleSelect,
-:is(.panel, .settingsActions) button {
+.settingsActions button {
     max-width: 100%;
     min-height: var(--seeker-touch);
     padding: var(--space-2) var(--space-3);
@@ -126,42 +108,42 @@
     font-size: var(--f-type-md);
 }
 
-:is(.panel, .settingsActions) button:hover,
+.settingsActions button:hover,
 .styleSelect:hover {
     border-color: var(--f-ink);
     background-color: var(--f-paper-hover);
 }
 
-:is(.panel, .settingsActions) button:active,
+.settingsActions button:active,
 .styleSelect:active {
     background-color: var(--f-inset);
     transform: translateY(1px);
 }
 
-:is(.panel, .settingsActions) button.primary {
+.settingsActions button.primary {
     border-color: var(--f-action);
     background: var(--f-action);
     color: var(--f-raised);
 }
 
-:is(.panel, .settingsActions) button.primary:hover {
+.settingsActions button.primary:hover {
     border-color: var(--f-action-pressed);
     background: var(--f-action-pressed);
 }
 
-:is(.panel, .settingsActions) button.danger {
+.settingsActions button.danger {
     border-color: currentColor;
     background: var(--f-raised);
     color: var(--f-error);
 }
 
-:is(.panel, .settingsActions) button.danger:hover {
+.settingsActions button.danger:hover {
     border-color: var(--f-error);
     background: var(--f-error-bg);
     color: var(--f-error);
 }
 
-:is(.panel, .settingsActions) button:focus-visible,
+.settingsActions button:focus-visible,
 .styleSelect:focus-visible,
 .switchLabel:has(input:focus-visible) {
     outline: var(--f-focus-ring);
@@ -203,7 +185,7 @@
 
 @media (prefers-reduced-motion: reduce) {
     .styleSelect,
-    :is(.panel, .settingsActions) button {
+    .settingsActions button {
         transition: none;
     }
 }

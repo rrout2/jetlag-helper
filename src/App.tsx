@@ -292,7 +292,10 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
         inspectedClueArea,
         previewClues,
         updateClue,
-        removeClue,
+        pendingRemoveClue,
+        requestRemoveClue,
+        cancelRemoveClue,
+        confirmRemoveClue,
         resetClueEditFields,
         clearEditingClue,
         finishClueEdit,
@@ -606,7 +609,10 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
         toggleArchive,
         startNewGame,
         restoreArchive,
-        removeArchive,
+        pendingDeleteArchive,
+        requestRemoveArchive,
+        cancelRemoveArchive,
+        confirmRemoveArchive,
         clearDataOpen,
         setClearDataOpen,
         confirmClearLocalData,
@@ -1497,6 +1503,10 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
                     : null
         : null;
 
+    const confirmationOpen = clearDataOpen ||
+        pendingDeleteArchive !== null ||
+        pendingRemoveClue !== null;
+
     return (
         <div className={styles.app}>
             <div
@@ -1505,7 +1515,7 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
                     : `${styles.mapWrapper} ${mapControls.mapWrapper}`}
                 onKeyDown={(event) => {
                     if (event.key === "Escape" && !event.defaultPrevented &&
-                        panelView === "settings" && !clearDataOpen) {
+                        panelView === "settings" && !confirmationOpen) {
                         event.preventDefault();
                         closeInvoker.current = "header";
                         closePanel();
@@ -1786,7 +1796,10 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
                                         editedRadar={editingRadarId === null ? null : editingClue as Extract<Clue, { kind: "radar" }>}
                                         onEditClue={editClue}
                                         onUpdateClue={updateClue}
-                                        onRemoveClue={removeClue}
+                                        pendingRemoveClue={pendingRemoveClue}
+                                        onRequestRemoveClue={requestRemoveClue}
+                                        onCancelRemoveClue={cancelRemoveClue}
+                                        onConfirmRemoveClue={confirmRemoveClue}
                                         isPlacingRadar={isPlacingRadar}
                                         locationStatus={locationStatus}
                                         crosshairMode={crosshairMode}
@@ -1932,7 +1945,10 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
                                             restoreArchive(archive);
                                             closePanel();
                                         }}
-                                        onDeleteArchive={removeArchive}
+                                        pendingDeleteArchive={pendingDeleteArchive}
+                                        onRequestDeleteArchive={requestRemoveArchive}
+                                        onCancelDeleteArchive={cancelRemoveArchive}
+                                        onConfirmDeleteArchive={confirmRemoveArchive}
                                         onStartNewGame={() => {
                                             if (!startNewGame()) {
                                                 setNeedsNewerVersion(true);

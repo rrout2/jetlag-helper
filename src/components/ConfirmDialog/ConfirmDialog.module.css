@@ -1,0 +1,75 @@
+.panel.panel {
+    box-sizing: border-box;
+    max-width: calc(100vw - var(--space-8));
+    color-scheme: light;
+    background: var(--f-raised);
+    color: var(--f-ink);
+    border: var(--f-edge-ink) solid var(--f-ink);
+    border-radius: var(--f-radius-sheet);
+    box-shadow: var(--f-shadow-raised);
+    font: var(--f-type-sm)/1.4 var(--f-font-ui);
+}
+
+.panel h2 {
+    color: var(--f-ink);
+    font: 600 var(--f-type-lg)/1.15 var(--f-font-display);
+}
+
+.panel p {
+    color: var(--f-ink-secondary);
+    font: var(--f-type-sm)/1.4 var(--f-font-ui);
+    overflow-wrap: anywhere;
+}
+
+.panel button {
+    max-width: 100%;
+    min-height: var(--seeker-touch);
+    padding: var(--space-2) var(--space-3);
+    border: var(--f-rule-width) solid var(--f-rule-strong);
+    border-radius: var(--f-radius-control);
+    background: var(--f-raised);
+    color: var(--f-ink);
+    font: 600 var(--f-type-sm)/1.3 var(--f-font-ui);
+    text-transform: none;
+    box-shadow: none;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+    transition:
+        background-color var(--f-motion),
+        border-color var(--f-motion),
+        color var(--f-motion),
+        box-shadow var(--f-motion);
+}
+
+.panel button:hover {
+    border-color: var(--f-ink);
+    background-color: var(--f-paper-hover);
+}
+
+.panel button:active {
+    background-color: var(--f-inset);
+    transform: translateY(1px);
+}
+
+.panel button.danger {
+    border-color: currentColor;
+    background: var(--f-raised);
+    color: var(--f-error);
+}
+
+.panel button.danger:hover {
+    border-color: var(--f-error);
+    background: var(--f-error-bg);
+    color: var(--f-error);
+}
+
+.panel button:focus-visible {
+    outline: var(--f-focus-ring);
+    outline-offset: var(--f-focus-offset);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .panel button {
+        transition: none;
+    }
+}

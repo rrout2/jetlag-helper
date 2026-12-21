@@ -1,13 +1,5 @@
 import type { ReactNode } from "react";
-import {
-    Button,
-    Dialog,
-    DialogActions,
-    DialogContent,
-    DialogContentText,
-    DialogTitle,
-    Divider,
-} from "@mui/material";
+import { Button, Divider } from "@mui/material";
 import {
     archiveClueSummaries,
     formatArchiveDate,
@@ -16,6 +8,7 @@ import {
     type GameArchive,
 } from "../../utils/gameArchives";
 import { MAP_STYLE_OPTIONS, type MapStyleId } from "../../utils/mapStyles";
+import ConfirmDialog from "../ConfirmDialog/ConfirmDialog";
 import SettingsSwitch from "./SettingsSwitch";
 import styles from "./SettingsPanel.module.css";
 
@@ -29,7 +22,10 @@ export type SettingsPanelProps = {
     viewedArchiveId: string | null;
     onToggleArchive: (id: string) => void;
     onRestoreArchive: (archive: GameArchive) => void;
-    onDeleteArchive: (id: string) => void;
+    pendingDeleteArchive: GameArchive | null;
+    onRequestDeleteArchive: (id: string) => void;
+    onCancelDeleteArchive: () => void;
+    onConfirmDeleteArchive: () => void;
     onStartNewGame: () => void;
     clearDataOpen: boolean;
     onRequestClearData: () => void;
@@ -125,13 +121,17 @@ export default function SettingsPanel({
     viewedArchiveId,
     onToggleArchive,
     onRestoreArchive,
-    onDeleteArchive,
+    pendingDeleteArchive,
+    onRequestDeleteArchive,
+    onCancelDeleteArchive,
+    onConfirmDeleteArchive,
     onStartNewGame,
     clearDataOpen,
     onRequestClearData,
     onCancelClearData,
     onConfirmClearData,
 }: SettingsPanelProps) {
+    const pendingArchiveClues = pendingDeleteArchive?.clueCount ?? 0;
     return (
         <>
             <div className={styles.settingsContent} data-testid="settings-panel">
@@ -194,7 +194,7 @@ export default function SettingsPanel({
                             expanded={viewedArchiveId === archive.id}
                             onToggle={() => onToggleArchive(archive.id)}
                             onRestore={() => onRestoreArchive(archive)}
-                            onDelete={() => onDeleteArchive(archive.id)}
+                            onDelete={() => onRequestDeleteArchive(archive.id)}
                         />
                     ))}
                 </div>
@@ -215,33 +215,30 @@ export default function SettingsPanel({
                     </Button>
                 </div>
             </div>
-            <Dialog
+            <ConfirmDialog
+                open={pendingDeleteArchive !== null}
+                title="Delete past game?"
+                message={pendingDeleteArchive === null
+                    ? ""
+                    : `Deletes the past game from ${formatArchiveDate(pendingDeleteArchive.startedAt)} with ${pendingArchiveClues} ${pendingArchiveClues === 1 ? "clue" : "clues"}. This cannot be undone.`}
+                confirmLabel="Delete"
+                cancelTestId="archive-delete-cancel"
+                confirmTestId="archive-delete-confirm"
+                dialogTestId="archive-delete-dialog"
+                onCancel={onCancelDeleteArchive}
+                onConfirm={onConfirmDeleteArchive}
+            />
+            <ConfirmDialog
                 open={clearDataOpen}
-                onClose={onCancelClearData}
-                slotProps={{ paper: { className: styles.panel } }}
-            >
-                <DialogTitle>Clear local data?</DialogTitle>
-                <DialogContent>
-                    <DialogContentText>
-                        Removes the active game, past games, display preferences and
-                        private Hider location from this device.
-                    </DialogContentText>
-                </DialogContent>
-                <DialogActions>
-                    <Button data-testid="clear-data-cancel" onClick={onCancelClearData}>
-                        Cancel
-                    </Button>
-                    <Button
-                        data-testid="clear-data-confirm"
-                        color="error"
-                        className={styles.danger}
-                        variant="contained"
-                        onClick={onConfirmClearData}
-                    >
-                        Clear
-                    </Button>
-                </DialogActions>
-            </Dialog>
+                title="Clear local data?"
+                message="Removes the active game, past games, display preferences and private Hider location from this device."
+                confirmLabel="Clear"
+                cancelTestId="clear-data-cancel"
+                confirmTestId="clear-data-confirm"
+                dialogTestId="clear-data-dialog"
+                onCancel={onCancelClearData}
+                onConfirm={onConfirmClearData}
+            />
         </>
     );
 }

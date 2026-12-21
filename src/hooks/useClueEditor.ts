@@ -34,6 +34,7 @@ export function useClueEditor({
 }: ClueEditorInput) {
     const [inspectedClueId, setInspectedClueId] = useState<string | null>(null);
     const [editingClueId, setEditingClueId] = useState<string | null>(null);
+    const [pendingRemoveClueId, setPendingRemoveClueId] = useState<string | null>(null);
 
     const inspectedClue = inspectedClueId === null
         ? null
@@ -41,6 +42,9 @@ export function useClueEditor({
     const editingClue = editingClueId === null
         ? null
         : clues.find((clue) => clue.id === editingClueId) ?? null;
+    const pendingRemoveClue = pendingRemoveClueId === null
+        ? null
+        : clues.find((clue) => clue.id === pendingRemoveClueId) ?? null;
     const editingRadarId = editingClue?.kind === "radar" ? editingClue.id : null;
     const inspectedClueArea = inspectedClue && playableArea
         ? clueArea(inspectedClue, playableArea)
@@ -62,7 +66,11 @@ export function useClueEditor({
         if (editingClueId !== null && !clues.some((clue) => clue.id === editingClueId)) {
             setEditingClueId(null);
         }
-    }, [clues, inspectedClueId, editingClueId]);
+        if (pendingRemoveClueId !== null &&
+            !clues.some((clue) => clue.id === pendingRemoveClueId)) {
+            setPendingRemoveClueId(null);
+        }
+    }, [clues, inspectedClueId, editingClueId, pendingRemoveClueId]);
 
     function updateClue(updated: Clue) {
         setClues((current) => current.map((clue) =>
@@ -70,8 +78,18 @@ export function useClueEditor({
         ));
     }
 
-    function removeClue(id: string) {
-        setClues((current) => current.filter((clue) => clue.id !== id));
+    function requestRemoveClue(id: string) {
+        setPendingRemoveClueId(id);
+    }
+
+    function cancelRemoveClue() {
+        setPendingRemoveClueId(null);
+    }
+
+    function confirmRemoveClue() {
+        if (pendingRemoveClue === null) return;
+        setClues((current) => current.filter((clue) => clue.id !== pendingRemoveClue.id));
+        setPendingRemoveClueId(null);
     }
 
     /** Clear only the borrowed editor fields; saved drafts and walks stay put. */
@@ -122,7 +140,10 @@ export function useClueEditor({
         inspectedClueArea,
         previewClues,
         updateClue,
-        removeClue,
+        pendingRemoveClue,
+        requestRemoveClue,
+        cancelRemoveClue,
+        confirmRemoveClue,
         resetClueEditFields,
         clearEditingClue,
         finishClueEdit,
