@@ -99,8 +99,20 @@ export default function QuestionOverlays({
                     0.24,
                     2
                 )}
-            {inspectedClueArea &&
-                areaSource("inspected-clue-area", inspectedClueArea, INSPECTED_CLUE_COLOR, 0.14, 3)}
+            {inspectedClueArea && (
+                <Source
+                    id="inspected-clue-area"
+                    type="geojson"
+                    data={{ type: "Feature", geometry: inspectedClueArea, properties: {} }}
+                >
+                    {/* Outline only: a fill would tint the whole viewport whenever
+                        a large clue region covers the visible map. */}
+                    <Layer
+                        type="line"
+                        paint={{ "line-color": INSPECTED_CLUE_COLOR, "line-width": 3 }}
+                    />
+                </Source>
+            )}
             {thermometerSideAreas && panelView === "thermometer" && (
                 thermometerSideAreas.dividerArcs.map((arc, index) => (
                     <Line key={index} coords={arc} color={RADAR_COLOR} width={2} />
