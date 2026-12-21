@@ -355,6 +355,8 @@ test("pending, share fallback, answer review and answer summary use F paper proo
         assert.equal(message.background, PAPER);
         assert.equal(message.borderColor, STRONG);
         assert.equal(message.radius, "4px");
+        // Clicking leaves the pointer over Share; inspect its resting style.
+        await page.mouse.move(0, 0);
         const share = await styleOf(page, '[data-testid="text-handoff-share"]');
         assert.equal(share.background, ACTION);
         assert.equal(share.color, RAISED);
