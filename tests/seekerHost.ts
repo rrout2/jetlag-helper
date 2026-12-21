@@ -660,7 +660,7 @@ async function expandClue(page: Page, index: number) {
 async function setOverlayVisible(page: Page, visible: boolean) {
     await openLayers(page);
     const toggle = page.getByTestId("layers-overlay");
-    if ((await toggle.getAttribute("aria-checked")) !== String(visible)) {
+    if ((await toggle.getByRole("switch").isChecked()) !== visible) {
         await toggle.click();
     }
     await closeCluePanel(page);

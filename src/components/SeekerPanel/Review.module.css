@@ -381,17 +381,6 @@
     gap: var(--space-2);
 }
 
-:global(html[data-surface="seeker"]) button.layerSwitch {
-    box-sizing: border-box;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-2);
-    width: 100%;
-    padding: var(--space-2) var(--space-3);
-    text-align: left;
-}
-
 /* Shared F button hover rules out-rank the pressed/checked selector because
    they include :hover/:enabled. Keep selected Layers controls on their F
    selected state while the pointer or touch remains over them. */
@@ -401,14 +390,5 @@
     background: var(--f-action);
     box-shadow: none;
     color: var(--f-raised);
-    font-weight: 700;
-}
-
-:global(html[data-surface="seeker"]) .layerSwitch[aria-checked="true"],
-:global(html[data-surface="seeker"]) .layerSwitch[aria-checked="true"]:is(:hover, :active):enabled {
-    border-color: var(--f-action);
-    background: var(--f-action-wash);
-    box-shadow: inset 4px 0 0 var(--f-action);
-    color: var(--f-ink);
     font-weight: 700;
 }

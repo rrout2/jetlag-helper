@@ -241,7 +241,7 @@ function seekerFieldKitTheme(mode: "light" | "dark") {
                 styleOverrides: {
                     root: { width: 46, height: 28, padding: 0 },
                     switchBase: {
-                        padding: 4,
+                        padding: 6,
                         color: SEEKER.inkSecondary,
                         "&.Mui-checked": {
                             color: SEEKER.raised,
@@ -263,6 +263,7 @@ function seekerFieldKitTheme(mode: "light" | "dark") {
                         boxShadow: "none",
                     },
                     track: {
+                        boxSizing: "border-box",
                         borderRadius: 99,
                         backgroundColor: SEEKER.inset,
                         border: `1.5px solid ${SEEKER.ink}`,

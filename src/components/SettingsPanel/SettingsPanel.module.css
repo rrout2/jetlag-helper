@@ -56,47 +56,34 @@
     text-transform: uppercase;
 }
 
-.settingsGroup .switchLabel {
+.switchLabel.switchLabel {
     margin: 0;
     min-height: var(--seeker-touch);
-    padding: 0 var(--space-1);
+    /* Keep the thumb clear of the overlay scrollbar that sits over the sheet
+       body's right edge on macOS. The body already pads 12px; this leaves the
+       switch a full touch-safe inset clear of a ~15px scrollbar. */
+    padding-right: var(--space-2);
     gap: var(--space-2);
-    align-items: center;
+    justify-content: space-between;
     border-radius: var(--f-radius-control);
     color: var(--f-ink);
 }
 
-.switchLabel > span:last-child {
+.switchLabel :global(.MuiFormControlLabel-label) {
     color: var(--f-ink);
     font: 600 var(--f-type-sm)/1.3 var(--f-font-ui);
 }
 
-.switchLabel :global(.MuiSwitch-switchBase) {
-    color: var(--f-ink-secondary);
-}
-
-.switchLabel :global(.MuiSwitch-thumb) {
-    box-shadow: none;
+.switchLabel :global(.MuiSwitch-root) {
+    flex-shrink: 0;
 }
 
 .switchLabel :global(.MuiSwitch-track) {
-    background: var(--f-inset);
-    border: var(--f-rule-width) solid var(--f-rule-strong);
-    opacity: 1;
+    border-color: var(--f-rule-strong);
 }
 
 .switchLabel:hover :global(.MuiSwitch-track) {
     border-color: var(--f-ink);
-}
-
-.switchLabel :global(.MuiSwitch-switchBase.Mui-checked) {
-    color: var(--f-raised);
-}
-
-.switchLabel :global(.Mui-checked) + :global(.MuiSwitch-track) {
-    background: var(--f-action);
-    border-color: var(--f-action-pressed);
-    opacity: 1;
 }
 
 .styleRow {

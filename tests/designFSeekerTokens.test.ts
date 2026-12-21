@@ -468,31 +468,26 @@ test("phone Seeker Ask, guided input, dialog and map controls match F with keybo
         await advance(page);
         await page.getByTestId("layers-panel").waitFor();
         const layers = await page.evaluate(() => {
-            const selected = document.querySelector<HTMLElement>(
-                '[data-testid="layers-overlay"]'
+            const selected = document.querySelector<HTMLInputElement>(
+                '[data-testid="layers-overlay"] input[role="switch"]'
             );
+            const track = document.querySelector('[data-testid="layers-overlay"] .MuiSwitch-track');
             const clear = document.querySelector<HTMLElement>('[data-testid="layers-clear"]');
-            const selectedStyle = selected ? getComputedStyle(selected) : null;
+            const trackStyle = track ? getComputedStyle(track) : null;
             const clearStyle = clear ? getComputedStyle(clear) : null;
             return {
-                selectedChecked: selected?.getAttribute("aria-checked"),
-                selectedBackground: selectedStyle?.backgroundColor ?? "",
-                selectedBorder: selectedStyle?.borderTopColor ?? "",
-                selectedColor: selectedStyle?.color ?? "",
-                selectedShadow: selectedStyle?.boxShadow ?? "",
-                selectedWeight: selectedStyle?.fontWeight ?? "",
+                selectedChecked: selected?.checked,
+                selectedBackground: trackStyle?.backgroundColor ?? "",
+                selectedOpacity: trackStyle?.opacity ?? "",
                 clearDisabled: clear instanceof HTMLButtonElement && clear.disabled,
                 clearBackground: clearStyle?.backgroundColor ?? "",
                 clearColor: clearStyle?.color ?? "",
                 clearCursor: clearStyle?.cursor ?? "",
             };
         });
-        assert.equal(layers.selectedChecked, "true");
-        assert.equal(layers.selectedBackground, "rgb(226, 238, 233)");
-        assert.equal(layers.selectedBorder, "rgb(14, 106, 95)");
-        assert.equal(layers.selectedColor, "rgb(23, 36, 44)");
-        assert.match(layers.selectedShadow, /4px 0px 0px 0px/);
-        assert.equal(layers.selectedWeight, "700");
+        assert.equal(layers.selectedChecked, true);
+        assert.equal(layers.selectedBackground, "rgb(14, 106, 95)");
+        assert.equal(layers.selectedOpacity, "1");
         assert.equal(layers.clearDisabled, true);
         assert.equal(layers.clearBackground, "rgb(236, 228, 210)");
         assert.equal(layers.clearColor, "rgb(63, 78, 86)");

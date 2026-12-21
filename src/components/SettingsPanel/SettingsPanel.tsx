@@ -7,8 +7,6 @@ import {
     DialogContentText,
     DialogTitle,
     Divider,
-    FormControlLabel,
-    Switch,
 } from "@mui/material";
 import {
     archiveClueSummaries,
@@ -18,6 +16,7 @@ import {
     type GameArchive,
 } from "../../utils/gameArchives";
 import { MAP_STYLE_OPTIONS, type MapStyleId } from "../../utils/mapStyles";
+import SettingsSwitch from "./SettingsSwitch";
 import styles from "./SettingsPanel.module.css";
 
 export type SettingsPanelProps = {
@@ -144,17 +143,11 @@ export default function SettingsPanel({
                 <Divider />
                 <div className={styles.settingsGroup} data-testid="settings-appearance">
                     <h3 className={styles.sectionLabel}>Appearance</h3>
-                    <FormControlLabel
-                        control={
-                            <Switch
-                                size="small"
-                                checked={isDarkMode}
-                                onChange={onToggleDarkMode}
-                            />
-                        }
+                    <SettingsSwitch
                         label="Dark Mode"
-                        labelPlacement="end"
-                        className={styles.switchLabel}
+                        checked={isDarkMode}
+                        onChange={onToggleDarkMode}
+                        testId="settings-dark-mode"
                     />
                     <label className={styles.styleRow}>
                         Map style

@@ -1,5 +1,6 @@
 import { MapStatus, type MapStatusType } from "../../consts/mapLayers";
 import type { LandmarkLayer } from "../../utils/landmarkLayers";
+import SettingsSwitch from "../SettingsPanel/SettingsSwitch";
 import LandmarkCategoryPicker from "./LandmarkCategoryPicker";
 import styles from "./panel.module.css";
 import reviewStyles from "./Review.module.css";
@@ -25,28 +26,18 @@ export default function LayersPanel({
 }: LayersPanelProps) {
     return (
         <div className={reviewStyles.layers} data-testid="layers-panel">
-            <button
-                type="button"
-                role="switch"
-                className={`${styles.button} ${reviewStyles.layerSwitch}`}
-                aria-checked={overlayVisible}
-                aria-label={`Remaining area overlay ${overlayVisible ? "on" : "off"}`}
-                onClick={() => onOverlayVisibleChange(!overlayVisible)}
-                data-testid="layers-overlay"
-            >
-                Remaining area <span>{overlayVisible ? "On" : "Off"}</span>
-            </button>
-            <button
-                type="button"
-                role="switch"
-                className={`${styles.button} ${reviewStyles.layerSwitch}`}
-                aria-checked={clueBoundariesVisible}
-                aria-label={`Clue boundaries ${clueBoundariesVisible ? "on" : "off"}`}
-                onClick={() => onClueBoundariesVisibleChange(!clueBoundariesVisible)}
-                data-testid="layers-boundaries"
-            >
-                Clue boundaries <span>{clueBoundariesVisible ? "On" : "Off"}</span>
-            </button>
+            <SettingsSwitch
+                label="Remaining area"
+                checked={overlayVisible}
+                onChange={onOverlayVisibleChange}
+                testId="layers-overlay"
+            />
+            <SettingsSwitch
+                label="Clue boundaries"
+                checked={clueBoundariesVisible}
+                onChange={onClueBoundariesVisibleChange}
+                testId="layers-boundaries"
+            />
             <span className={styles.label}>Landmark layers</span>
             <LandmarkCategoryPicker
                 values={landmarkLayers}

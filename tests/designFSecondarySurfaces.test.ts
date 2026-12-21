@@ -247,14 +247,43 @@ test("Clues, Layers and Settings render F paper cards, switches and controls", {
         await page.getByTestId("layers-panel").waitFor();
         const sheet = await styleOf(page, SHEET);
         const overlay = await styleOf(page, '[data-testid="layers-overlay"]');
-        assert.equal(overlay.background, ACTION_WASH);
-        assert.equal(overlay.borderColor, ACTION);
         assert.equal(overlay.color, INK);
-        assert.equal(overlay.display, "flex");
         assert.equal(overlay.justifyContent, "space-between");
         assert.ok(overlay.width > sheet.width * 0.7, "switch row fills the sheet");
         assert.ok(overlay.height >= 44);
-        assert.match(await page.getByTestId("layers-overlay").innerText(), /Remaining area[\s\S]*On/);
+        for (const [id, label, initiallyOn] of [
+            ["layers-overlay", "Remaining area", true],
+            ["layers-boundaries", "Clue boundaries", true],
+            ["settings-dark-mode", "Dark Mode", false],
+        ] as const) {
+            const row = page.getByTestId(id);
+            const toggle = row.getByRole("switch", { name: label, exact: true });
+            for (const checked of [initiallyOn, !initiallyOn]) {
+                assert.equal(await toggle.isChecked(), checked);
+                const { offset, inset } = await row.evaluate((element, isChecked) => {
+                    const track = element.querySelector(".MuiSwitch-track")!.getBoundingClientRect();
+                    const thumb = element.querySelector(".MuiSwitch-thumb")!.getBoundingClientRect();
+                    return {
+                        offset: thumb.y + thumb.height / 2 - (track.y + track.height / 2),
+                        inset: isChecked ? track.right - thumb.right : thumb.left - track.left,
+                    };
+                }, checked);
+                assert.ok(Math.abs(offset) <= 0.5, `${label} thumb is ${offset}px off center`);
+                assert.equal(inset, 6, `${label} thumb has the same inset on either side`);
+                if (checked === initiallyOn) {
+                    await toggle.press("Space");
+                } else {
+                    await row.getByText(label, { exact: true }).click();
+                }
+            }
+            assert.equal(await toggle.isChecked(), initiallyOn);
+        }
+        const switchClearance = await page.getByTestId("settings-panel").evaluate((panel) => {
+            const body = panel.parentElement!;
+            const toggle = panel.querySelector('[data-testid="layers-overlay"] .MuiSwitch-root')!;
+            return body.getBoundingClientRect().right - toggle.getBoundingClientRect().right;
+        });
+        assert.ok(switchClearance >= 16, `switch is only ${switchClearance}px clear of the overlay scrollbar`);
         const emptyClear = await styleOf(page, '[data-testid="layers-clear"]');
         assert.equal(emptyClear.background, INSET);
         assert.equal(emptyClear.color, "rgb(63, 78, 86)");
