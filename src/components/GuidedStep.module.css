@@ -178,7 +178,7 @@
 
 @media (max-width: 719px) {
     :global(html[data-surface="seeker"] [data-asking="true"]) .guide {
-        margin-bottom: 0;
+        margin-bottom: var(--f-space-2);
     }
 
     :global(html[data-surface="seeker"] [data-asking="true"]) .steps {
@@ -202,6 +202,12 @@
         grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
         align-items: start;
         gap: var(--f-space-2);
+        margin-bottom: 0;
+    }
+
+    /* Short landscape keeps the prompt row flush: a gap above the step body
+       can push the sheet past its map-visible max-height at these sizes. */
+    :global(html[data-surface="seeker"] [data-asking="true"]) .guide {
         margin-bottom: 0;
     }
 
