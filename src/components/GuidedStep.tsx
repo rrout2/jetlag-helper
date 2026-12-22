@@ -7,11 +7,17 @@ type Props = {
     current: number;
     onStep: (index: number) => void;
     prompt: string;
-    /** Branches after setup have no fixed step count. */
-    branching?: boolean;
+    /** Tiny phones keep the trail and prompt in one row to preserve map space. */
+    inline?: boolean;
 };
 
-export function GuidedStep({ steps, current, onStep, prompt, branching = false }: Props) {
+export function GuidedStep({
+    steps,
+    current,
+    onStep,
+    prompt,
+    inline = false,
+}: Props) {
     const heading = useRef<HTMLHeadingElement>(null);
     const previous = useRef(current);
     useLayoutEffect(() => {
@@ -21,10 +27,11 @@ export function GuidedStep({ steps, current, onStep, prompt, branching = false }
         heading.current?.parentElement?.parentElement?.scrollIntoView({ block: "nearest" });
     }, [current]);
 
-    const compact = branching || steps.length > 4;
+    const compact = steps.length > 4;
+    const guideClassName = inline ? `${styles.guide} ${styles.guideInline}` : styles.guide;
     return (
-        <div className={styles.guide}>
-            {!branching && <ol className={compact ? styles.segments : styles.steps} aria-label="Progress">
+        <div className={guideClassName}>
+            <ol className={compact ? styles.segments : styles.steps} aria-label="Progress">
                 {steps.map((label, index) => (
                     <li key={index} aria-current={index === current ? "step" : undefined}>
                         {compact ? (
@@ -36,7 +43,7 @@ export function GuidedStep({ steps, current, onStep, prompt, branching = false }
                         ) : <span>{label}</span>}
                     </li>
                 ))}
-            </ol>}
+            </ol>
             <div className={styles.prompt}>
                 {compact && current > 0 && (
                     <button type="button" onClick={() => onStep(current - 1)}
@@ -45,7 +52,7 @@ export function GuidedStep({ steps, current, onStep, prompt, branching = false }
                     </button>
                 )}
                 <h3 ref={heading} tabIndex={-1} aria-live="polite">
-                    {!branching && <span>{current + 1}/{steps.length}</span>}{prompt}
+                    <span>{current + 1}/{steps.length}</span>{prompt}
                 </h3>
             </div>
         </div>

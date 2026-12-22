@@ -114,7 +114,6 @@ export type ManualThermometerSnapshot = {
 const PANEL = '[data-testid="clue-panel-body"]';
 const RADAR_FORM = '[data-testid="radar-form"]';
 const THERMOMETER_PANEL = '[data-testid="thermometer-panel"]';
-const FINISH_STEPS = ["actions", "share", "manual", "confirm"];
 const BASE_STEPS = ["distance", "start", "finish", "preview"] as const;
 const STEP_LABELS: Record<(typeof BASE_STEPS)[number], string> = {
     distance: "Distance",
@@ -163,26 +162,9 @@ async function clickWhenEnabled(page: Page, testId: string) {
     await page.getByTestId(testId).click();
 }
 
-async function backToPreview(page: Page) {
-    for (let attempt = 0; attempt < 8; attempt++) {
-        const step = await guidedStep(page);
-        if (step === "preview") return;
-        if (!step || !FINISH_STEPS.includes(step)) return;
-        const back = page.locator(`${THERMOMETER_PANEL} button[aria-label^="Back to "]`);
-        if (!(await back.count())) break;
-        await back.first().click();
-        await waitGuidedStepChange(page, step);
-    }
-    throw new Error("Could not return the Thermometer panel to preview.");
-}
-
 async function goToBaseStep(page: Page, target: (typeof BASE_STEPS)[number]) {
-    let step = await guidedStep(page);
+    const step = await guidedStep(page);
     if (!step) throw new Error("The Thermometer panel is not open.");
-    if (FINISH_STEPS.includes(step)) {
-        await backToPreview(page);
-        step = await guidedStep(page);
-    }
     if (step === target) return;
     if (!step || !BASE_STEPS.includes(step as (typeof BASE_STEPS)[number])) {
         throw new Error(`Unknown Thermometer guided step ${step}.`);
@@ -208,8 +190,6 @@ async function goToBaseStep(page: Page, target: (typeof BASE_STEPS)[number]) {
         } else if (current === "finish") {
             await clickWhenEnabled(page, "thermometer-confirm-finish-location");
             await waitGuidedStepChange(page, "finish");
-        } else if (current && FINISH_STEPS.includes(current)) {
-            await backToPreview(page);
         } else {
             throw new Error(`Cannot advance the Thermometer panel from ${current}.`);
         }
@@ -287,7 +267,7 @@ async function createRadarDraft(page: Page) {
     await page.getByTestId("radar-directions").filter({ hasText: "Click the map" }).waitFor();
     await page.mouse.click(650, 140);
     await page.getByTestId("radar-directions").filter({ hasText: "Center pinned" }).waitFor();
-    await page.getByTestId("clue-panel-close").click();
+    await page.locator('[data-testid="clue-panel-close"], [data-testid="nav-ask"][data-control="close"]').click();
     await page.locator(PANEL).waitFor({ state: "detached" });
 }
 
@@ -333,8 +313,6 @@ async function setAside(page: Page) {
     if ((await guidedStep(page)) !== "preview") {
         await goToBaseStep(page, "preview");
     }
-    await clickWhenEnabled(page, "guided-preview-continue");
-    await waitGuidedStep(page, "actions");
     await clickWhenEnabled(page, "thermometer-set-aside");
     await page.locator(PANEL).waitFor({ state: "detached" });
     await page.getByTestId("pending-indicator").waitFor();
@@ -421,12 +399,11 @@ async function answer(page: Page, direction: "keep" | "exclude") {
     if ((await guidedStep(page)) !== "preview") {
         await goToBaseStep(page, "preview");
     }
-    await clickWhenEnabled(page, "guided-preview-continue");
-    await waitGuidedStep(page, "actions");
-    await page.getByTestId("record-manually").click();
-    await waitGuidedStep(page, "manual");
-    await page.getByTestId(`guided-manual-${direction}`).click();
-    await waitGuidedStep(page, "confirm");
+    const card = page.getByTestId(`thermometer-preview-${direction}`);
+    await card.waitFor();
+    if ((await card.getAttribute("aria-pressed")) !== "true") {
+        await card.click();
+    }
     await clickWhenEnabled(
         page,
         direction === "keep" ? "thermometer-save-hotter" : "thermometer-save-colder"
@@ -468,7 +445,11 @@ async function selectPreview(page: Page, direction: "keep" | "exclude") {
     if ((await guidedStep(page)) !== "preview") {
         await goToBaseStep(page, "preview");
     }
-    await page.getByTestId(`thermometer-preview-${direction}`).click();
+    const card = page.getByTestId(`thermometer-preview-${direction}`);
+    await card.waitFor();
+    if ((await card.getAttribute("aria-pressed")) !== "true") {
+        await card.click();
+    }
     await page.waitForFunction((wanted) => {
         const button = document.querySelector(
             `[data-testid="thermometer-preview-${wanted}"]`
@@ -493,7 +474,7 @@ async function reopen(page: Page) {
 }
 
 async function closePanel(page: Page) {
-    await page.getByTestId("clue-panel-close").click();
+    await page.locator('[data-testid="clue-panel-close"], [data-testid="nav-ask"][data-control="close"]').click();
     await page.locator(PANEL).waitFor({ state: "detached" });
 }
 
@@ -695,26 +676,14 @@ export const manualThermometer = host<
             const guidedStep = guidedRoot?.getAttribute("data-guided-step") ?? null;
             let answerDisabled: boolean;
             if (guidedStep === "preview") {
-                const continueButton = document.querySelector<HTMLButtonElement>(
-                    '[data-testid="guided-preview-continue"]'
-                );
-                answerDisabled = !continueButton || continueButton.disabled;
-            } else if (
-                guidedStep !== null &&
-                ["actions", "share", "manual", "confirm"].includes(guidedStep)
-            ) {
-                const answerControls = Array.from(
+                const cards = Array.from(
                     document.querySelectorAll<HTMLButtonElement>(
-                        '[data-testid="record-manually"], ' +
-                            '[data-testid="guided-manual-keep"], ' +
-                            '[data-testid="guided-manual-exclude"], ' +
-                            '[data-testid="thermometer-save-hotter"], ' +
-                            '[data-testid="thermometer-save-colder"]'
+                        '[data-testid="thermometer-preview-keep"], ' +
+                            '[data-testid="thermometer-preview-exclude"]'
                     )
                 );
                 answerDisabled =
-                    answerControls.length === 0 ||
-                    !answerControls.some((button) => !button.disabled);
+                    cards.length === 0 || !cards.some((button) => !button.disabled);
             } else {
                 answerDisabled = true;
             }

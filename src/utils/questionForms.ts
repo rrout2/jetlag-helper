@@ -27,20 +27,20 @@ export type QuestionFormsState = {
     radarCenter: CluePoint | null;
     radarRadius: string;
     isPlacingRadar: boolean;
-    radarPreviewAnswer: QuestionAnswer;
+    radarPreviewAnswer: QuestionAnswer | null;
 
     matchingCategory: MapStatusType | null;
     matchingAnchor: CluePoint | null;
     matchingChosenKey: string | null;
     isPlacingMatching: boolean;
-    matchingPreviewAnswer: QuestionAnswer;
+    matchingPreviewAnswer: QuestionAnswer | null;
 
     thermometerStart: CluePoint | null;
     thermometerFinish: CluePoint | null;
     thermometerTarget: string;
     thermometerPlacing: ThermometerEndpoint | null;
     thermometerError: string | null;
-    thermometerPreviewAnswer: QuestionAnswer;
+    thermometerPreviewAnswer: QuestionAnswer | null;
 };
 
 export function emptyQuestionForms(): QuestionFormsState {
@@ -48,18 +48,18 @@ export function emptyQuestionForms(): QuestionFormsState {
         radarCenter: null,
         radarRadius: DEFAULT_RADAR_RADIUS,
         isPlacingRadar: false,
-        radarPreviewAnswer: "keep",
+        radarPreviewAnswer: null,
         matchingCategory: null,
         matchingAnchor: null,
         matchingChosenKey: null,
         isPlacingMatching: false,
-        matchingPreviewAnswer: "keep",
+        matchingPreviewAnswer: null,
         thermometerStart: null,
         thermometerFinish: null,
         thermometerTarget: DEFAULT_THERMOMETER_TARGET,
         thermometerPlacing: null,
         thermometerError: null,
-        thermometerPreviewAnswer: "keep",
+        thermometerPreviewAnswer: null,
     };
 }
 
@@ -103,7 +103,7 @@ export function resetRadarForm(state: QuestionFormsState): QuestionFormsState {
         radarCenter: null,
         radarRadius: DEFAULT_RADAR_RADIUS,
         isPlacingRadar: false,
-        radarPreviewAnswer: "keep",
+        radarPreviewAnswer: null,
     };
 }
 
@@ -115,7 +115,7 @@ export function resetMatchingForm(state: QuestionFormsState): QuestionFormsState
         matchingAnchor: null,
         matchingChosenKey: null,
         isPlacingMatching: false,
-        matchingPreviewAnswer: "keep",
+        matchingPreviewAnswer: null,
     };
 }
 
@@ -128,7 +128,7 @@ export function resetThermometerForm(state: QuestionFormsState): QuestionFormsSt
         thermometerTarget: DEFAULT_THERMOMETER_TARGET,
         thermometerPlacing: null,
         thermometerError: null,
-        thermometerPreviewAnswer: "keep",
+        thermometerPreviewAnswer: null,
     };
 }
 
@@ -211,7 +211,7 @@ export function questionFormsForNewQuestion(
             ...cleared,
             radarCenter: saved?.center ?? null,
             radarRadius: saved?.radius ?? DEFAULT_RADAR_RADIUS,
-            radarPreviewAnswer: "keep",
+            radarPreviewAnswer: null,
             isPlacingRadar: false,
         };
     }
@@ -222,7 +222,7 @@ export function questionFormsForNewQuestion(
             matchingCategory: saved?.category ?? null,
             matchingAnchor: saved?.anchor ?? null,
             matchingChosenKey: saved?.selection?.sourceKey ?? null,
-            matchingPreviewAnswer: "keep",
+            matchingPreviewAnswer: null,
         };
     }
     const saved = savedDraft?.kind === "thermometer" ? savedDraft : null;
@@ -233,7 +233,7 @@ export function questionFormsForNewQuestion(
         thermometerTarget: saved?.target ?? DEFAULT_THERMOMETER_TARGET,
         thermometerPlacing: null,
         thermometerError: null,
-        thermometerPreviewAnswer: "keep",
+        thermometerPreviewAnswer: null,
     };
 }
 
@@ -271,7 +271,7 @@ export function questionFormsForPendingQuestion(
             matchingChosenKey: null,
             isPlacingMatching: false,
             thermometerPlacing: null,
-            radarPreviewAnswer: "keep",
+            radarPreviewAnswer: null,
         };
     }
     if (question.kind === "matching") {
@@ -294,7 +294,7 @@ export function questionFormsForPendingQuestion(
             matchingAnchor: anchor,
             matchingChosenKey: sourceKey,
             isPlacingMatching: false,
-            matchingPreviewAnswer: "keep",
+            matchingPreviewAnswer: null,
             thermometerPlacing: null,
         };
     }
@@ -320,7 +320,7 @@ export function questionFormsForPendingQuestion(
             : DEFAULT_THERMOMETER_TARGET,
         thermometerPlacing: null,
         thermometerError: null,
-        thermometerPreviewAnswer: "keep",
+        thermometerPreviewAnswer: null,
     };
 }
 

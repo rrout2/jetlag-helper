@@ -294,17 +294,17 @@ test("Matching progress trail, back/edit navigation and preview content pin the 
         );
         assert.equal(
             await page.getByTestId("matching-preview-keep").getAttribute("aria-pressed"),
-            "true"
+            "false"
         );
         assert.equal(
             await page.getByTestId("matching-preview-exclude").getAttribute("aria-pressed"),
             "false"
         );
-        assert.equal(
+        assert.match(
             await page.getByTestId("matching-preview-note").innerText(),
-            "Tap an outcome to preview it."
+            /expand its map effect/i
         );
-        assert.equal(await page.getByTestId("guided-preview-continue").isEnabled(), true);
+        assert.equal(await page.getByTestId("guided-preview-continue").count(), 0);
         assert.equal(await page.getByTestId("guided-actions").count(), 0);
         assert.equal(await page.getByTestId("record-manually").count(), 0);
         assert.equal(await page.getByTestId("text-handoff-share").count(), 0);
@@ -369,46 +369,41 @@ test("Matching finalization shares a question or records a manual answer with th
             `Is the Hider in the same landmark region as ${firstSelection}?`;
         await page.getByTestId("matching-preview-keep").click();
         await advance(page);
-        assert.equal(await page.getByTestId("guided-preview-continue").isEnabled(), true);
-        await page.getByTestId("guided-preview-continue").click();
-        await advance(page);
-        await waitStep(page, "actions");
-
-        await page.getByTestId("guided-actions").waitFor();
-        assert.equal(await page.getByTestId("matching-outcomes").count(), 0);
-        assert.equal(await page.locator(`${MATCHING} ol[aria-label="Progress"]`).count(), 0);
+        assert.equal(await page.getByTestId("matching-preview-keep").getAttribute("aria-pressed"), "true");
+        assert.equal(await page.getByTestId("matching-preview-keep").getAttribute("aria-expanded"), "true");
         assert.match(
-            await page.locator(`${MATCHING} h3`).innerText(),
-            /Choose an action/
+            await page.getByTestId("matching-preview-detail").innerText(),
+            /of the city remains[\s\S]*eliminated/i
         );
+        assert.equal(await page.getByTestId("guided-preview-continue").count(), 0);
+        assert.equal(await page.getByTestId("guided-actions").count(), 0);
+        assert.equal(await page.getByTestId("record-manually").count(), 0);
+        assert.equal(await page.getByTestId("guided-manual").count(), 0);
+        assert.equal(await page.getByTestId("guided-confirm").count(), 0);
         assert.equal(
-            await page.getByRole("button", { name: "Back to Preview", exact: true }).count(),
+            await page.locator(`${MATCHING} ol[aria-label="Progress"]`).count(),
             1
         );
-        assert.match(await page.getByTestId("guided-open-share").innerText(), /Share question/);
-        assert.match(
-            await page.getByTestId("record-manually").innerText(),
-            /Record answer myself/
-        );
+        assert.equal(await page.getByTestId("matching-outcomes").count(), 1);
+        assert.match(await page.getByTestId("guided-share-toggle").innerText(), /Share question/i);
         assert.match(await page.getByTestId("matching-save-pending").innerText(), /Save for later/);
         assert.equal(await page.getByTestId("matching-discard-draft").innerText(), "Discard draft");
         assert.equal((await storedGame(page)).clues.length, 0);
+        assert.equal(await page.getByTestId("text-handoff-share").count(), 0);
 
-        await page.getByTestId("guided-open-share").click();
+        await page.getByTestId("guided-share-toggle").click();
         await advance(page);
-        await waitStep(page, "share");
+        assert.equal(await page.getByTestId("guided-share-toggle").getAttribute("aria-expanded"), "true");
+        assert.equal(await page.getByTestId("matching-preview-keep").getAttribute("aria-pressed"), "false");
+        assert.equal(await page.getByTestId("matching-save-keep").count(), 0);
         await page.getByTestId("guided-share").waitFor();
         assert.match(
-            await page.getByTestId("guided-share").innerText(),
+            await page.locator(MATCHING).innerText(),
             new RegExp(previewQuestion.replace("?", "\\?"))
         );
         assert.match(
-            await page.locator(`${MATCHING} h3`).innerText(),
+            await page.getByTestId("guided-share").innerText(),
             /Share question/
-        );
-        assert.equal(
-            await page.getByRole("button", { name: "Back to Action", exact: true }).count(),
-            1
         );
         await waitEnabled(page, "text-handoff-share");
         await waitEnabled(page, "text-handoff-copy");
@@ -444,54 +439,22 @@ test("Matching finalization shares a question or records a manual answer with th
         const excludeShare = (
             await page.getByTestId("matching-preview-exclude").locator("strong").innerText()
         ).trim();
-        assert.match(excludeShare, /remains$/);
-        await page.getByTestId("guided-preview-continue").click();
+        assert.match(excludeShare, /%$/);
+        assert.equal(await page.getByTestId("matching-save-exclude").count(), 0);
+        await page.getByTestId("matching-preview-exclude").click();
         await advance(page);
-        await waitStep(page, "actions");
-        await page.getByTestId("record-manually").click();
-        await advance(page);
-        await waitStep(page, "manual");
-
-        await page.getByTestId("guided-manual").waitFor();
+        assert.equal(await page.getByTestId("matching-preview-exclude").getAttribute("aria-pressed"), "true");
+        assert.equal(await page.getByTestId("matching-preview-keep").getAttribute("aria-pressed"), "false");
         assert.match(
-            await page.getByTestId("guided-manual").innerText(),
+            await page.getByTestId("matching-preview-detail").innerText(),
+            new RegExp(`Preview · “No, different”[\\s\\S]*of the city remains[\\s\\S]*eliminated`, "i")
+        );
+        assert.match(
+            await page.locator(MATCHING).innerText(),
             new RegExp(secondQuestion.replace("?", "\\?"))
         );
-        assert.equal(
-            await page.getByRole("button", { name: "Back to Action", exact: true }).count(),
-            1
-        );
-        assert.match(await page.getByTestId("guided-manual-keep").innerText(), /^Same$/i);
-        assert.match(await page.getByTestId("guided-manual-exclude").innerText(), /^Different$/i);
-        assert.equal(await page.getByTestId("guided-confirm").count(), 0);
-        assert.equal(await page.getByTestId("matching-save-exclude").count(), 0);
-
-        await page.getByTestId("guided-manual-exclude").click();
-        await advance(page);
-        await waitStep(page, "confirm");
-        await page.getByTestId("guided-confirm").waitFor();
-        assert.match(
-            await page.locator(`${MATCHING} h3`).innerText(),
-            /Confirm the answer/
-        );
-        assert.equal(
-            await page.getByRole("button", { name: "Back to Answer", exact: true }).count(),
-            1
-        );
-        assert.equal(await page.getByTestId("guided-confirm-answer").innerText(), "Different");
-        assert.match(
-            await page.getByTestId("guided-confirm-impact").innerText(),
-            /Map effect[\s\S]*remains/i
-        );
-        assert.equal(
-            await page.getByTestId("guided-confirm-impact").innerText().then((text) =>
-                text.includes(excludeShare)
-            ),
-            true,
-            "impact summary shows the previewed Different share"
-        );
         const record = page.getByTestId("matching-save-exclude");
-        assert.match(await record.innerText(), /Record answer · Different/);
+        assert.match(await record.innerText(), /Record as Hider/);
         assert.equal(await record.isEnabled(), true);
         assert.equal((await storedGame(page)).clues.length, 0);
         assert.equal(await storedDraft(page) !== null, true);
@@ -598,9 +561,6 @@ test("Matching Close preserves the draft while footer Discard clears it and Save
         await chooseCategory(page, HOSPITALS);
         await page.getByTestId("matching-selection-name").waitFor();
         await confirmSelectionToPreview(page);
-        await page.getByTestId("guided-preview-continue").click();
-        await advance(page);
-        await waitStep(page, "actions");
         await waitEnabled(page, "matching-save-pending");
         await page.getByTestId("matching-save-pending").click();
         await advance(page);
@@ -621,7 +581,7 @@ test("Matching Close preserves the draft while footer Discard clears it and Save
     }
 });
 
-test("Matching preview distinguishes editing a clue, correcting a pending question, and continuing", { timeout: 90_000 }, async () => {
+test("Matching preview distinguishes editing a clue, correcting a pending question, and finalizing", { timeout: 90_000 }, async () => {
     const device = await launchPage({
         viewport: { width: 800, height: 600 },
         geolocation: { mode: "fixed", point: CENTER },
@@ -630,15 +590,9 @@ test("Matching preview distinguishes editing a clue, correcting a pending questi
     try {
         await advance(page);
         const originalName = await openMatchingPreview(page, HOSPITALS);
-        await page.getByTestId("guided-preview-continue").click();
+        await page.getByTestId("matching-preview-keep").click();
         await advance(page);
-        await waitStep(page, "actions");
-        await page.getByTestId("record-manually").click();
-        await advance(page);
-        await waitStep(page, "manual");
-        await page.getByTestId("guided-manual-keep").click();
-        await advance(page);
-        await waitStep(page, "confirm");
+        await waitEnabled(page, "matching-save-keep");
         await page.getByTestId("matching-save-keep").click();
         await advance(page);
         await page.getByTestId("answer-summary").waitFor();
@@ -716,9 +670,7 @@ test("Matching preview distinguishes editing a clue, correcting a pending questi
         await chooseCategory(page, HOSPITALS);
         await page.getByTestId("matching-selection-name").waitFor();
         await confirmSelectionToPreview(page);
-        await page.getByTestId("guided-preview-continue").click();
-        await advance(page);
-        await waitStep(page, "actions");
+        await waitEnabled(page, "matching-save-pending");
         await page.getByTestId("matching-save-pending").click();
         await advance(page);
         await waitStepDetached(page);

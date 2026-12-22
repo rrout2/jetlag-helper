@@ -16,7 +16,7 @@ import {
 type RadarQuestionPlanInput = {
     center: CluePoint | null;
     radius: string;
-    previewAnswer: QuestionAnswer;
+    previewAnswer: QuestionAnswer | null;
     previewClues: readonly Clue[];
     playableArea: Area | null;
     panelView: string | null;
@@ -52,8 +52,9 @@ export function useRadarQuestionPlan({
         if (!question || !playableArea) return null;
         return previewQuestionOutcomes(question, previewClues, playableArea);
     }, [question, playableArea, previewClues]);
-    const outcomeArea = panelView === "radar" && outcomes
-        ? outcomes[previewAnswer].area
-        : null;
+    const outcomeArea =
+        panelView === "radar" && outcomes && previewAnswer !== null
+            ? outcomes[previewAnswer].area
+            : null;
     return { radiusMiles, preview, question, outcomes, outcomeArea };
 }

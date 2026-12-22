@@ -78,7 +78,7 @@ test("each question form resets only its own fields", () => {
     assert.equal(radar.radarCenter, null);
     assert.equal(radar.radarRadius, DEFAULT_RADAR_RADIUS);
     assert.equal(radar.isPlacingRadar, false);
-    assert.equal(radar.radarPreviewAnswer, "keep");
+    assert.equal(radar.radarPreviewAnswer, null);
     assert.deepEqual(radar.matchingAnchor, base.matchingAnchor);
     assert.equal(radar.thermometerTarget, "2");
 
@@ -95,7 +95,7 @@ test("each question form resets only its own fields", () => {
     assert.equal(thermometer.thermometerTarget, DEFAULT_THERMOMETER_TARGET);
     assert.equal(thermometer.thermometerPlacing, null);
     assert.equal(thermometer.thermometerError, null);
-    assert.equal(thermometer.thermometerPreviewAnswer, "keep");
+    assert.equal(thermometer.thermometerPreviewAnswer, null);
     assert.equal(thermometer.matchingCategory, MapStatus.HOSPITALS);
 });
 
@@ -169,7 +169,7 @@ test("opening a new question restores its saved draft and drops a temporary laye
     assert.equal(blank.thermometerTarget, DEFAULT_THERMOMETER_TARGET);
     assert.equal(blank.thermometerPlacing, null);
     assert.equal(blank.thermometerError, null);
-    assert.equal(blank.thermometerPreviewAnswer, "keep");
+    assert.equal(blank.thermometerPreviewAnswer, null);
     assert.equal(blank.matchingCategory, null);
 
     const matchingDraft: QuestionDraft = {
@@ -181,7 +181,7 @@ test("opening a new question restores its saved draft and drops a temporary laye
     const matching = questionFormsForNewQuestion(stray, "matching", matchingDraft);
     assert.equal(matching.matchingCategory, MapStatus.HOSPITALS);
     assert.equal(matching.matchingChosenKey, "landmark:6:1:2");
-    assert.equal(matching.matchingPreviewAnswer, "keep");
+    assert.equal(matching.matchingPreviewAnswer, null);
 });
 
 test("an editor loads the recorded clue without replacing another form's draft", () => {

@@ -562,7 +562,7 @@ test("every Seeker Ask step fits each phone size without scrolling or clipping",
                     `${size}: picker retains floating Close`);
             }
 
-            // Radar: radius, origin, preview, action, sharing, manual answer and confirm.
+            // Radar: radius, origin, preview, expanded impact and Share disclosure.
             await page.getByTestId("ask-radar").click();
             await page.locator('[data-testid="radar-form"][data-guided-step="radius"]').waitFor();
             await assertStepFits(page, "radar-form", `${size} radar radius`);
@@ -575,15 +575,13 @@ test("every Seeker Ask step fits each phone size without scrolling or clipping",
             await page.getByTestId("radar-confirm-center").click();
             await page.locator('[data-testid="radar-form"][data-guided-step="preview"]').waitFor();
             await assertStepFits(page, "radar-form", `${size} radar preview`);
-            await page.getByTestId("guided-preview-continue").click();
-            await assertStepFits(page, "guided-actions", `${size} radar actions`);
-            await page.getByTestId("guided-open-share").click();
-            await assertStepFits(page, "guided-share", `${size} radar share`);
-            await page.getByRole("button", { name: "Back to Action", exact: true }).click();
-            await page.getByTestId("record-manually").click();
-            await assertStepFits(page, "guided-manual", `${size} radar manual`);
-            await page.getByTestId("guided-manual-keep").click();
-            await assertStepFits(page, "guided-confirm", `${size} radar confirm`);
+            await page.getByTestId("radar-preview-keep").click();
+            await assertStepFits(page, "radar-form", `${size} radar preview expanded`);
+            await page.getByTestId("guided-share-toggle").click();
+            await assertStepFits(page, "radar-form", `${size} radar share open`);
+            await page.getByTestId("guided-share-toggle").click();
+            await page.getByTestId("radar-preview-exclude").click();
+            await assertStepFits(page, "radar-form", `${size} radar preview excluded`);
             await closePanel(page);
             await page.getByTestId("nav-ask").click();
             await page.getByTestId("draft-banner").waitFor();
@@ -612,8 +610,10 @@ test("every Seeker Ask step fits each phone size without scrolling or clipping",
             await page.getByTestId("matching-confirm-selection").click();
             await page.locator('[data-testid="matching-panel"][data-guided-step="preview"]').waitFor();
             await assertStepFits(page, "matching-panel", `${size} matching preview`);
-            await page.getByTestId("guided-preview-continue").click();
-            await assertStepFits(page, "guided-actions", `${size} matching actions`);
+            await page.getByTestId("matching-preview-exclude").click();
+            await assertStepFits(page, "matching-panel", `${size} matching preview expanded`);
+            await page.getByTestId("guided-share-toggle").click();
+            await assertStepFits(page, "matching-panel", `${size} matching share open`);
             await discardDraftAndClose(page, "matching-discard-draft");
 
             // Thermometer: distance, start, finish and preview.
@@ -658,6 +658,11 @@ test("every Seeker Ask step fits each phone size without scrolling or clipping",
                     sheetTop: thermometerPreviewLayout.sheet.top,
                 }));
             }
+            await page.getByTestId("thermometer-preview-keep").click();
+            await assertStepFits(page, "thermometer-panel", `${size} thermometer preview expanded`);
+            await page.getByTestId("guided-share-toggle").click();
+            await assertStepFits(page, "thermometer-panel", `${size} thermometer share open`);
+            await page.getByTestId("guided-share-toggle").click();
             await discardDraftAndClose(page, "thermometer-discard-draft");
         } finally {
             await device.context.close();
@@ -722,6 +727,8 @@ test("live-walk finish and confirmed preview steps fit a 320px phone", { timeout
         await page.getByTestId("thermometer-confirm-finish").click();
         await page.locator('[data-testid="thermometer-panel"][data-guided-step="preview"]').waitFor();
         await assertStepFits(page, "thermometer-panel", "320x568 live walk confirmed preview");
+        await page.getByTestId("thermometer-preview-keep").click();
+        await assertStepFits(page, "thermometer-panel", "320x568 live walk confirmed preview expanded");
     } finally {
         await device.context.close();
         await device.browser.close();

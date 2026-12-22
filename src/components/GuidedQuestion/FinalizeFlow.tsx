@@ -1,168 +1,96 @@
-import type { ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
+import type { QuestionKind } from "../../utils/questionLabels";
 import type { QuestionAnswer, QuestionPreview } from "../../utils/questionOutcome";
-import { formatRemainingPercent } from "../RemainingAreaBadge/RemainingAreaBadge";
-import ActionIcon from "./ActionIcon";
-import type { FinishStepId } from "./steps";
-import styles from "../SeekerPanel/panel.module.css";
 import guided from "./GuidedQuestion.module.css";
+import PreviewCards from "./PreviewCards";
 
-export type FinishOption = readonly [label: string, testId: string];
-export type FinishOptions = Record<QuestionAnswer, FinishOption>;
-
-type SaveLater = {
-    testId: string;
-    disabled: boolean;
-    onClick: () => void;
-};
-
-type Props = {
-    step: FinishStepId;
-    onStep: (step: FinishStepId) => void;
-    handoff?: ReactNode;
+export type FinalizeFlowProps = {
+    kind: QuestionKind;
     question: string;
-    answer: QuestionAnswer;
-    options: FinishOptions;
     preview: QuestionPreview | null;
+    /** The answer currently projected on the map, or null before selection. */
+    answer: QuestionAnswer | null;
     disabled: boolean;
-    onAnswerChange: (answer: QuestionAnswer) => void;
+    handoff?: ReactNode;
+    onAnswerChange: (answer: QuestionAnswer | null) => void;
     onRecord: (answer: QuestionAnswer) => void;
-    saveLater?: SaveLater | null;
+    /** Test id for the explicit record action of the chosen answer. */
+    recordTestId: (answer: QuestionAnswer) => string;
 };
-
-function impactText(preview: QuestionPreview | null, answer: QuestionAnswer): string {
-    const outcome = preview?.[answer];
-    if (!outcome) return "—";
-    return outcome.fractionOfCurrent === null
-        ? "—"
-        : `${formatRemainingPercent(outcome.fractionOfCurrent)} remains`;
-}
 
 /**
- * Shared finish steps for every question: a compact action choice, a focused
- * share/copy screen, or manual answer selection with impact confirmation.
+ * Variant B finalization: preview cards with map projection, an inline impact
+ * and record action for the selected outcome, and a separate Share disclosure.
+ * Selecting an outcome closes Share; opening Share clears the preview detail.
+ * No intermediate action, manual answer or confirmation screens are needed.
  */
 export default function FinalizeFlow({
-    step,
-    onStep,
-    handoff,
+    kind,
     question,
-    answer,
-    options,
     preview,
+    answer,
     disabled,
+    handoff,
     onAnswerChange,
     onRecord,
-    saveLater,
-}: Props) {
-    if (step === "actions") {
-        return (
-            <div className={guided.finishScreen} data-testid="guided-actions">
-                <div className={guided.finishChoices}>
-                    <button
-                        type="button"
-                        className={`${styles.button} ${guided.action} ${guided.primary}`}
-                        disabled={disabled}
-                        onClick={() => onStep("share")}
-                        data-testid="guided-open-share"
-                    >
-                        <ActionIcon name="next" />
-                        Share question
-                    </button>
-                    <button
-                        type="button"
-                        className={`${styles.button} ${guided.action}`}
-                        disabled={disabled}
-                        onClick={() => onStep("manual")}
-                        data-testid="record-manually"
-                    >
-                        <ActionIcon name="answer" />
-                        Record answer myself
-                    </button>
-                    {saveLater && (
-                        <button
-                            type="button"
-                            className={`${styles.button} ${guided.action}`}
-                            disabled={saveLater.disabled}
-                            onClick={saveLater.onClick}
-                            data-testid={saveLater.testId}
-                        >
-                            <ActionIcon name="clock" />
-                            Save for later
-                        </button>
-                    )}
-                </div>
-            </div>
-        );
+    recordTestId,
+}: FinalizeFlowProps) {
+    const [shareOpen, setShareOpen] = useState(false);
+    const shareBodyId = useId();
+
+    function changeAnswer(next: QuestionAnswer | null) {
+        setShareOpen(false);
+        onAnswerChange(next);
     }
 
-    if (step === "share") {
-        return (
-            <div className={guided.finishScreen} data-testid="guided-share">
-                <p className={guided.questionText}>{question}</p>
-                {handoff}
-            </div>
-        );
+    function toggleShare() {
+        const next = !shareOpen;
+        setShareOpen(next);
+        if (next) onAnswerChange(null);
     }
 
-    if (step === "manual") {
-        return (
-            <div className={guided.finishScreen} data-testid="guided-manual">
-                <p className={guided.questionText}>{question}</p>
-                <div
-                    className={guided.answerChoices}
-                    role="group"
-                    aria-label="Choose the answer"
-                >
-                    {(["keep", "exclude"] as const).map((choice) => (
-                        <button
-                            key={choice}
-                            type="button"
-                            className={`${styles.button} ${guided.action} ${guided.answerChoice}`}
-                            aria-pressed={answer === choice}
-                            disabled={disabled}
-                            onClick={() => {
-                                onAnswerChange(choice);
-                                onStep("confirm");
-                            }}
-                            data-testid={`guided-manual-${choice}`}
-                        >
-                            {options[choice][0]}
-                        </button>
-                    ))}
-                </div>
-            </div>
-        );
-    }
-
-    const [label, testId] = options[answer];
     return (
-        <div className={guided.finishScreen} data-testid="guided-confirm">
+        <div className={guided.finalizeFlow} data-testid={`guided-finalize-${kind}`}>
             <p className={guided.questionText}>{question}</p>
-            <div className={guided.summary} data-testid="guided-confirm-impact">
-                <div className={guided.summaryRow}>
-                    <span>Answer</span>
-                    <strong className={guided.summaryValue} data-testid="guided-confirm-answer">
-                        {label}
-                    </strong>
-                </div>
-                <div className={guided.summaryRow}>
-                    <span>Map effect</span>
-                    <strong className={guided.summaryValue}>
-                        {impactText(preview, answer)}
-                    </strong>
-                </div>
-            </div>
-            <div className={guided.actionRow}>
+            <PreviewCards
+                kind={kind}
+                preview={preview}
+                answer={answer}
+                onSelect={(choice) => changeAnswer(answer === choice ? null : choice)}
+                onClear={() => changeAnswer(null)}
+                record={{
+                    testId: recordTestId,
+                    disabled,
+                    onRecord,
+                }}
+                prompt="Tap an outcome to expand its map effect, then record what the Hider said."
+            />
+            <div className={guided.previewShare}>
                 <button
                     type="button"
-                    className={`${styles.button} ${guided.action} ${guided.primary} ${guided.fill}`}
-                    disabled={disabled}
-                    onClick={() => onRecord(answer)}
-                    data-testid={testId}
+                    className={guided.previewShareToggle}
+                    aria-expanded={shareOpen}
+                    aria-controls={shareBodyId}
+                    disabled={disabled || !handoff}
+                    onClick={toggleShare}
+                    data-testid="guided-share-toggle"
                 >
-                    <ActionIcon name="check" />
-                    Record answer · {label}
+                    <span className={guided.previewShareSummary}>
+                        <span className={guided.eyebrow}>Share question</span>
+                        <span className={guided.previewShareMeta}>
+                            Message + question link
+                        </span>
+                    </span>
+                    <span className={guided.detailsToggle} aria-hidden="true" />
                 </button>
+                <div
+                    id={shareBodyId}
+                    className={guided.previewShareBody}
+                    hidden={!shareOpen}
+                    data-testid="guided-share"
+                >
+                    {shareOpen ? handoff : null}
+                </div>
             </div>
         </div>
     );

@@ -22,12 +22,10 @@ import PreviewSection from "../GuidedQuestion/PreviewSection";
 import {
     RADAR_STEP_IDS,
     initialRadarStep,
-    isFinishStep,
     nextRadarStepAfterOrigin,
     nextRadarStepAfterRadius,
     radarPrompt,
     radarStepLabels,
-    type FinishStepId,
     type RadarStepId,
 } from "../GuidedQuestion/steps";
 import { formatRemainingPercent } from "../RemainingAreaBadge/RemainingAreaBadge";
@@ -82,8 +80,8 @@ export type CluePanelProps = {
     onConfirmCrosshair: () => void;
     /** Both answers measured against the current possible area, or null. */
     preview: QuestionPreview | null;
-    previewAnswer: QuestionAnswer;
-    onPreviewAnswerChange: (answer: QuestionAnswer) => void;
+    previewAnswer: QuestionAnswer | null;
+    onPreviewAnswerChange: (answer: QuestionAnswer | null) => void;
 };
 
 function locationText(status: LocationStatus, hasCenter: boolean): string {
@@ -184,7 +182,7 @@ function RadarForm(props: CluePanelProps) {
     // Correcting an awaiting question starts at its radius like a new question.
     // Editing a recorded center starts on Origin so its preserved center can be
     // confirmed or explicitly re-pinned right away.
-    const [step, setStep] = useState<RadarStepId | FinishStepId>(() =>
+    const [step, setStep] = useState<RadarStepId>(() =>
         initialRadarStep({ editing: props.editedRadar !== null })
     );
     const previousPlacing = useRef(props.isPlacingRadar);
@@ -288,6 +286,7 @@ function RadarForm(props: CluePanelProps) {
                 step={step}
                 prompt={radarPrompt}
                 onStep={setStep}
+                inline={step === "preview"}
             />
             {step === "origin" && <>
                 <p className={styles.direction} data-testid="radar-directions">
@@ -456,7 +455,7 @@ function RadarForm(props: CluePanelProps) {
                 </div>
             )}
 
-            {step === "preview" && (
+            {step === "preview" && (editing || correcting ? (
                 <PreviewSection
                     kind="radar"
                     question={previewQuestion}
@@ -478,7 +477,7 @@ function RadarForm(props: CluePanelProps) {
                                 Save changes
                             </button>
                         </div>
-                    ) : correcting ? (
+                    ) : (
                         <>
                             {props.replaceError && (
                                 <p
@@ -502,47 +501,36 @@ function RadarForm(props: CluePanelProps) {
                                 </button>
                             </div>
                         </>
-                    ) : (
-                        <div className={guided.actionRow}>
-                            <button
-                                type="button"
-                                className={`${styles.button} ${guided.action} ${guided.primary} ${guided.fill}`}
-                                disabled={!canSave}
-                                onClick={() => canSave && setStep("actions")}
-                                data-testid="guided-preview-continue"
-                            >
-                                <ActionIcon name="next" />
-                                Continue
-                            </button>
-                        </div>
                     )}
                 </PreviewSection>
-            )}
-
-            {!editing && !correcting && isFinishStep(step) && (
+            ) : (
                 <FinalizeFlow
-                    step={step}
-                    onStep={setStep}
+                    kind="radar"
                     handoff={props.handoff}
                     question={previewQuestion}
                     answer={props.previewAnswer}
-                    options={{
-                        keep: ["Inside", "radar-save-inside"],
-                        exclude: ["Outside", "radar-save-outside"],
-                    }}
                     preview={props.preview}
                     disabled={!canSave}
                     onAnswerChange={props.onPreviewAnswerChange}
                     onRecord={save}
-                    saveLater={{
-                        testId: "radar-save-pending",
-                        disabled: !canSave,
-                        onClick: () => canSave && props.onSetAsideRadar(),
-                    }}
+                    recordTestId={(answer) =>
+                        answer === "keep" ? "radar-save-inside" : "radar-save-outside"}
                 />
-            )}
+            ))}
 
-            <div className={styles.footer}>
+            <div className={`${styles.footer} ${guided.actionFooter}`}>
+                {step === "preview" && !editing && !correcting && (
+                    <button
+                        type="button"
+                        className={`${styles.button} ${guided.action}`}
+                        disabled={!canSave}
+                        onClick={() => canSave && props.onSetAsideRadar()}
+                        data-testid="radar-save-pending"
+                    >
+                        <ActionIcon name="clock" />
+                        Save for later
+                    </button>
+                )}
                 {editing ? (
                     <button
                         type="button"

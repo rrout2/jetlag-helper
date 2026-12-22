@@ -1,14 +1,15 @@
 import { GuidedStep } from "../GuidedStep";
-import type { FinishStepId } from "./steps";
 import { describeGuidedTrail } from "./trailHeader.ts";
 
 export type GuidedTrailHeaderProps<Id extends string> = {
     stepIds: readonly Id[];
     labels: readonly string[];
-    step: Id | FinishStepId;
+    step: Id;
     /** The panel's prompt for its own setup steps. */
     prompt: (step: Id) => string;
-    onStep: (step: Id | FinishStepId) => void;
+    onStep: (step: Id) => void;
+    /** Tiny phones keep the trail and prompt in one row. */
+    inline?: boolean;
 };
 
 /**
@@ -21,11 +22,12 @@ export default function GuidedTrailHeader<Id extends string>({
     step,
     prompt,
     onStep,
+    inline = false,
 }: GuidedTrailHeaderProps<Id>) {
     const trail = describeGuidedTrail({ stepIds, labels, step, prompt });
     return (
         <GuidedStep
-            branching={trail.branching}
+            inline={inline}
             steps={trail.steps}
             current={trail.current}
             onStep={(index) => {

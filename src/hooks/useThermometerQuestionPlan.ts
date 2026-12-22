@@ -23,7 +23,7 @@ type ThermometerQuestionPlanInput = {
     target: string;
     error: string | null;
     placing: boolean;
-    previewAnswer: QuestionAnswer;
+    previewAnswer: QuestionAnswer | null;
     /** The confirmed live walk, which owns its endpoints until cleared. */
     activeWalk: ActiveWalk | null;
     editingClueId: string | null;
@@ -96,9 +96,10 @@ export function useThermometerQuestionPlan({
         if (!question || !playableArea) return null;
         return previewQuestionOutcomes(question, previewClues, playableArea);
     }, [question, playableArea, previewClues]);
-    const outcomeArea = panelView === "thermometer" && outcomes
-        ? outcomes[previewAnswer].area
-        : null;
+    const outcomeArea =
+        panelView === "thermometer" && outcomes && previewAnswer !== null
+            ? outcomes[previewAnswer].area
+            : null;
     const panelError = error ??
         (coincident ? "Start and finish must be different points." : null);
     const canStartWalk = activeWalk === null &&

@@ -30,33 +30,34 @@ test("phone guided prompt rows keep breathing room above the first action", { ti
             );
             await page.getByTestId("radar-confirm-center").click();
             await page.locator('[data-testid="radar-form"][data-guided-step="preview"]').waitFor();
-            await page.getByTestId("guided-preview-continue").click();
-            await page.getByTestId("guided-actions").waitFor();
+            await page.getByTestId("guided-finalize-radar").waitFor();
 
             const layout = await page.evaluate(() => {
-                const back = document.querySelector<HTMLElement>(
-                    'button[aria-label^="Back to "]'
+                const guide = document.querySelector<HTMLElement>(
+                    '[data-testid="radar-form"] > div:first-child'
                 )?.getBoundingClientRect();
-                const share = document.querySelector<HTMLElement>(
-                    '[data-testid="guided-open-share"]'
+                const surface = document.querySelector<HTMLElement>(
+                    '[data-testid="guided-finalize-radar"]'
                 )?.getBoundingClientRect();
                 const root = document.querySelector<HTMLElement>(
-                    '[data-testid="guided-actions"]'
+                    '[data-testid="radar-form"]'
                 );
                 const body = root?.parentElement;
-                if (!back || !share || !body) throw new Error("Missing guided actions layout");
+                if (!guide || !surface || !body) {
+                    throw new Error("Missing guided preview layout");
+                }
                 return {
-                    gap: share.top - back.bottom,
+                    gap: surface.top - guide.bottom,
                     overflow: body.scrollHeight - body.clientHeight,
                 };
             });
             assert.ok(
                 Math.abs(layout.gap - 8) <= 0.5,
-                `${size}: prompt row and first action keep an 8px gap (got ${layout.gap.toFixed(2)}px)`
+                `${size}: prompt row and preview surface keep an 8px gap (got ${layout.gap.toFixed(2)}px)`
             );
             assert.ok(
                 layout.overflow <= 1,
-                `${size}: guided actions stay inside the sheet (${layout.overflow}px overflow)`
+                `${size}: guided preview stays inside the sheet (${layout.overflow}px overflow)`
             );
         } finally {
             await device.context.close();

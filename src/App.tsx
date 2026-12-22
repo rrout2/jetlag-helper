@@ -378,9 +378,12 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
             : null,
         [matching.question, playableArea, previewClues]
     );
-    const matchingOutcomeArea = panelView === "matching" && matchingOutcomes
-        ? matchingOutcomes[matchingPreviewAnswer].area
-        : null;
+    const matchingOutcomeArea =
+        panelView === "matching" &&
+        matchingOutcomes &&
+        matchingPreviewAnswer !== null
+            ? matchingOutcomes[matchingPreviewAnswer].area
+            : null;
 
     const editingThermometer = editingClue?.kind === "thermometer" ? editingClue : null;
     const {
@@ -1017,6 +1020,7 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
         patch({
             matchingAnchor: point,
             matchingChosenKey: null,
+            matchingPreviewAnswer: null,
             isPlacingMatching: false,
         });
     }
@@ -1025,7 +1029,7 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
         patch({
             matchingCategory: isLandmarkLayer(category) ? category : null,
             matchingChosenKey: null,
-            matchingPreviewAnswer: "keep",
+            matchingPreviewAnswer: null,
         });
     }
 
@@ -1041,6 +1045,7 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
         update((current) => ({
             matchingAnchor: current.matchingAnchor ?? point,
             matchingChosenKey: candidate.sourceKey,
+            matchingPreviewAnswer: null,
             isPlacingMatching: false,
         }));
     }
@@ -1124,6 +1129,7 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
             // leaving the question.
             patch({
                 matchingChosenKey: landmarkSourceKey(layer, point),
+                matchingPreviewAnswer: null,
                 isPlacingMatching: false,
             });
         }
@@ -1818,7 +1824,10 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
                                         selection={matching.selection}
                                         anchor={matchingAnchor}
                                         isOverridden={matching.isOverridden}
-                                        onUseNearest={() => patch({ matchingChosenKey: null })}
+                                        onUseNearest={() => patch({
+                                            matchingChosenKey: null,
+                                            matchingPreviewAnswer: null,
+                                        })}
                                         locationStatus={matchingLocationStatus}
                                         isPlacing={isPlacingMatching}
                                         onPlacementChange={setMatchingPointPlacement}

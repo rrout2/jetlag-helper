@@ -11,13 +11,11 @@ import PreviewSection from "../GuidedQuestion/PreviewSection";
 import {
     MATCHING_STEP_IDS,
     initialMatchingStep,
-    isFinishStep,
     matchingPrompt,
     matchingSelectionAutoAdvances,
     matchingStepLabels,
     nextMatchingStepAfterCategory,
     nextMatchingStepAfterSelection,
-    type FinishStepId,
     type MatchingStepId,
 } from "../GuidedQuestion/steps";
 import MatchingCategorySearch from "./MatchingCategorySearch";
@@ -41,8 +39,8 @@ export type MatchingPanelProps = {
     onConfirmCrosshair: () => void;
     /** Both answers measured against the current possible area, or null. */
     preview: QuestionPreview | null;
-    previewAnswer: QuestionAnswer;
-    onPreviewAnswerChange: (answer: QuestionAnswer) => void;
+    previewAnswer: QuestionAnswer | null;
+    onPreviewAnswerChange: (answer: QuestionAnswer | null) => void;
     onSave: (answer: Clue["answer"]) => void;
     onSetAside: () => void;
     /** Leave the question without recording it. */
@@ -126,9 +124,7 @@ export default function MatchingPanel({
     onSaveEdits,
     onCancelEdit,
 }: MatchingPanelProps) {
-    const [step, setStep] = useState<MatchingStepId | FinishStepId>(
-        initialMatchingStep
-    );
+    const [step, setStep] = useState<MatchingStepId>(initialMatchingStep);
     const previousPlacing = useRef(isPlacing);
     const previousAnchor = useRef(anchor);
     const previousCategory = useRef(category);
@@ -148,7 +144,7 @@ export default function MatchingPanel({
         previousCategory.current = category;
         previousSelection.current = selectionKey;
 
-        const advances = !isFinishStep(step) && matchingSelectionAutoAdvances({
+        const advances = matchingSelectionAutoAdvances({
             step,
             wasPlacing,
             isPlacing,
@@ -214,6 +210,7 @@ export default function MatchingPanel({
                 step={step}
                 prompt={(currentStep) => matchingPrompt(currentStep, isDistrict)}
                 onStep={setStep}
+                inline={step === "preview"}
             />
             {step === "selection" && <>
                 <p className={styles.direction} data-testid="matching-directions">
@@ -344,7 +341,7 @@ export default function MatchingPanel({
                 </div>
             )}
 
-            {step === "preview" && (
+            {step === "preview" && (editing || correctingPending ? (
                 <PreviewSection
                     kind="matching"
                     question={previewQuestion}
@@ -375,7 +372,7 @@ export default function MatchingPanel({
                                 Save changes
                             </button>
                         </div>
-                    ) : correctingPending ? (
+                    ) : (
                         <div className={guided.actionRow}>
                             <button
                                 type="button"
@@ -388,47 +385,36 @@ export default function MatchingPanel({
                                 Replace question
                             </button>
                         </div>
-                    ) : (
-                        <div className={guided.actionRow}>
-                            <button
-                                type="button"
-                                className={`${styles.button} ${guided.action} ${guided.primary} ${guided.fill}`}
-                                disabled={!canSave}
-                                onClick={() => canSave && setStep("actions")}
-                                data-testid="guided-preview-continue"
-                            >
-                                <ActionIcon name="next" />
-                                Continue
-                            </button>
-                        </div>
                     )}
                 </PreviewSection>
-            )}
-
-            {!editing && !correctingPending && isFinishStep(step) && (
+            ) : (
                 <FinalizeFlow
-                    step={step}
-                    onStep={setStep}
+                    kind="matching"
                     handoff={handoff}
                     question={previewQuestion}
                     answer={previewAnswer}
-                    options={{
-                        keep: ["Same", "matching-save-keep"],
-                        exclude: ["Different", "matching-save-exclude"],
-                    }}
-                    preview={preview}
+                    preview={preview && selection ? preview : null}
                     disabled={!canSave}
                     onAnswerChange={onPreviewAnswerChange}
                     onRecord={onSave}
-                    saveLater={{
-                        testId: "matching-save-pending",
-                        disabled: !canSave,
-                        onClick: onSetAside,
-                    }}
+                    recordTestId={(answer) =>
+                        answer === "keep" ? "matching-save-keep" : "matching-save-exclude"}
                 />
-            )}
+            ))}
 
-            <div className={styles.footer}>
+            <div className={`${styles.footer} ${guided.actionFooter}`}>
+                {step === "preview" && !editing && !correctingPending && (
+                    <button
+                        type="button"
+                        className={`${styles.button} ${guided.action}`}
+                        disabled={!canSave}
+                        onClick={onSetAside}
+                        data-testid="matching-save-pending"
+                    >
+                        <ActionIcon name="clock" />
+                        Save for later
+                    </button>
+                )}
                 <button
                     type="button"
                     className={styles.cancelDraft}

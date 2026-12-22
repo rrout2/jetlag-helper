@@ -446,17 +446,17 @@ test("Thermometer manual journey pins progress, distance validation, endpoints, 
         );
         assert.equal(
             await page.getByTestId("thermometer-preview-keep").getAttribute("aria-pressed"),
-            "true"
+            "false"
         );
         assert.equal(
             await page.getByTestId("thermometer-preview-exclude").getAttribute("aria-pressed"),
             "false"
         );
-        assert.equal(
+        assert.match(
             await page.getByTestId("thermometer-preview-note").innerText(),
-            "Tap an outcome to preview it."
+            /expand its map effect/i
         );
-        assert.equal(await page.getByTestId("guided-preview-continue").isEnabled(), true);
+        assert.equal(await page.getByTestId("guided-preview-continue").count(), 0);
         assert.equal(await page.getByTestId("guided-actions").count(), 0);
         assert.equal(await page.getByTestId("record-manually").count(), 0);
         assert.equal(await page.getByTestId("text-handoff-share").count(), 0);
@@ -528,37 +528,39 @@ test("Thermometer finalization shares a question or records Colder with the prev
         await openThermometerManualPreview(page, 1);
         const questionText = "Is the Hider closer to the finish than the start?";
         assert.match(await page.getByTestId("thermometer-panel").innerText(), new RegExp(questionText.replace("?", "\\?")));
-        await page.getByTestId("guided-preview-continue").click();
-        await advance(page);
-        await waitStep(page, "actions");
-
-        await page.getByTestId("guided-actions").waitFor();
-        assert.equal(await page.getByTestId("thermometer-outcomes").count(), 0);
-        assert.equal(await page.locator(`${THERMO} ol[aria-label="Progress"]`).count(), 0);
-        assert.match(await page.locator(`${THERMO} h3`).innerText(), /Choose an action/);
-        assert.equal(
-            await page.getByRole("button", { name: "Back to Preview", exact: true }).count(),
-            1
-        );
-        assert.match(await page.getByTestId("guided-open-share").innerText(), /Share question/);
-        assert.match(await page.getByTestId("record-manually").innerText(), /Record answer myself/);
+        assert.equal(await page.getByTestId("thermometer-preview-keep").getAttribute("aria-pressed"), "false");
+        assert.equal(await page.getByTestId("thermometer-preview-exclude").getAttribute("aria-pressed"), "false");
+        assert.equal(await page.getByTestId("guided-preview-continue").count(), 0);
+        assert.equal(await page.getByTestId("guided-actions").count(), 0);
+        assert.equal(await page.getByTestId("record-manually").count(), 0);
+        assert.equal(await page.getByTestId("text-handoff-share").count(), 0);
+        assert.match(await page.getByTestId("guided-share-toggle").innerText(), /Share question/i);
         assert.match(await page.getByTestId("thermometer-set-aside").innerText(), /Save for later/);
         assert.equal(await page.getByTestId("thermometer-set-aside").isEnabled(), true);
         assert.equal(await page.getByTestId("thermometer-discard-draft").innerText(), "Discard draft");
         assert.equal((await storedGame(page)).clues.length, 0);
 
-        await page.getByTestId("guided-open-share").click();
+        await page.getByTestId("thermometer-preview-keep").click();
         await advance(page);
-        await waitStep(page, "share");
+        assert.equal(await page.getByTestId("thermometer-preview-keep").getAttribute("aria-pressed"), "true");
+        assert.match(
+            await page.getByTestId("thermometer-preview-detail").innerText(),
+            /of the city remains[\s\S]*eliminated/i
+        );
+
+        await page.getByTestId("guided-share-toggle").click();
+        await advance(page);
+        assert.equal(await page.getByTestId("guided-share-toggle").getAttribute("aria-expanded"), "true");
+        assert.equal(await page.getByTestId("thermometer-preview-keep").getAttribute("aria-pressed"), "false");
+        assert.equal(await page.getByTestId("thermometer-save-hotter").count(), 0);
         await page.getByTestId("guided-share").waitFor();
         assert.match(
-            await page.getByTestId("guided-share").innerText(),
+            await page.locator(THERMO).innerText(),
             new RegExp(questionText.replace("?", "\\?"))
         );
-        assert.match(await page.locator(`${THERMO} h3`).innerText(), /Share question/);
-        assert.equal(
-            await page.getByRole("button", { name: "Back to Action", exact: true }).count(),
-            1
+        assert.match(
+            await page.getByTestId("guided-share").innerText(),
+            /Share question/
         );
         await waitEnabled(page, "text-handoff-share");
         await waitEnabled(page, "text-handoff-copy");
@@ -590,49 +592,22 @@ test("Thermometer finalization shares a question or records Colder with the prev
         const excludeShare = (
             await page.getByTestId("thermometer-preview-exclude").locator("strong").innerText()
         ).trim();
-        assert.match(excludeShare, /remains$/);
-        await page.getByTestId("guided-preview-continue").click();
+        assert.match(excludeShare, /%$/);
+        assert.equal(await page.getByTestId("thermometer-save-colder").count(), 0);
+        await page.getByTestId("thermometer-preview-exclude").click();
         await advance(page);
-        await waitStep(page, "actions");
-        await page.getByTestId("record-manually").click();
-        await advance(page);
-        await waitStep(page, "manual");
-
-        await page.getByTestId("guided-manual").waitFor();
+        assert.equal(await page.getByTestId("thermometer-preview-exclude").getAttribute("aria-pressed"), "true");
+        assert.equal(await page.getByTestId("thermometer-preview-keep").getAttribute("aria-pressed"), "false");
         assert.match(
-            await page.getByTestId("guided-manual").innerText(),
+            await page.getByTestId("thermometer-preview-detail").innerText(),
+            /Preview · “Colder”[\s\S]*of the city remains[\s\S]*eliminated/i
+        );
+        assert.match(
+            await page.locator(THERMO).innerText(),
             new RegExp(questionText.replace("?", "\\?"))
         );
-        assert.equal(
-            await page.getByRole("button", { name: "Back to Action", exact: true }).count(),
-            1
-        );
-        assert.match(await page.getByTestId("guided-manual-keep").innerText(), /^Hotter$/i);
-        assert.match(await page.getByTestId("guided-manual-exclude").innerText(), /^Colder$/i);
-        assert.equal(await page.getByTestId("guided-confirm").count(), 0);
-        assert.equal(await page.getByTestId("thermometer-save-colder").count(), 0);
-
-        await page.getByTestId("guided-manual-exclude").click();
-        await advance(page);
-        await waitStep(page, "confirm");
-        await page.getByTestId("guided-confirm").waitFor();
-        assert.match(await page.locator(`${THERMO} h3`).innerText(), /Confirm the answer/);
-        assert.equal(
-            await page.getByRole("button", { name: "Back to Answer", exact: true }).count(),
-            1
-        );
-        assert.equal(await page.getByTestId("guided-confirm-answer").innerText(), "Colder");
-        assert.match(
-            await page.getByTestId("guided-confirm-impact").innerText(),
-            /Map effect[\s\S]*remains/i
-        );
-        assert.equal(
-            (await page.getByTestId("guided-confirm-impact").innerText()).includes(excludeShare),
-            true,
-            "impact summary shows the previewed Colder share"
-        );
         const record = page.getByTestId("thermometer-save-colder");
-        assert.match(await record.innerText(), /Record answer · Colder/);
+        assert.match(await record.innerText(), /Record as Hider/);
         assert.equal(await record.isEnabled(), true);
         assert.equal((await storedGame(page)).clues.length, 0);
         assert.notEqual(await storedDraft(page), null);
@@ -883,7 +858,7 @@ test("Thermometer live walk preserves progress, explicit confirmation, adjustmen
         assert.equal(await page.getByTestId("thermometer-adjust-finish").isVisible(), true);
         assert.equal(await page.getByTestId("thermometer-cancel-walk").innerText(), "Cancel walk");
         assert.equal(await page.getByTestId("thermometer-preview-keep").isVisible(), true);
-        assert.equal(await page.getByTestId("guided-preview-continue").isEnabled(), true);
+        assert.equal(await page.getByTestId("thermometer-set-aside").isEnabled(), true);
 
         // Adjusting the finish drops confirmation and makes the point manual.
         await page.getByTestId("thermometer-adjust-finish").click();
@@ -928,9 +903,6 @@ test("Thermometer live walk preserves progress, explicit confirmation, adjustmen
         assert.equal(await page.getByTestId("draft-banner").count(), 0);
 
         // Set-aside is offered for the confirmed walk; Cancel walk removes the walk.
-        await page.getByTestId("guided-preview-continue").click();
-        await advance(page);
-        await waitStep(page, "actions");
         assert.equal(await page.getByTestId("thermometer-set-aside").isEnabled(), true);
         await page.getByTestId("thermometer-cancel-walk").click();
         await advance(page);
@@ -945,7 +917,7 @@ test("Thermometer live walk preserves progress, explicit confirmation, adjustmen
     }
 });
 
-test("Thermometer preview distinguishes editing a clue, correcting a pending question, and continuing", { timeout: 90_000 }, async () => {
+test("Thermometer preview distinguishes editing a clue, correcting a pending question, and finalizing", { timeout: 90_000 }, async () => {
     const device = await launchPage({
         viewport: { width: 800, height: 600 },
         geolocation: { mode: "fixed", point: CENTER },
@@ -954,15 +926,9 @@ test("Thermometer preview distinguishes editing a clue, correcting a pending que
     try {
         await advance(page);
         await openThermometerManualPreview(page, 1);
-        await page.getByTestId("guided-preview-continue").click();
+        await page.getByTestId("thermometer-preview-keep").click();
         await advance(page);
-        await waitStep(page, "actions");
-        await page.getByTestId("record-manually").click();
-        await advance(page);
-        await waitStep(page, "manual");
-        await page.getByTestId("guided-manual-keep").click();
-        await advance(page);
-        await waitStep(page, "confirm");
+        await waitEnabled(page, "thermometer-save-hotter");
         await page.getByTestId("thermometer-save-hotter").click();
         await advance(page);
         await page.getByTestId("answer-summary").waitFor();
@@ -1033,9 +999,7 @@ test("Thermometer preview distinguishes editing a clue, correcting a pending que
 
         // A pending Thermometer question opens correction with Replace and Cancel correction.
         await openThermometerManualPreview(page, 1);
-        await page.getByTestId("guided-preview-continue").click();
-        await advance(page);
-        await waitStep(page, "actions");
+        await waitEnabled(page, "thermometer-set-aside");
         await page.getByTestId("thermometer-set-aside").click();
         await advance(page);
         await waitStepDetached(page);

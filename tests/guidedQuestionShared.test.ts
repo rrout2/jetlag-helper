@@ -11,7 +11,6 @@ import {
     matchingStepLabels,
     radarPrompt,
     radarStepLabels,
-    type FinishStepId,
 } from "../src/components/GuidedQuestion/steps.ts";
 import {
     describeGuidedTrail,
@@ -53,7 +52,6 @@ test("guided trail header exposes setup steps, current index and panel prompt", 
         prompt: radarPrompt,
     });
 
-    assert.equal(trail.branching, false);
     assert.deepEqual(trail.steps, ["Radius", "Origin", "Preview"]);
     assert.equal(trail.current, 0);
     assert.equal(trail.prompt, "Choose a radius");
@@ -62,57 +60,25 @@ test("guided trail header exposes setup steps, current index and panel prompt", 
     assert.equal(trail.stepAt(3), undefined);
 });
 
-test("guided trail header maps finish steps to shared finish labels and prompts", () => {
-    const branchSteps: Array<[FinishStepId, string[], string]> = [
-        ["actions", ["Action"], "Choose an action"],
-        ["share", ["Action", "Share"], "Share question"],
-        ["manual", ["Action", "Answer"], "Choose the answer"],
-        ["confirm", ["Action", "Answer", "Confirm"], "Confirm the answer"],
-    ];
-
-    for (const [step, finishLabels, finishPrompt] of branchSteps) {
-        const trail = describeGuidedTrail({
-            stepIds: RADAR_STEP_IDS,
-            labels: radarStepLabels(),
-            step,
-            prompt: radarPrompt,
-        });
-
-        assert.equal(trail.branching, true, `${step} is branching`);
-        assert.deepEqual(trail.steps, ["Radius", "Origin", "Preview", ...finishLabels]);
-        assert.equal(trail.current, RADAR_STEP_IDS.length + finishLabels.length - 1);
-        assert.equal(trail.prompt, finishPrompt);
-        assert.equal(trail.stepAt(0), "radius");
-        assert.equal(trail.stepAt(RADAR_STEP_IDS.length), "actions");
-        assert.equal(trail.stepAt(trail.current), step);
-        assert.equal(trail.stepAt(trail.current + 1), undefined);
-    }
-});
-
-test("finish steps use the shared prompt without calling the panel prompt", () => {
+test("guided trail ends at Preview now that finalization stays on one surface", () => {
     const calls: string[] = [];
     const trail = describeGuidedTrail({
         stepIds: MATCHING_STEP_IDS,
         labels: matchingStepLabels(true),
-        step: "manual",
+        step: "preview",
         prompt: (step) => {
             calls.push(step);
             return matchingPrompt(step, true);
         },
     });
 
-    assert.equal(trail.prompt, "Choose the answer");
-    assert.deepEqual(calls, []);
-    assert.deepEqual(trail.steps, [
-        "Category",
-        "District",
-        "Preview",
-        "Action",
-        "Answer",
-    ]);
+    assert.equal(trail.prompt, "Preview question");
+    assert.deepEqual(calls, ["preview"]);
+    assert.deepEqual(trail.steps, ["Category", "District", "Preview"]);
+    assert.equal(trail.current, 2);
     assert.equal(trail.stepAt(1), "selection");
-    assert.equal(trail.stepAt(3), "actions");
-    assert.equal(trail.stepAt(4), "manual");
+    assert.equal(trail.stepAt(2), "preview");
+    assert.equal(trail.stepAt(3), undefined);
 });
 
 test("radar preview outcomes use answer-kind words, shares and test ids", () => {
@@ -128,14 +94,20 @@ test("radar preview outcomes use answer-kind words, shares and test ids", () => 
         {
             answer: "keep",
             label: "Inside",
+            reply: "Yes, inside",
             share: "50% remains",
+            percent: "50%",
+            meter: 0.5,
             testId: "radar-preview-keep",
             pressed: true,
         },
         {
             answer: "exclude",
             label: "Outside",
+            reply: "No, outside",
             share: "4.6% remains",
+            percent: "4.6%",
+            meter: 0.046,
             testId: "radar-preview-exclude",
             pressed: false,
         },
@@ -151,22 +123,31 @@ test("matching and thermometer previews derive their words and test ids", () => 
     assert.equal(matching.groupTestId, "matching-outcomes");
     assert.equal(matching.noteTestId, "matching-preview-note");
     assert.deepEqual(
-        matching.options.map(({ label, share, testId, pressed }) => ({
+        matching.options.map(({ label, reply, share, percent, meter, testId, pressed }) => ({
             label,
+            reply,
             share,
+            percent,
+            meter,
             testId,
             pressed,
         })),
         [
             {
                 label: "Same",
+                reply: "Yes, same",
                 share: "25% remains",
+                percent: "25%",
+                meter: 0.25,
                 testId: "matching-preview-keep",
                 pressed: false,
             },
             {
                 label: "Different",
+                reply: "No, different",
                 share: "—",
+                percent: "—",
+                meter: 0,
                 testId: "matching-preview-exclude",
                 pressed: true,
             },
@@ -181,23 +162,28 @@ test("matching and thermometer previews derive their words and test ids", () => 
     assert.equal(thermometer.groupTestId, "thermometer-outcomes");
     assert.equal(thermometer.noteTestId, "thermometer-preview-note");
     assert.deepEqual(
-        thermometer.options.map(({ label, testId, pressed }) => ({
+        thermometer.options.map(({ label, reply, percent, testId, pressed }) => ({
             label,
+            reply,
+            percent,
             testId,
             pressed,
         })),
         [
             {
                 label: "Hotter",
+                reply: "Hotter",
+                percent: "1.0%",
                 testId: "thermometer-preview-keep",
                 pressed: true,
             },
             {
                 label: "Colder",
+                reply: "Colder",
+                percent: "99%",
                 testId: "thermometer-preview-exclude",
                 pressed: false,
             },
         ]
     );
 });
-

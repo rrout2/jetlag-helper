@@ -351,7 +351,6 @@ async function panelView(page: Page): Promise<string | null> {
 const RADAR_FORM = '[data-testid="radar-form"]';
 const MATCHING_PANEL = '[data-testid="matching-panel"]';
 const THERMOMETER_PANEL = '[data-testid="thermometer-panel"]';
-const FINISH_STEPS = ["actions", "share", "manual", "confirm"];
 
 async function guidedStep(page: Page, rootSelector: string): Promise<string | null> {
     if (!(await page.locator(rootSelector).count())) return null;
@@ -389,46 +388,19 @@ async function backToGuidedStep(
     targetStep: string,
     targetLabel: string
 ) {
-    for (let attempt = 0; attempt < 10; attempt++) {
-        const step = await guidedStep(page, rootSelector);
-        if (step === targetStep) return;
-        if (step && FINISH_STEPS.includes(step)) {
-            const back = page.locator(`${rootSelector} button[aria-label^="Back to "]`);
-            if (await back.count()) {
-                await back.first().click();
-                await waitGuidedStepChange(page, rootSelector, step);
-                continue;
-            }
-        }
-        const edit = page.locator(
-            `${rootSelector} button[aria-label="Edit ${targetLabel}"]`
-        );
-        if (await edit.count()) {
-            await edit.first().click();
-            await waitGuidedStep(page, rootSelector, targetStep);
-            return;
-        }
-        throw new Error(
-            `Cannot return ${rootSelector} from ${step} to ${targetStep}.`
-        );
+    const step = await guidedStep(page, rootSelector);
+    if (step === targetStep) return;
+    const edit = page.locator(
+        `${rootSelector} button[aria-label="Edit ${targetLabel}"]`
+    );
+    if (await edit.count()) {
+        await edit.first().click();
+        await waitGuidedStep(page, rootSelector, targetStep);
+        return;
     }
-    throw new Error(`Could not return ${rootSelector} to ${targetStep}.`);
-}
-
-async function returnToPreview(
-    page: Page,
-    rootSelector: string
-) {
-    for (let attempt = 0; attempt < 8; attempt++) {
-        const step = await guidedStep(page, rootSelector);
-        if (step === "preview") return;
-        if (!step || !FINISH_STEPS.includes(step)) return;
-        const back = page.locator(`${rootSelector} button[aria-label^="Back to "]`);
-        if (!(await back.count())) break;
-        await back.first().click();
-        await waitGuidedStepChange(page, rootSelector, step);
-    }
-    throw new Error(`Could not return ${rootSelector} to preview.`);
+    throw new Error(
+        `Cannot return ${rootSelector} from ${step} to ${targetStep}.`
+    );
 }
 
 async function settleDraftPrompt(page: Page) {
@@ -543,10 +515,6 @@ async function ensureRadarPreview(page: Page) {
     if ((await panelView(page)) !== "radar") await openView(page, "radar");
     let step = await guidedStep(page, RADAR_FORM);
     if (!step) throw new Error("Radar form is not open.");
-    if (FINISH_STEPS.includes(step)) {
-        await returnToPreview(page, RADAR_FORM);
-        step = "preview";
-    }
     if (step === "radius") {
         await clickWhenEnabled(page, "radar-radius-continue");
         await waitGuidedStep(page, RADAR_FORM, "origin");
@@ -594,15 +562,27 @@ async function finishQuestionFromPreview(
     await page
         .locator(`${rootSelector}[data-guided-step="preview"]`)
         .waitFor();
-    await clickWhenEnabled(page, "guided-preview-continue");
-    await waitGuidedStep(page, rootSelector, "actions");
-    await page.getByTestId("record-manually").click();
-    await waitGuidedStep(page, rootSelector, "manual");
-    await page.getByTestId(`guided-manual-${answer}`).click();
-    await waitGuidedStep(page, rootSelector, "confirm");
+    const kind = rootSelector === RADAR_FORM
+        ? "radar"
+        : rootSelector === MATCHING_PANEL
+            ? "matching"
+            : "thermometer";
+    await selectPreviewCard(page, kind, answer);
     await clickWhenEnabled(page, saveTestId);
     await page.getByTestId("answer-summary").waitFor();
     await page.locator(PANEL).waitFor({ state: "detached" });
+}
+
+async function selectPreviewCard(
+    page: Page,
+    kind: "radar" | "matching" | "thermometer",
+    answer: "keep" | "exclude"
+) {
+    const card = page.getByTestId(`${kind}-preview-${answer}`);
+    await card.waitFor();
+    if ((await card.getAttribute("aria-pressed")) !== "true") {
+        await card.click();
+    }
 }
 
 async function addRadar(
@@ -807,7 +787,7 @@ async function ensureMatchingSelection(page: Page) {
     if ((await panelView(page)) !== "matching") await openViewNamed(page, "matching");
     const step = await guidedStep(page, MATCHING_PANEL);
     if (step === "selection" || step === "category") return;
-    if (step === "preview" || (step && FINISH_STEPS.includes(step))) {
+    if (step === "preview") {
         const isDistrict = (await page.locator(MATCHING_PANEL).getAttribute("data-district")) === "true";
         await backToGuidedStep(
             page,
@@ -822,10 +802,6 @@ async function ensureMatchingPreview(page: Page) {
     if ((await panelView(page)) !== "matching") await openViewNamed(page, "matching");
     let step = await guidedStep(page, MATCHING_PANEL);
     if (!step) throw new Error("Matching panel is not open.");
-    if (FINISH_STEPS.includes(step)) {
-        await returnToPreview(page, MATCHING_PANEL);
-        step = "preview";
-    }
     if (step === "preview") return;
     if (step === "selection") {
         await clickWhenEnabled(page, "matching-confirm-selection");
@@ -839,10 +815,6 @@ async function ensureThermometerPreview(page: Page) {
     if ((await panelView(page)) !== "thermometer") await openViewNamed(page, "thermometer");
     let step = await guidedStep(page, THERMOMETER_PANEL);
     if (!step) throw new Error("Thermometer panel is not open.");
-    if (FINISH_STEPS.includes(step)) {
-        await returnToPreview(page, THERMOMETER_PANEL);
-        step = "preview";
-    }
     if (step === "preview") return;
     if (step === "distance") {
         await clickWhenEnabled(page, "thermometer-distance-continue");
@@ -998,11 +970,7 @@ async function clearLandmarks(page: Page) {
 async function askMatchingCategory(page: Page, category: number) {
     if ((await panelView(page)) !== "matching") await openViewNamed(page, "matching");
     const step = await guidedStep(page, MATCHING_PANEL);
-    if (step === "category") {
-        // Already on the picker.
-    } else if (step && FINISH_STEPS.includes(step)) {
-        await backToGuidedStep(page, MATCHING_PANEL, "category", "Category");
-    } else if (step !== "category") {
+    if (step !== "category") {
         await backToGuidedStep(page, MATCHING_PANEL, "category", "Category");
     }
     await waitGuidedStep(page, MATCHING_PANEL, "category");
@@ -1157,7 +1125,7 @@ async function matchingPickAt(page: Page, at: { x: number; y: number }) {
 async function matchingSelectPreview(page: Page, answer: "keep" | "exclude") {
     if ((await panelView(page)) !== "matching") await openViewNamed(page, "matching");
     await ensureMatchingPreview(page);
-    await page.getByTestId(`matching-preview-${answer}`).click();
+    await selectPreviewCard(page, "matching", answer);
 }
 
 async function currentMatchingSelectionName(page: Page): Promise<string> {
@@ -1622,7 +1590,7 @@ async function selectRadarPreview(
     answer: "keep" | "exclude"
 ) {
     await ensureRadarPreview(page);
-    await page.getByTestId(`radar-preview-${answer}`).click();
+    await selectPreviewCard(page, "radar", answer);
 }
 
 async function answerRadar(
@@ -1660,8 +1628,6 @@ async function savePendingRadar(
         await clickWhenEnabled(page, "radar-confirm-center");
     }
     await waitGuidedStep(page, RADAR_FORM, "preview");
-    await clickWhenEnabled(page, "guided-preview-continue");
-    await waitGuidedStep(page, RADAR_FORM, "actions");
     await clickWhenEnabled(page, "radar-save-pending");
     await page.locator(PANEL).waitFor({ state: "detached" });
     await page.getByTestId("pending-indicator").waitFor();
@@ -1679,8 +1645,6 @@ async function savePendingMatching(page: Page, category: number) {
     }
     if (step === "selection") await ensureMatchingPreview(page);
     await ensureMatchingPreview(page);
-    await clickWhenEnabled(page, "guided-preview-continue");
-    await waitGuidedStep(page, MATCHING_PANEL, "actions");
     await clickWhenEnabled(page, "matching-save-pending");
     await page.locator(PANEL).waitFor({ state: "detached" });
     await page.getByTestId("pending-indicator").waitFor();
@@ -1722,8 +1686,6 @@ async function confirmThermometerFinish(page: Page) {
 
 async function setAsideThermometer(page: Page) {
     await ensureThermometerPreview(page);
-    await clickWhenEnabled(page, "guided-preview-continue");
-    await waitGuidedStep(page, THERMOMETER_PANEL, "actions");
     await clickWhenEnabled(page, "thermometer-set-aside");
     await page.locator(PANEL).waitFor({ state: "detached" });
     await page.getByTestId("pending-indicator").waitFor();
@@ -2459,7 +2421,7 @@ export const seeker = host<
                         pin.left >= sheet.right)
             );
             const radarSave = document.querySelector<HTMLButtonElement>(
-                '[data-testid="radar-save-inside"], [data-testid="radar-save-outside"], [data-testid="guided-preview-continue"], [data-testid="radar-confirm-center"], [data-testid="radar-radius-continue"]'
+                '[data-testid="radar-save-inside"], [data-testid="radar-save-outside"], [data-testid="radar-confirm-center"], [data-testid="radar-radius-continue"]'
             );
             const isRendered = (element: Element | null) => {
                 if (!element || element.closest("[hidden]")) return false;

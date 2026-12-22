@@ -86,7 +86,7 @@ export function useThermometerWalk({
         patch({
             thermometerPlacing: null,
             thermometerError: null,
-            thermometerPreviewAnswer: "keep",
+            thermometerPreviewAnswer: null,
         });
     }
 

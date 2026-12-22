@@ -1,25 +1,15 @@
-import {
-    finishStepPrompt,
-    guidedTrail,
-    isFinishStep,
-    type FinishStepId,
-} from "./steps.ts";
+import { guidedTrail, type GuidedTrail } from "./steps.ts";
 
 export type GuidedTrailInput<Id extends string> = {
     stepIds: readonly Id[];
     labels: readonly string[];
-    step: Id | FinishStepId;
+    step: Id;
     /** The panel's prompt for its own setup steps. */
     prompt: (step: Id) => string;
 };
 
-export type GuidedTrailView<Id extends string> = {
-    /** Finish branches have no fixed step count. */
-    branching: boolean;
-    steps: string[];
-    current: number;
+export type GuidedTrailView<Id extends string> = GuidedTrail<Id> & {
     prompt: string;
-    stepAt: (index: number) => Id | FinishStepId | undefined;
 };
 
 /**
@@ -33,20 +23,8 @@ export function describeGuidedTrail<Id extends string>({
     prompt,
 }: GuidedTrailInput<Id>): GuidedTrailView<Id> {
     const trail = guidedTrail(stepIds, labels, step);
-    let branching: boolean;
-    let heading: string;
-    if (isFinishStep(step)) {
-        branching = true;
-        heading = finishStepPrompt(step);
-    } else {
-        branching = false;
-        heading = prompt(step as Id);
-    }
     return {
-        branching,
-        steps: trail.steps,
-        current: trail.current,
-        prompt: heading,
-        stepAt: trail.stepAt,
+        ...trail,
+        prompt: prompt(step),
     };
 }

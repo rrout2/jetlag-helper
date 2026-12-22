@@ -1,6 +1,7 @@
 /* Paper/ink layout for the compact guided question sheets. Shared panel
    controls keep their F primitives; this file owns step grouping, preview
-   cards and action order. Only Seeker routes render these sheets. */
+   cards, inline impact, share disclosure and action order. Only Seeker
+   routes render these sheets. */
 
 .root {
     display: flex;
@@ -17,16 +18,14 @@
 
 .section,
 .previewSection,
-.finishScreen {
+.finalizeFlow {
     display: flex;
     flex-direction: column;
     gap: var(--f-space-2);
     min-width: 0;
 }
 
-.summary,
-.root .outcomesCard,
-.root [data-testid="radar-outcomes"] {
+.summary {
     display: flex;
     flex-direction: column;
     gap: var(--f-space-1);
@@ -161,32 +160,10 @@
     flex: 1 1 120px;
 }
 
-.finishChoices {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--f-space-2);
-    min-width: 0;
-}
-
-.finishChoices > button {
-    width: 100%;
-}
-
-.answerChoices {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--f-space-2);
-    min-width: 0;
-}
-
-.answerChoice {
-    width: 100%;
-}
-
 .questionText {
     margin: 0;
     color: var(--f-ink);
-    font: 600 var(--f-type-preview) / 1.2 var(--f-font-display);
+    font: 600 var(--f-type-preview) / 1.15 var(--f-font-display);
     letter-spacing: -0.01em;
     overflow-wrap: anywhere;
 }
@@ -198,10 +175,327 @@
     margin-top: var(--f-space-1);
 }
 
+.actionFooter {
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--f-space-1);
+    min-width: 0;
+}
+
+.actionFooter > :only-child {
+    margin-inline-start: auto;
+}
+
+.actionFooter > .action {
+    flex: 0 1 auto;
+}
+
+/* Preview-led expandable cards (variant B) ------------------------------ */
+
+.eyebrow {
+    color: var(--f-ink-secondary);
+    font: 700 10px / 1.2 var(--f-font-mono);
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+}
+
+.previewCards {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--f-space-2);
+    min-width: 0;
+}
+
+.previewCard {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+    min-width: 0;
+    min-height: 88px;
+    padding: 8px 9px;
+    border: var(--f-edge-ink) solid var(--f-rule-strong);
+    border-radius: var(--f-radius-card);
+    background: var(--f-raised);
+    color: var(--f-ink);
+    font-family: var(--f-font-ui);
+    text-align: left;
+    box-shadow: var(--f-shadow-raised);
+    cursor: pointer;
+    transition:
+        border-color var(--f-motion),
+        background-color var(--f-motion),
+        transform var(--f-motion);
+}
+
+.previewCard:hover:enabled {
+    border-color: var(--f-ink);
+    background: var(--f-paper-hover);
+}
+
+.previewCard:active:enabled {
+    transform: translateY(1px);
+}
+
+.previewCard[aria-pressed="true"] {
+    border-color: var(--f-action);
+    background: var(--f-action-wash);
+    box-shadow: inset 0 -3px 0 var(--f-action), var(--f-shadow-raised);
+}
+
+.previewCardTop {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--f-space-1);
+    width: 100%;
+}
+
+.previewCardLabel {
+    color: var(--f-ink-secondary);
+    font: 700 10px / 1.2 var(--f-font-mono);
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+}
+
+.previewCardMark {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 22px;
+    height: 22px;
+    border: 1px solid var(--f-rule-strong);
+    border-radius: 50%;
+    color: var(--f-ink-secondary);
+}
+
+.previewCardMark svg {
+    width: 14px;
+    height: 14px;
+}
+
+.previewCard[aria-pressed="true"] .previewCardMark {
+    border-color: var(--f-action);
+    background: var(--f-action);
+    color: var(--f-raised);
+}
+
+.previewCardValue {
+    color: var(--f-ink);
+    font: 700 24px / 1 var(--f-font-mono);
+    letter-spacing: -0.05em;
+    font-variant-numeric: tabular-nums;
+}
+
+.previewCard[aria-pressed="true"] .previewCardValue {
+    color: var(--f-action);
+}
+
+.previewCardSub {
+    color: var(--f-ink-secondary);
+    font: 400 10.5px / 1.2 var(--f-font-ui);
+}
+
+.previewMeter {
+    display: block;
+    width: 100%;
+    height: 4px;
+    margin-top: auto;
+    overflow: hidden;
+    border-radius: 999px;
+    background: var(--f-inset);
+    box-shadow: inset 0 0 0 1px var(--f-rule);
+}
+
+.previewMeter span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--f-rule-strong);
+}
+
+.previewCard[aria-pressed="true"] .previewMeter span {
+    background: var(--f-action);
+}
+
+.previewExpand {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+    padding: 7px 8px;
+    border: 1px solid var(--f-rule);
+    border-left: 3px solid var(--f-rule-strong);
+    border-radius: 0 var(--f-radius-card) var(--f-radius-card) 0;
+    background: var(--f-paper);
+    color: var(--f-ink);
+}
+
+.previewExpand[data-open="true"] {
+    border-left-color: var(--f-action);
+    background: var(--f-action-wash);
+}
+
+.previewExpandHead {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--f-space-2);
+    min-width: 0;
+}
+
+.previewExpandCopy {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.previewExpand[data-open="true"]:has(.previewClear) .previewExpandCopy {
+    padding-inline-end: 52px;
+}
+
+.previewExpandCopy p {
+    margin: 0;
+    color: var(--f-ink-secondary);
+    font: 400 11.5px / 1.3 var(--f-font-ui);
+    overflow-wrap: anywhere;
+}
+
+.previewExpandCopy strong {
+    color: var(--f-ink);
+    font-weight: 700;
+}
+
+.previewClear {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 1px solid var(--f-rule-strong);
+    border-radius: 50%;
+    background: var(--f-raised);
+    color: var(--f-ink);
+    cursor: pointer;
+}
+
+.previewClear:hover {
+    border-color: var(--f-ink);
+    background: var(--f-paper-hover);
+}
+
+.previewClear svg {
+    width: 16px;
+    height: 16px;
+}
+
+.previewPrompt {
+    margin: 0;
+    color: var(--f-ink-secondary);
+    font: 400 11.5px / 1.3 var(--f-font-ui);
+}
+
+.previewExpand[data-open="true"] > .action {
+    flex: 0 0 auto;
+    width: 100%;
+}
+
+.previewShare {
+    border-top: 1px solid var(--f-rule);
+    min-width: 0;
+}
+
+.previewShareToggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--f-space-2);
+    width: 100%;
+    min-height: var(--seeker-touch);
+    padding: 4px 2px;
+    border: 0;
+    border-radius: var(--f-radius-control);
+    background: transparent;
+    color: var(--f-ink);
+    text-align: left;
+    cursor: pointer;
+}
+
+.previewShareToggle:hover {
+    background: var(--f-inset);
+}
+
+.previewShareSummary {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+}
+
+.previewShareMeta {
+    color: var(--f-ink-secondary);
+    font: 400 11px / 1.25 var(--f-font-ui);
+}
+
+.detailsToggle {
+    position: relative;
+    flex: none;
+    width: 26px;
+    height: 26px;
+    border: 1px solid var(--f-rule-strong);
+    border-radius: 50%;
+    background: var(--f-raised);
+    color: var(--f-ink);
+}
+
+.detailsToggle::before,
+.detailsToggle::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 10px;
+    height: 2px;
+    border-radius: 1px;
+    background: currentColor;
+    transform: translate(-50%, -50%);
+}
+
+.detailsToggle::after {
+    transform: translate(-50%, -50%) rotate(90deg);
+}
+
+.previewShareToggle[aria-expanded="true"] .detailsToggle::after {
+    display: none;
+}
+
+.previewShareBody {
+    display: flex;
+    flex-direction: column;
+    gap: var(--f-space-1);
+    padding: 0 0 2px;
+    min-width: 0;
+}
+
+.previewShareBody[hidden] {
+    display: none;
+}
+
+.previewShareBody > :global([data-testid="text-handoff"]) {
+    margin-top: 0;
+}
+
 @media (max-width: 719px) {
     :global([data-asking="true"]) .section,
     :global([data-asking="true"]) .previewSection,
-    :global([data-asking="true"]) .finishScreen {
+    :global([data-asking="true"]) .finalizeFlow {
         gap: var(--f-space-1);
     }
 
@@ -210,9 +504,7 @@
         gap: var(--f-space-1);
     }
 
-    :global([data-asking="true"]) .summary,
-    :global([data-asking="true"]) .outcomesCard,
-    :global([data-asking="true"]) [data-testid="radar-outcomes"] {
+    :global([data-asking="true"]) .summary {
         padding: var(--f-space-1) var(--f-space-2);
         gap: 2px;
     }
@@ -222,11 +514,216 @@
     }
 }
 
+@media (max-width: 719px) and (max-height: 700px) {
+    .finalizeFlow,
+    .previewSection {
+        gap: 5px;
+    }
+
+    .questionText {
+        font-size: 17px;
+        line-height: 1.12;
+    }
+
+    .previewCards {
+        gap: 6px;
+    }
+
+    .previewCard {
+        min-height: 72px;
+        gap: 1px;
+        padding: 6px 7px;
+    }
+
+    .previewCardLabel {
+        font-size: 9px;
+    }
+
+    .previewCardMark {
+        width: 18px;
+        height: 18px;
+    }
+
+    .previewCardMark svg {
+        width: 12px;
+        height: 12px;
+    }
+
+    .previewCardValue {
+        font-size: 20px;
+    }
+
+    .previewCardSub {
+        font-size: 9px;
+        line-height: 1.1;
+    }
+
+    .previewMeter {
+        height: 3px;
+    }
+
+    .previewExpand {
+        gap: 4px;
+        padding: 5px 7px;
+    }
+
+    .previewExpandCopy p {
+        font-size: 10.5px;
+        line-height: 1.2;
+    }
+
+    .previewPrompt {
+        font-size: 10.5px;
+        line-height: 1.2;
+    }
+
+    .previewShareToggle {
+        padding: 2px;
+    }
+
+    .previewShareMeta {
+        font-size: 10px;
+    }
+
+    .previewShareBody {
+        gap: 4px;
+    }
+
+    .action {
+        padding: var(--f-space-1) var(--f-space-2);
+    }
+}
+
+@media (max-width: 380px) and (max-height: 620px) {
+    .finalizeFlow,
+    .previewSection {
+        gap: 1px;
+    }
+
+    .questionText {
+        font-size: 13px;
+        line-height: 1.05;
+    }
+
+    .previewCards {
+        gap: 6px;
+    }
+
+    .previewCard {
+        min-height: 44px;
+        gap: 0;
+        padding: 2px 5px;
+    }
+
+    .previewCardTop {
+        line-height: 1;
+    }
+
+    .previewCardLabel {
+        font-size: 8px;
+    }
+
+    .previewCardMark {
+        width: 16px;
+        height: 16px;
+    }
+
+    .previewCardMark svg {
+        width: 11px;
+        height: 11px;
+    }
+
+    .previewCardValue {
+        font-size: 15px;
+        line-height: 1;
+    }
+
+    .previewCardSub {
+        font-size: 8px;
+        line-height: 1;
+    }
+
+    .previewMeter {
+        height: 2px;
+    }
+
+    .previewExpand {
+        gap: 1px;
+        padding: 0 5px;
+    }
+
+    .liveActions {
+        margin-top: 0;
+    }
+
+    .previewExpand[data-open="false"] {
+        padding: 0;
+        border: 0;
+        background: transparent;
+    }
+
+    .previewExpand[data-open="false"] .previewPrompt {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        margin: -1px;
+        padding: 0;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+        border: 0;
+    }
+
+    .previewExpandCopy {
+        gap: 0;
+    }
+
+    .previewExpand[data-open="true"] .previewExpandCopy .eyebrow {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        margin: -1px;
+        padding: 0;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+        border: 0;
+    }
+
+    .previewExpandCopy p {
+        font-size: 8.5px;
+        line-height: 1.05;
+    }
+
+    .previewClear {
+        top: 2px;
+        right: 2px;
+        width: 44px;
+        height: 44px;
+    }
+
+    .previewShareToggle {
+        padding: 2px;
+    }
+
+    .previewShareMeta {
+        font-size: 9.5px;
+    }
+
+    .eyebrow {
+        font-size: 9px;
+    }
+
+    :global([data-asking="true"]) .actionFooter {
+        padding-top: 0;
+    }
+}
+
 @media (max-height: 480px) {
     .section,
     .previewSection,
-    .finishScreen {
-        gap: var(--f-space-1);
+    .finalizeFlow {
+        gap: 2px;
     }
 
     .actionRow,
@@ -235,20 +732,92 @@
         gap: var(--f-space-1);
     }
 
-    .summary,
-    .root .outcomesCard,
-    .root [data-testid="radar-outcomes"] {
+    .summary {
         padding: var(--f-space-1) var(--f-space-2);
         gap: 2px;
     }
 
-    .root .outcomesCard,
-    .root [data-testid="radar-outcomes"] {
-        margin-top: var(--f-space-1);
+    .questionText {
+        font-size: 13px;
+        line-height: 1.1;
     }
 
-    .questionText {
-        font-size: var(--f-type-md);
+    .previewCards {
+        gap: 6px;
+    }
+
+    .previewCard {
+        min-height: 44px;
+        gap: 0;
+        padding: 2px 5px;
+    }
+
+    .previewCardTop {
+        line-height: 1;
+    }
+
+    .previewCardLabel {
+        font-size: 8px;
+    }
+
+    .previewCardMark {
+        width: 16px;
+        height: 16px;
+    }
+
+    .previewCardMark svg {
+        width: 11px;
+        height: 11px;
+    }
+
+    .previewCardValue {
+        font-size: 16px;
+        line-height: 1;
+    }
+
+    .previewCardSub {
+        font-size: 8px;
+        line-height: 1.05;
+    }
+
+    .previewMeter {
+        height: 2px;
+    }
+
+    .previewExpand {
+        gap: 2px;
+        padding: 2px 5px;
+    }
+
+    .previewExpandCopy {
+        gap: 1px;
+    }
+
+    .previewExpandCopy p {
+        font-size: 8.5px;
+        line-height: 1.08;
+    }
+
+    .previewPrompt {
+        font-size: 9px;
+        line-height: 1.1;
+    }
+
+    .previewShareToggle {
+        padding: 2px;
+    }
+
+    .previewShareMeta {
+        font-size: 9.5px;
+    }
+
+    .previewShareBody {
+        gap: 4px;
+    }
+
+    :global([data-asking="true"]) .actionFooter {
+        margin-top: 0;
+        padding-top: 0;
     }
 
     :global(html[data-surface="seeker"] [data-testid="matching-category-search-status"]:empty) {
@@ -343,9 +912,6 @@
         [data-testid="thermometer-panel"] label,
         :has(> [data-testid="radar-radius-presets"]) > span:first-child,
         :has(> [data-testid="thermometer-targets"]) > span:first-child,
-        [data-testid="radar-outcomes"] > span:first-child,
-        [data-testid="matching-outcomes"] > span:first-child,
-        [data-testid="thermometer-outcomes"] > span:first-child,
         [data-testid="thermometer-target-hint"],
         [data-testid="matching-category-search-status"]
     ) {
@@ -362,7 +928,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .action {
+    .action,
+    .previewCard {
         transition-duration: .01ms;
     }
 }

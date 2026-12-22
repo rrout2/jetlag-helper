@@ -69,7 +69,6 @@ const PANEL = '[data-testid="clue-panel-body"]';
 const RADAR_FORM = '[data-testid="radar-form"]';
 const MATCHING_PANEL = '[data-testid="matching-panel"]';
 const THERMOMETER_PANEL = '[data-testid="thermometer-panel"]';
-const FINISH_STEPS = ["actions", "share", "manual", "confirm"];
 const GPS_POINT = { latitude: 37.7749, longitude: -122.4194 };
 
 async function guidedStep(page: Page, rootSelector: string): Promise<string | null> {
@@ -102,19 +101,6 @@ async function clickWhenEnabled(page: Page, testId: string) {
     await page.getByTestId(testId).click();
 }
 
-async function backToPreview(page: Page, rootSelector: string) {
-    for (let attempt = 0; attempt < 8; attempt++) {
-        const step = await guidedStep(page, rootSelector);
-        if (step === "preview") return;
-        if (!step || !FINISH_STEPS.includes(step)) return;
-        const back = page.locator(`${rootSelector} button[aria-label^="Back to "]`);
-        if (!(await back.count())) break;
-        await back.first().click();
-        await waitGuidedStepChange(page, rootSelector, step);
-    }
-    throw new Error(`Could not return ${rootSelector} to preview.`);
-}
-
 async function chooseMatchingCategory(page: Page, category: number) {
     const button = page.locator(
         `[data-testid="matching-category"][data-category="${category}"]`
@@ -130,11 +116,7 @@ async function chooseMatchingCategory(page: Page, category: number) {
 }
 
 async function ensureMatchingSelection(page: Page, category: number) {
-    let step = await guidedStep(page, MATCHING_PANEL);
-    if (step && FINISH_STEPS.includes(step)) {
-        await backToPreview(page, MATCHING_PANEL);
-        step = await guidedStep(page, MATCHING_PANEL);
-    }
+    const step = await guidedStep(page, MATCHING_PANEL);
     if (step === "category") {
         await chooseMatchingCategory(page, category);
         return;
@@ -168,10 +150,6 @@ async function ensureRadarOrigin(page: Page) {
         return;
     }
     if (step === "origin") return;
-    if (step && FINISH_STEPS.includes(step)) {
-        await backToPreview(page, RADAR_FORM);
-        step = await guidedStep(page, RADAR_FORM);
-    }
     if (step === "preview") {
         await page.locator(`${RADAR_FORM} button[aria-label="Edit Origin"]`).click();
         await waitGuidedStep(page, RADAR_FORM, "origin");
@@ -182,10 +160,6 @@ async function ensureRadarOrigin(page: Page) {
 
 async function ensureThermometerEndpointStep(page: Page, endpoint: "start" | "finish") {
     let step = await guidedStep(page, THERMOMETER_PANEL);
-    if (step && FINISH_STEPS.includes(step)) {
-        await backToPreview(page, THERMOMETER_PANEL);
-        step = await guidedStep(page, THERMOMETER_PANEL);
-    }
     if (step === "distance") {
         await clickWhenEnabled(page, "thermometer-distance-continue");
         await waitGuidedStep(page, THERMOMETER_PANEL, "start");
@@ -260,7 +234,9 @@ async function openAskQuestion(page: Page, kind: PlacementKind) {
         // On phones the idle map dock hides while a question panel is open, so
         // return to the map before choosing another question type.
         if (currentView !== null) {
-            await page.getByTestId("clue-panel-close").click();
+            await page
+                .locator('[data-testid="clue-panel-close"], [data-testid="nav-ask"][data-control="close"]')
+                .click();
             await page.locator(PANEL).waitFor({ state: "detached" });
         }
         await page.getByTestId("nav-ask").click();
@@ -289,8 +265,6 @@ async function createPendingRadar(page: Page) {
     await page.getByTestId("radar-center-pin").waitFor();
     await clickWhenEnabled(page, "radar-confirm-center");
     await waitGuidedStep(page, RADAR_FORM, "preview");
-    await clickWhenEnabled(page, "guided-preview-continue");
-    await waitGuidedStep(page, RADAR_FORM, "actions");
     await clickWhenEnabled(page, "radar-save-pending");
     await page.locator(PANEL).waitFor({ state: "detached" });
     await page.getByTestId("pending-indicator").waitFor();

@@ -1,5 +1,6 @@
 import {
     ANSWER_OPTION_LABELS,
+    replyLabel,
     type QuestionKind,
 } from "../../utils/questionLabels.ts";
 import { formatPercent } from "../../utils/percent.ts";
@@ -10,8 +11,16 @@ import type {
 
 export type PreviewOutcomeOption = {
     answer: QuestionAnswer;
+    /** Short option word shown on the preview card. */
     label: string;
+    /** The Hider's own answer wording for the expanded preview detail. */
+    reply: string;
+    /** Share of the current possible area that survives this answer. */
     share: string;
+    /** Compact percentage shown as the card figure. */
+    percent: string;
+    /** Meter fill in the range 0..1. */
+    meter: number;
     pressed: boolean;
     testId: string;
 };
@@ -25,7 +34,7 @@ export type PreviewOutcomes = {
 export type PreviewOutcomesInput = {
     kind: QuestionKind;
     preview: QuestionPreview;
-    answer: QuestionAnswer;
+    answer: QuestionAnswer | null;
 };
 
 /**
@@ -44,12 +53,18 @@ export function describePreviewOutcomes({
         noteTestId: `${kind}-preview-note`,
         options: (["keep", "exclude"] as const).map((choice) => {
             const outcome = preview[choice];
+            const fraction = outcome.fractionOfCurrent;
+            const clamped = fraction === null
+                ? 0
+                : Math.min(1, Math.max(0, fraction));
+            const percent = fraction === null ? "—" : formatPercent(clamped);
             return {
                 answer: choice,
                 label: labels[choice],
-                share: outcome.fractionOfCurrent === null
-                    ? "—"
-                    : `${formatPercent(outcome.fractionOfCurrent)} remains`,
+                reply: replyLabel(kind, choice),
+                share: fraction === null ? "—" : `${percent} remains`,
+                percent,
+                meter: clamped,
                 testId: `${kind}-preview-${choice}`,
                 pressed: answer === choice,
             };

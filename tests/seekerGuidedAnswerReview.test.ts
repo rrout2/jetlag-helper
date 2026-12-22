@@ -60,6 +60,7 @@ async function assertNoHorizontalScroll(page: Page, testId: string) {
         const overflowing = Array.from(root.querySelectorAll("*"))
             .filter((element) => {
                 const rect = element.getBoundingClientRect();
+                if (rect.width === 0 && rect.height === 0) return false;
                 return rect.left < bounds.left - 1 || rect.right > bounds.right + 1;
             })
             .map((element) => element.tagName);
@@ -244,7 +245,7 @@ test("incoming answer review previews the real map effect before recording at 32
     }
 });
 
-test("Radar keeps preview, sharing, answer selection and recording separate at 320px", { timeout: 60_000 }, async () => {
+test("Radar finalizes on one preview-led surface with inline impact, mutual share exclusion and explicit record at 320px", { timeout: 60_000 }, async () => {
     const device = await launchPage({
         viewport: { width: 320, height: 568 },
         geolocation: { mode: "fixed", point: CENTER },
@@ -256,20 +257,63 @@ test("Radar keeps preview, sharing, answer selection and recording separate at 3
         await advance(page);
         await advanceRadarToPreview(page);
         await assertNoHorizontalScroll(page, "radar-form");
-        assert.equal(await page.getByTestId("record-manually").count(), 0);
-        assert.equal(await page.getByTestId("text-handoff-share").count(), 0);
-        await page.getByTestId("guided-preview-continue").click();
-        await assertNoHorizontalScroll(page, "guided-actions");
-        assert.equal(await page.getByTestId("radar-outcomes").count(), 0);
-        await page.getByTestId("record-manually").click();
-        await assertNoHorizontalScroll(page, "guided-manual");
+        for (const removed of [
+            "guided-preview-continue",
+            "guided-actions",
+            "guided-open-share",
+            "record-manually",
+            "guided-manual",
+            "guided-confirm",
+        ]) {
+            assert.equal(await page.getByTestId(removed).count(), 0, `${removed} is not a separate step`);
+        }
+        assert.equal(await page.getByTestId("radar-preview-keep").getAttribute("aria-pressed"), "false");
+        assert.equal(await page.getByTestId("radar-preview-exclude").getAttribute("aria-pressed"), "false");
+        assert.match(await page.getByTestId("radar-preview-note").innerText(), /expand its map effect/i);
+        assert.equal(await page.getByTestId("radar-save-inside").count(), 0);
         assert.equal(await page.getByTestId("radar-save-outside").count(), 0);
-        await page.getByTestId("guided-manual-exclude").click();
-        await assertNoHorizontalScroll(page, "guided-confirm");
-        assert.equal(await page.getByTestId("guided-confirm-answer").innerText(), "Outside");
-        assert.equal(await page.getByTestId("guided-manual-keep").count(), 0);
         assert.equal(await page.getByTestId("text-handoff-share").count(), 0);
+        assert.equal(await page.getByTestId("guided-share-toggle").getAttribute("aria-expanded"), "false");
+        assert.equal(await page.getByTestId("radar-save-pending").isVisible(), true);
+
+        await page.getByTestId("radar-preview-keep").click();
+        await assertNoHorizontalScroll(page, "radar-form");
+        assert.equal(await page.getByTestId("radar-preview-keep").getAttribute("aria-pressed"), "true");
+        assert.equal(await page.getByTestId("radar-preview-keep").getAttribute("aria-expanded"), "true");
+        assert.match(await page.getByTestId("radar-preview-detail").innerText(), /of the city remains/i);
+        assert.match(await page.getByTestId("radar-preview-detail").innerText(), /eliminated/i);
+        const keepRecord = page.getByTestId("radar-save-inside");
+        assert.equal(await keepRecord.isVisible(), true);
+        assert.match(await keepRecord.innerText(), /Record as Hider/);
+        assert.equal(await keepRecord.isEnabled(), true);
+
+        await page.getByTestId("guided-share-toggle").click();
+        await assertNoHorizontalScroll(page, "radar-form");
+        assert.equal(await page.getByTestId("guided-share-toggle").getAttribute("aria-expanded"), "true");
+        assert.equal(await page.getByTestId("radar-preview-keep").getAttribute("aria-pressed"), "false");
+        assert.equal(await page.getByTestId("radar-save-inside").count(), 0);
+        await page.getByTestId("text-handoff-share").waitFor();
+        assert.equal(await page.getByTestId("text-handoff-share").isVisible(), true);
+
+        await page.getByTestId("radar-preview-exclude").click();
+        await assertNoHorizontalScroll(page, "radar-form");
+        assert.equal(await page.getByTestId("guided-share-toggle").getAttribute("aria-expanded"), "false");
+        assert.equal(await page.getByTestId("radar-preview-exclude").getAttribute("aria-pressed"), "true");
+        assert.equal(await page.getByTestId("text-handoff-share").count(), 0);
+        assert.match(await page.getByTestId("radar-save-outside").innerText(), /Record as Hider/);
+        assert.equal(await page.getByTestId("radar-save-outside").isEnabled(), true);
         assert.equal((await storedGame(page))?.clues.length ?? 0, 0);
+
+        await page.getByTestId("guided-preview-clear").click();
+        assert.equal(await page.getByTestId("radar-preview-exclude").getAttribute("aria-pressed"), "false");
+        assert.equal(await page.getByTestId("radar-save-outside").count(), 0);
+        assert.equal(
+            await page.evaluate(() => document.activeElement?.getAttribute("data-testid")),
+            "radar-preview-exclude",
+            "clearing the preview returns focus to the selected card"
+        );
+
+        await page.getByTestId("radar-preview-exclude").click();
         await page.getByTestId("radar-save-outside").click();
         await advance(page);
         await page.getByTestId("answer-summary").waitFor();
@@ -285,16 +329,19 @@ async function recordRadarManually(page: Page, answer: "keep" | "exclude") {
     await page.getByTestId("ask-radar").click();
     await advance(page);
     await advanceRadarToPreview(page);
-    await page.getByTestId("guided-preview-continue").click();
-    await advance(page);
-    await page.getByTestId("record-manually").click();
-    await advance(page);
-    await page.getByTestId(`guided-manual-${answer}`).click();
-    await advance(page);
-    await page.getByTestId("guided-confirm").waitFor();
-    await page
-        .getByTestId(answer === "keep" ? "radar-save-inside" : "radar-save-outside")
-        .click();
+    const card = page.getByTestId(`radar-preview-${answer}`);
+    if ((await card.getAttribute("aria-pressed")) !== "true") await card.click();
+    const record = page.getByTestId(
+        answer === "keep" ? "radar-save-inside" : "radar-save-outside"
+    );
+    await record.waitFor();
+    if (!(await record.isEnabled())) {
+        await page.waitForFunction((id) => {
+            const button = document.querySelector(`[data-testid="${id}"]`) as HTMLButtonElement | null;
+            return Boolean(button && !button.disabled);
+        }, answer === "keep" ? "radar-save-inside" : "radar-save-outside");
+    }
+    await record.click();
     await advance(page);
     await page.getByTestId("answer-summary").waitFor();
 }

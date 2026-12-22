@@ -73,12 +73,16 @@ export async function advanceRadarToPreview(page: Page, radius?: string) {
 }
 
 export async function openSharingFromPreview(page: Page) {
-    await page.getByTestId("guided-preview-continue").waitFor();
+    const toggle = page.getByTestId("guided-share-toggle");
+    await toggle.waitFor();
+    assert.equal(await page.getByTestId("guided-actions").count(), 0);
+    assert.equal(await page.getByTestId("record-manually").count(), 0);
+    assert.equal(await toggle.getAttribute("aria-expanded"), "false");
     assert.equal(await page.getByTestId("text-handoff-share").count(), 0);
+    await toggle.click();
+    assert.equal(await toggle.getAttribute("aria-expanded"), "true");
     assert.equal(await page.getByTestId("record-manually").count(), 0);
-    await page.getByTestId("guided-preview-continue").click();
-    await page.getByTestId("guided-open-share").click();
-    assert.equal(await page.getByTestId("record-manually").count(), 0);
+    await page.getByTestId("text-handoff-share").waitFor();
     await waitEnabled(page, "text-handoff-share");
     await waitEnabled(page, "text-handoff-copy");
 }

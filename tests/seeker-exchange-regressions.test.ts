@@ -54,7 +54,7 @@ async function askRadarReady(page: Page) {
     await waitEnabled(page, "radar-confirm-center");
     await page.getByTestId("radar-confirm-center").click();
     await advance(page);
-    await page.getByTestId("guided-preview-continue").click();
+    await page.locator('[data-testid="radar-form"][data-guided-step="preview"]').waitFor();
     await waitEnabled(page, "radar-save-pending");
 }
 
@@ -331,7 +331,7 @@ test("a Matching correction survives reviewing and recording an unrelated reply,
     try {
         const page = devices.seeker.page;
         await askRadarReady(page);
-        await page.getByTestId("guided-open-share").click();
+        await page.getByTestId("guided-share-toggle").click();
         await page.getByTestId("text-handoff-share").click();
         await advance(page);
         await page.getByTestId("pending-panel").waitFor();
