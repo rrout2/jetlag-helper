@@ -405,12 +405,12 @@ test("Seeker pending queue keeps exact references across multiple questions, man
         assert.equal(await page.getByTestId("clue-row").count(), 2);
         assert.equal(await page.getByTestId("pending-row").count(), 0);
         assert.deepEqual(
-            await page.getByTestId("clue-answer-toggle").evaluateAll((buttons) =>
-                buttons.map((button) => button.getAttribute("aria-label"))
+            await page.getByTestId("clue-row").evaluateAll((rows) =>
+                rows.map((row) => row.getAttribute("data-answer-label"))
             ),
             [
-                "Answer: Outside. Reverse to Inside.",
-                "Answer: Inside. Reverse to Outside.",
+                "Outside",
+                "Inside",
             ],
             "history shows the newest answer first"
         );

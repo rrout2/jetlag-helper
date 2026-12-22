@@ -64,14 +64,14 @@ function clueLogGame() {
                 0.25,
                 "2026-01-01T00:01:00.000Z"
             ),
-            radarClue(
+            { ...radarClue(
                 "clue-keep-b",
                 "keep",
                 true,
                 { longitude: -122.4, latitude: 37.73 },
                 0.25,
                 "2026-01-01T00:02:00.000Z"
-            ),
+            ), label: "Bay radar" },
         ],
         pendingQuestions: [],
     };
@@ -198,7 +198,7 @@ test("Clues, Layers and Settings render F paper cards, switches and controls", {
         await advance(page);
         await page.getByTestId("clue-row").first().waitFor();
 
-        const row = await styleOf(page, '[data-testid="clue-row"]');
+        const row = await styleOf(page, '[data-testid="clue-list"]');
         assert.equal(row.background, RAISED);
         assert.equal(row.borderColor, RULE);
         assert.equal(row.radius, "6px");
@@ -208,6 +208,7 @@ test("Clues, Layers and Settings render F paper cards, switches and controls", {
         assert.match(kind.fontFamily, /ui-monospace|SFMono-Regular/);
         assert.equal(kind.color, "rgb(63, 78, 86)");
 
+        await page.getByTestId("clue-expand").first().click();
         const toggle = await styleOf(page, '[data-testid="clue-answer-toggle"]');
         assert.equal(toggle.background, RAISED);
         assert.equal(toggle.borderColor, STRONG);
@@ -233,8 +234,6 @@ test("Clues, Layers and Settings render F paper cards, switches and controls", {
         assert.equal(cause.background, WARNING_BG);
         assert.equal(cause.borderLeftColor, WARNING);
 
-        const firstRow = page.getByTestId("clue-row").first();
-        await firstRow.getByTestId("clue-expand").click();
         await page.getByTestId("clue-details").waitFor();
         const details = await styleOf(page, '[data-testid="clue-details"]');
         assert.equal(details.background, INSET);

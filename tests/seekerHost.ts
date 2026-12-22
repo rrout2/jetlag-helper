@@ -644,7 +644,9 @@ async function toggleClue(page: Page, index: number) {
 
 async function reverseClue(page: Page, index: number) {
     await openClues(page);
-    await page.getByTestId("clue-row").nth(index).getByTestId("clue-answer-toggle").click();
+    const row = page.getByTestId("clue-row").nth(index);
+    await ensureClueActions(page, row);
+    await row.getByTestId("clue-answer-toggle").click();
 }
 
 async function expandClue(page: Page, index: number) {
@@ -669,6 +671,7 @@ async function setOverlayVisible(page: Page, visible: boolean) {
 async function rapidChangesThenReload(page: Page, index: number) {
     await openClues(page);
     const row = page.getByTestId("clue-row").nth(index);
+    await ensureClueActions(page, row);
     // Two changes in quick succession, then leave before the delayed save runs.
     await row.getByTestId("clue-enabled").click();
     await row.getByTestId("clue-answer-toggle").click();
@@ -2220,11 +2223,7 @@ export const seeker = host<
                     return {
                         id: row.getAttribute("data-clue-id"),
                         kind: row.getAttribute("data-clue-kind"),
-                        answer:
-                            row
-                                .querySelector('[data-testid="clue-answer-toggle"]')
-                                ?.textContent?.replace("↺", "")
-                                .trim() ?? null,
+                        answer: row.getAttribute("data-answer-label"),
                         enabled: row.getAttribute("data-enabled") === "true",
                         conflictCause: Boolean(
                             row.querySelector('[data-testid="clue-conflict-cause"]')

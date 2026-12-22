@@ -55,42 +55,74 @@
 }
 
 @media (max-width: 719px) {
-    .row {
+    .ledger {
+        gap: 0;
+        border: var(--f-rule-width) solid var(--f-rule);
+        border-radius: var(--f-radius-card);
+        background: var(--f-raised);
+    }
+
+    .ledger > li.row {
         padding: var(--space-1) var(--space-2);
+        border: 0;
+        border-radius: 0;
+        background: transparent;
+    }
+
+    .ledger > li.row + li.row {
+        border-top: var(--f-rule-width) solid var(--f-rule);
+    }
+
+    .ledger > li.row[data-enabled="false"] [data-testid="clue-label"] {
+        color: var(--f-ink-secondary);
     }
 
     .top {
         display: grid;
         grid-template-columns: minmax(0, 1fr) auto;
         grid-template-areas:
-            "kind answer"
-            "name answer";
-        align-items: start;
-        gap: var(--space-1);
-        min-height: var(--seeker-touch);
+            "kind disclosure"
+            "name disclosure"
+            "summary disclosure";
+        align-items: center;
+        column-gap: var(--space-2);
+        row-gap: 0;
     }
 
-    /* The kind and full-width title share the left column; the answer toggle
-       spans both rows so long clue names are no longer squeezed beside it. */
-    .top > span:first-child {
+    .kind {
         grid-area: kind;
-        align-self: center;
     }
 
-    .top > span:nth-child(2) {
+    .top > [data-testid="clue-label"] {
         grid-area: name;
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+
+    .top > button.disclosure {
+        grid-area: disclosure;
+        display: grid;
+        width: var(--seeker-touch);
+        place-items: center;
+    }
+
+    .disclosure[aria-expanded="true"] svg {
+        transform: rotate(180deg);
+    }
+
+    .top > .summary {
+        grid-area: summary;
+        gap: 0 var(--space-2);
+        margin-top: 0;
+    }
+
+    .summary > [data-testid="clue-impact"] {
+        flex: none;
         min-width: 0;
     }
 
-    .top > button {
-        grid-area: answer;
-        align-self: start;
-    }
-
-    .summary {
-        gap: var(--space-1);
-        min-height: var(--seeker-touch);
-        margin-top: 0;
+    .details > button {
+        margin-bottom: var(--space-2);
     }
 
     .details {

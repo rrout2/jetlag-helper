@@ -149,6 +149,8 @@ test("phone clue rows stay compact and keep secondary actions behind Details", {
                         const style = getComputedStyle(element);
                         const bounds = element.getBoundingClientRect();
                         return {
+                            width: bounds.width,
+                            height: bounds.height,
                             text: element.textContent?.replace(/\s+/g, " ").trim() ?? "",
                             visible: style.display !== "none" &&
                                 style.visibility !== "hidden" &&
@@ -171,6 +173,7 @@ test("phone clue rows stay compact and keep secondary actions behind Details", {
                         toggle: visible("clue-answer-toggle"),
                         expand: visible("clue-expand"),
                         conflict: visible("clue-conflict-cause"),
+                        alsoConflicts: visible("clue-also-conflicts"),
                         details: Boolean(row.querySelector('[data-testid="clue-details"]')),
                     };
                 }),
@@ -180,6 +183,7 @@ test("phone clue rows stay compact and keep secondary actions behind Details", {
 
         assert.equal(collapsed.rows.length, 3);
         assert.equal(collapsed.rows.every((row) => row.label?.visible), true);
+        assert.equal(await page.getByTestId("clue-row").getByText(/^radar$/i).count(), 3);
         assert.equal(collapsed.rows.every((row) => row.time?.visible), true);
         assert.equal(collapsed.rows.every((row) => row.impact?.visible), true);
         assert.deepEqual(
@@ -188,12 +192,14 @@ test("phone clue rows stay compact and keep secondary actions behind Details", {
             "enabled and disabled rows label their state while collapsed"
         );
         assert.equal(collapsed.rows.every((row) => row.state?.visible), true);
-        assert.equal(collapsed.rows.every((row) => row.toggle?.visible), true);
+        assert.equal(collapsed.rows.every((row) => row.toggle === null), true);
         assert.deepEqual(
             collapsed.rows.map(({ expand }) => expand?.text),
-            ["Details", "Details", "Details"]
+            ["", "", ""]
         );
-        assert.equal(collapsed.rows.every((row) => row.expand?.visible), true);
+        assert.equal(collapsed.rows.every(({ expand }) =>
+            expand?.visible && expand.width >= 44 && expand.height >= 44
+        ), true, "the chevron keeps a 44px touch target");
         assert.deepEqual(
             collapsed.rows.map(({ conflict }) => conflict?.text ?? null),
             ["No area remains after this clue.", null, null],
@@ -212,33 +218,35 @@ test("phone clue rows stay compact and keep secondary actions behind Details", {
             "secondary actions and details stay closed until Details is tapped"
         );
         assert.equal(
-            collapsed.rows.every((row) => row.height <= 150),
+            collapsed.rows.every((row) => row.height <= (row.conflict || row.alsoConflicts ? 115 : 80)),
             true,
             `collapsed rows should stay compact, got ${collapsed.rows.map(({ height }) => height).join(", ")}`
         );
 
-        // Reverse the newest answer without opening Details.
-        await firstRow.getByTestId("clue-answer-toggle").click();
+        const expandButton = firstRow.getByTestId("clue-expand");
+        const detailsId = await expandButton.getAttribute("aria-controls");
+        assert.ok(detailsId, "Details disclosure names the region it controls");
+        assert.equal(await expandButton.getAttribute("aria-expanded"), "false");
+        assert.equal(await page.locator(`#${detailsId}`).isVisible(), false);
+        await expandButton.click();
+        await page.getByTestId("clue-details").waitFor();
+        assert.equal(await expandButton.getAttribute("aria-expanded"), "true");
+        assert.match(await expandButton.getAttribute("aria-label") ?? "", /^Hide details for /);
+        assert.equal(await firstRow.getByTestId("clue-details").getAttribute("id"), detailsId);
+
+        // Reverse the newest answer from inside Details.
+        const reverseAnswer = firstRow.getByTestId("clue-details").getByTestId("clue-answer-toggle");
+        await reverseAnswer.click();
         await advance(page);
         assert.match(
-            await firstRow.getByTestId("clue-answer-toggle").getAttribute("aria-label") ?? "",
+            await reverseAnswer.getAttribute("aria-label") ?? "",
             /^Answer: Outside\. Reverse to Inside\.$/
         );
         assert.equal(
             (await storedClues(page)).find(({ id }) => id === "clue-keep-b")?.answer,
             "exclude",
-            "quick reversal saves from the collapsed row"
+            "reversal saves from inside Details"
         );
-        const expandButton = firstRow.getByTestId("clue-expand");
-        const detailsId = await expandButton.getAttribute("aria-controls");
-        assert.ok(detailsId, "Details disclosure names the region it controls");
-        assert.equal(await expandButton.getAttribute("aria-expanded"), "false");
-        assert.equal(await page.locator(`#${detailsId}`).count(), 0);
-        await expandButton.click();
-        await page.getByTestId("clue-details").waitFor();
-        assert.equal(await expandButton.getAttribute("aria-expanded"), "true");
-        assert.equal(await expandButton.innerText(), "Hide details");
-        assert.equal(await firstRow.getByTestId("clue-details").getAttribute("id"), detailsId);
 
         const expanded = await page.evaluate(() => {
             const row = document.querySelector('[data-testid="clue-row"]');
@@ -288,7 +296,7 @@ test("phone clue rows stay compact and keep secondary actions behind Details", {
         // Closing Details hides the secondary actions again.
         await firstRow.getByTestId("clue-expand").click();
         assert.equal(await firstRow.getByTestId("clue-expand").getAttribute("aria-expanded"), "false");
-        assert.equal(await firstRow.getByTestId("clue-expand").innerText(), "Details");
+        assert.match(await expandButton.getAttribute("aria-label") ?? "", /^Show details for /);
         assert.equal(await firstRow.getByTestId("clue-details").count(), 0);
         assert.equal(await firstRow.getByTestId("clue-actions").count(), 0);
         assert.equal(await firstRow.getByTestId("clue-enabled").count(), 0);

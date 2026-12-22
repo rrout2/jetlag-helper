@@ -637,16 +637,53 @@ function ClueLog(props: CluePanelProps) {
                     )}
                 </div>
             )}
-            <ul className={styles.list} data-testid="clue-list">
+            <ul className={`${styles.list} ${clueStyles.ledger}`} data-testid="clue-list">
             {props.history.map((entry) => {
                 const { clue } = entry;
                 const name = clueName(clue, entry.order - 1);
+                const kindLabel = QUESTION_KIND_LABELS[clue.kind];
                 const answer = answerText(clue);
                 const next = clue.answer === "keep" ? "exclude" : "keep";
                 const time = answeredTime(clue);
                 const expanded = clue.id === props.inspectedClueId;
                 const conflicting = props.conflictingClueIds.includes(clue.id);
                 const detailsId = `clue-details-${clue.id}`;
+                const reverseAnswer = (
+                    <button type="button" className={styles.answerToggle} title="Reverse answer"
+                        aria-label={`Answer: ${answer}. Reverse to ${answerText(clue, next)}.`}
+                        onClick={() => props.onUpdateClue({ ...clue, answer: next })}
+                        data-testid="clue-answer-toggle">
+                        {answer} <span aria-hidden>↺</span>
+                    </button>
+                );
+                const disclosure = (
+                    <button type="button" className={`${styles.expand} ${clueStyles.disclosure}`}
+                        aria-label={narrow ? `${expanded ? "Hide" : "Show"} details for ${name}` : undefined}
+                        aria-expanded={expanded} aria-controls={detailsId}
+                        onClick={() => props.onInspectClue(expanded ? null : clue.id)}
+                        data-testid="clue-expand">
+                        {narrow ? <ActionIcon name="chevronDown" /> : expanded ? "Hide details" : "Details"}
+                    </button>
+                );
+                const summary = (
+                    <div className={`${styles.rowSummary} ${clueStyles.summary}`}>
+                        {time ? (
+                            <time data-testid="clue-time" dateTime={time.iso}>
+                                {time.label}
+                            </time>
+                        ) : (
+                            <span data-testid="clue-time">Time unknown</span>
+                        )}
+                        <span className={styles.impact} data-testid="clue-impact">
+                            {impactText(entry)}
+                        </span>
+                        <span className={clueStyles.state} data-testid="clue-state"
+                            data-state={clue.enabled ? "enabled" : "disabled"}>
+                            {clue.enabled ? "Enabled" : "Disabled"}
+                        </span>
+                        {!narrow && disclosure}
+                    </div>
+                );
                 // Secondary actions stay one tap away inside Details on phones.
                 // Wider layouts keep them directly visible for fast correction.
                 const secondary = (
@@ -685,40 +722,17 @@ function ClueLog(props: CluePanelProps) {
                         ? `${styles.row} ${clueStyles.row}`
                         : `${styles.row} ${styles.rowOff} ${clueStyles.row}`}
                         data-clue-id={clue.id} data-clue-kind={clue.kind}
-                        data-enabled={clue.enabled ? "true" : "false"}
+                        data-answer-label={answer} data-enabled={clue.enabled ? "true" : "false"}
                         data-conflicting={conflicting || undefined} data-testid="clue-row">
                         <div className={`${styles.rowTop} ${clueStyles.top}`}>
-                            <span className={`${styles.kind} ${clueStyles.kind}`}>{QUESTION_KIND_LABELS[clue.kind]}</span>
-                            <span className={styles.name} data-testid="clue-label">{name}</span>
-                            <button type="button" className={styles.answerToggle} title="Reverse answer"
-                                aria-label={`Answer: ${answer}. Reverse to ${answerText(clue, next)}.`}
-                                onClick={() => props.onUpdateClue({ ...clue, answer: next })}
-                                data-testid="clue-answer-toggle">
-                                {answer} <span aria-hidden>↺</span>
-                            </button>
-                        </div>
-                        <div className={`${styles.rowSummary} ${clueStyles.summary}`}>
-                            {time ? (
-                                <time data-testid="clue-time" dateTime={time.iso}>
-                                    {time.label}
-                                </time>
-                            ) : (
-                                <span data-testid="clue-time">Time unknown</span>
+                            {name.trim().toLowerCase() !== kindLabel.toLowerCase() && (
+                                <span className={`${styles.kind} ${clueStyles.kind}`}>{kindLabel}</span>
                             )}
-                            <span className={styles.impact} data-testid="clue-impact">
-                                {impactText(entry)}
-                            </span>
-                            <span className={clueStyles.state} data-testid="clue-state"
-                                data-state={clue.enabled ? "enabled" : "disabled"}>
-                                {clue.enabled ? "Enabled" : "Disabled"}
-                            </span>
-                            <button type="button" className={styles.expand}
-                                aria-expanded={expanded} aria-controls={detailsId}
-                                onClick={() => props.onInspectClue(expanded ? null : clue.id)}
-                                data-testid="clue-expand">
-                                {expanded ? "Hide details" : "Details"}
-                            </button>
+                            <span className={styles.name} data-testid="clue-label">{name}</span>
+                            {narrow ? disclosure : reverseAnswer}
+                            {narrow && summary}
                         </div>
+                        {!narrow && summary}
                         {entry.conflictCause && (
                             <p className={`${styles.error} ${clueStyles.conflictCause}`} data-testid="clue-conflict-cause">
                                 No area remains after this clue.
@@ -729,9 +743,10 @@ function ClueLog(props: CluePanelProps) {
                                 Also conflicts with the other answers.
                             </p>
                         )}
-                        {expanded && (
-                            <div className={`${styles.clueDetails} ${clueStyles.details}`} id={detailsId}
-                                data-testid="clue-details">
+                        <div className={`${styles.clueDetails} ${clueStyles.details}`} id={detailsId}
+                            hidden={!expanded} data-testid={expanded ? "clue-details" : undefined}>
+                            {expanded && <>
+                                {narrow && reverseAnswer}
                                 <p data-testid="clue-question-detail">
                                     {questionDetail(clue)}
                                 </p>
@@ -747,8 +762,8 @@ function ClueLog(props: CluePanelProps) {
                                     The impact uses the area possible before this answer.
                                 </p>
                                 {narrow && secondary}
-                            </div>
-                        )}
+                            </>}
+                        </div>
                         {!narrow && secondary}
                     </li>
                 );

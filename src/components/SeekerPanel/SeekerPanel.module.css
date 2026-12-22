@@ -285,6 +285,9 @@
         --dock: var(--f-sheet-bottom);
         max-height: min(56dvh, calc(74dvh - var(--dock)));
     }
+    .sheet[data-variant="seeker"][data-panel-view="clues"] {
+        max-height: min(42dvh, calc(74dvh - var(--dock)));
+    }
     .sheet[data-variant="seeker"][data-floating-close="true"] {
         --dock: var(--f-sheet-bottom-floating-close);
         max-height: calc(74dvh - var(--dock));
