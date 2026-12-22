@@ -236,10 +236,10 @@ html body {
 }
 
 :root[data-surface="seeker"] button[aria-label="Map settings"] {
-    width: var(--seeker-touch);
-    height: var(--seeker-touch);
-    min-width: var(--seeker-touch);
-    min-height: var(--seeker-touch);
+    width: calc(var(--seeker-touch) + 2 * var(--f-edge-ink));
+    height: calc(var(--seeker-touch) + 2 * var(--f-edge-ink));
+    min-width: calc(var(--seeker-touch) + 2 * var(--f-edge-ink));
+    min-height: calc(var(--seeker-touch) + 2 * var(--f-edge-ink));
     background: var(--f-raised);
     color: var(--f-ink);
     border: var(--f-edge-ink) solid var(--f-ink);

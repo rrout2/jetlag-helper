@@ -22,16 +22,18 @@
 }
 
 .mapWrapper :global(.mapboxgl-ctrl-top-right .mapboxgl-ctrl-group:has(.mapboxgl-ctrl-zoom-in)) {
-    margin-top: 64px;
+    /* Leave the same 12px rhythm around the standalone Settings control. */
+    margin-top: 68px;
 }
 
 .mapWrapper .settings {
     position: absolute;
-    top: 64px;
+    top: 68px;
     right: 10px;
     z-index: 10;
-    width: var(--seeker-touch);
-    height: var(--seeker-touch);
+    /* Match the Mapbox group footprint: a 44px control plus its 1.5px edge. */
+    width: calc(var(--seeker-touch) + 2 * var(--f-edge-ink));
+    height: calc(var(--seeker-touch) + 2 * var(--f-edge-ink));
     background: var(--seeker-bg);
     color: var(--seeker-ink);
     border: 1px solid var(--seeker-strong);
