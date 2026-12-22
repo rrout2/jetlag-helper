@@ -151,23 +151,27 @@ test("Seeker F tokens use the paper/ink palette, accessible contrast and local s
     assert.equal(lightTheme.palette.mode, "light");
     assert.equal(lightTheme.palette.primary.main.toLowerCase(), "#d8c88a");
 
-    // Seeker F theme preserves the map dark-mode flag through palette.mode but
-    // always paints paper/ink controls.
-    for (const [mode, theme] of [
-        ["light", seekerLightTheme],
-        ["dark", seekerDarkTheme],
-    ] as const) {
-        assert.equal(theme.palette.mode, mode);
-        assert.equal(theme.palette.background.default.toUpperCase(), PAPER);
-        assert.equal(theme.palette.background.paper.toUpperCase(), RAISED);
-        assert.equal(theme.palette.primary.main.toUpperCase(), ACTION);
-        assert.equal(theme.palette.primary.dark?.toUpperCase(), ACTION_PRESSED);
-        assert.equal(theme.palette.error.main.toUpperCase(), ERROR);
-        assert.equal(theme.palette.warning.main.toUpperCase(), WARNING);
-        assert.equal(theme.palette.text.primary.toUpperCase(), INK);
-        assert.equal(theme.palette.text.secondary.toUpperCase(), INK_SECONDARY);
-        assert.equal(theme.palette.divider.toUpperCase(), RULE);
-        assert.equal(theme.shape.borderRadius, 4);
+    assert.equal(seekerLightTheme.palette.mode, "light");
+    assert.equal(seekerLightTheme.palette.background.default, PAPER);
+    assert.equal(seekerLightTheme.palette.background.paper, RAISED);
+    assert.equal(seekerLightTheme.palette.primary.main, ACTION);
+    assert.equal(seekerLightTheme.palette.primary.dark, ACTION_PRESSED);
+    assert.equal(seekerLightTheme.palette.error.main, ERROR);
+    assert.equal(seekerLightTheme.palette.warning.main, WARNING);
+    assert.equal(seekerLightTheme.palette.text.primary, INK);
+    assert.equal(seekerLightTheme.palette.text.secondary, INK_SECONDARY);
+    assert.equal(seekerLightTheme.palette.divider, RULE);
+    assert.equal(seekerLightTheme.shape.borderRadius, 4);
+
+    const dark = seekerDarkTheme.palette;
+    assert.equal(dark.mode, "dark");
+    assert.equal(seekerDarkTheme.shape.borderRadius, 4);
+    for (const surface of [dark.background.default, dark.background.paper]) {
+        assert.ok(contrast(dark.text.primary, surface) >= 7);
+        assert.ok(contrast(dark.text.secondary, surface) >= 4.5);
+        assert.ok(contrast(dark.primary.main, surface) >= 4.5);
+        assert.ok(contrast(dark.error.main, surface) >= 4.5);
+        assert.ok(contrast(dark.warning.main, surface) >= 4.5);
     }
 
     // Contrast holds for text/control pairs on both map styles.
@@ -589,7 +593,7 @@ test("Seeker F paper UI holds on a saved dark map with conflict warning while pr
     const page = device.page;
     try {
         const preferences = {
-            isDarkMode: true,
+            isDarkMode: false,
             landmarkLayers: [],
             overlayVisible: true,
             clueBoundariesVisible: true,
@@ -667,16 +671,17 @@ test("Seeker F paper UI holds on a saved dark map with conflict warning while pr
             const row = document.querySelector<HTMLElement>('[data-testid="clue-row"]');
             const sheetStyle = sheet ? getComputedStyle(sheet) : null;
             const conflictStyle = conflict ? getComputedStyle(conflict) : null;
-            const rowStyle = row ? getComputedStyle(row) : null;
+            const ledger = row?.parentElement;
+            const ledgerStyle = ledger ? getComputedStyle(ledger) : null;
             return {
                 sheetBackground: sheetStyle?.backgroundColor ?? "",
                 sheetColor: sheetStyle?.color ?? "",
                 conflictColor: conflictStyle?.color ?? "",
                 conflictBackground: conflictStyle?.backgroundColor ?? "",
                 conflictBorder: conflictStyle?.borderTopColor ?? "",
-                rowBackground: rowStyle?.backgroundColor ?? "",
-                rowBorder: rowStyle?.borderTopColor ?? "",
-                rowRadius: rowStyle?.borderRadius ?? "",
+                ledgerBackground: ledgerStyle?.backgroundColor ?? "",
+                ledgerBorder: ledgerStyle?.borderTopColor ?? "",
+                ledgerRadius: ledgerStyle?.borderRadius ?? "",
             };
         });
         assert.equal(resolved.sheetBackground, "rgb(247, 243, 232)");
@@ -684,9 +689,9 @@ test("Seeker F paper UI holds on a saved dark map with conflict warning while pr
         assert.equal(resolved.conflictColor, "rgb(138, 90, 5)");
         assert.equal(resolved.conflictBackground, "rgb(255, 240, 204)");
         assert.equal(resolved.conflictBorder, "rgb(138, 90, 5)");
-        assert.equal(resolved.rowBackground, "rgb(255, 252, 244)");
-        assert.equal(resolved.rowBorder, "rgb(212, 204, 186)");
-        assert.equal(resolved.rowRadius, "6px");
+        assert.equal(resolved.ledgerBackground, "rgb(255, 252, 244)");
+        assert.equal(resolved.ledgerBorder, "rgb(212, 204, 186)");
+        assert.equal(resolved.ledgerRadius, "6px");
         await page.getByTestId("clue-panel-close").click();
         await advance(page);
 
@@ -698,7 +703,7 @@ test("Seeker F paper UI holds on a saved dark map with conflict warning while pr
         );
         assert.equal(
             await page.getByLabel("Dark Mode").isChecked(),
-            true
+            false
         );
         assert.equal(
             await page.evaluate(() => {
@@ -712,7 +717,7 @@ test("Seeker F paper UI holds on a saved dark map with conflict warning while pr
                 const raw = localStorage.getItem("jetlag-helper-preferences");
                 return raw ? JSON.parse(raw) : null;
             }).then((stored) => stored?.isDarkMode),
-            true
+            false
         );
     } finally {
         await device.context.close();
@@ -803,5 +808,53 @@ test("Hider routes keep the legacy charcoal theme, tokens and shared input style
     } finally {
         await device.context.close();
         await device.browser.close();
+    }
+});
+
+test("Settings toggles the Seeker appearance immediately and remembers it independently of the map", {
+    timeout: 60_000,
+}, async () => {
+    const { page, context, browser } = await launchPage({
+        viewport: { width: 390, height: 844 },
+        geolocation: { mode: "fixed", point: CENTER },
+    });
+    const settings = page.getByRole("button", { name: "Map settings" });
+    const darkMode = page.getByLabel("Dark Mode");
+    const map = page.locator("[data-map-style]");
+    const appearance = () => page.getByTestId("clue-panel-body").evaluate((panel) => ({
+        background: getComputedStyle(panel).backgroundColor,
+        scheme: getComputedStyle(panel).colorScheme,
+    }));
+    try {
+        await settings.click();
+        const mapStyle = await map.getAttribute("data-map-style");
+        const light = await appearance();
+        assert.equal(light.scheme, "light");
+
+        await darkMode.check();
+        const dark = await appearance();
+        assert.notEqual(dark.background, light.background);
+        assert.equal(dark.scheme, "dark");
+        assert.equal(await map.getAttribute("data-map-style"), mapStyle);
+
+        await page.getByTestId("settings-clear-data").click();
+        assert.equal(
+            await page.getByRole("dialog").evaluate((panel) => getComputedStyle(panel).backgroundColor),
+            "rgb(34, 49, 57)"
+        );
+        await page.getByTestId("clear-data-cancel").click();
+
+        await page.clock.runFor(1_100);
+        await page.reload();
+        await settings.click();
+        assert.equal(await darkMode.isChecked(), true);
+        assert.deepEqual(await appearance(), dark);
+
+        await darkMode.uncheck();
+        assert.deepEqual(await appearance(), light);
+        assert.equal(await map.getAttribute("data-map-style"), mapStyle);
+    } finally {
+        await context.close();
+        await browser.close();
     }
 });

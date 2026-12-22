@@ -4,13 +4,12 @@ const SEEKER_FONT_UI = '"Helvetica Neue", Helvetica, Arial, system-ui, sans-seri
 const SEEKER_FONT_DISPLAY =
     '"Iowan Old Style", "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif';
 
-const SEEKER = {
+const seekerLightColors = {
     paper: "#F7F3E8",
     raised: "#FFFCF4",
     inset: "#ECE4D2",
     paperHover: "#FFFFFF",
     rule: "#D4CCBA",
-    ruleStrong: "#6E7A7A",
     ink: "#17242C",
     inkSecondary: "#3F4E56",
     action: "#0E6A5F",
@@ -19,7 +18,6 @@ const SEEKER = {
     signal: "#B83F27",
     error: "#A12E22",
     errorPressed: "#7F241B",
-    errorBg: "#FBE6DF",
     warning: "#8A5A05",
     warningBg: "#FFF0CC",
 } as const;
@@ -37,51 +35,67 @@ function fieldKitTheme(mode: "light" | "dark") {
     });
 }
 
-/**
- * Design F Seeker theme. palette.mode still mirrors the stored Dark Mode
- * preference so map/display preferences stay independent, while every Seeker
- * control renders on the same warm-paper palette on both map styles.
- */
+// Match the dark Field Kit tokens in index.css for Material's color utilities.
+const seekerDarkColors = {
+    paper: "#17242C",
+    raised: "#223139",
+    inset: "#111C22",
+    paperHover: "#2D3F48",
+    rule: "#52636A",
+    ink: "#F7F3E8",
+    inkSecondary: "#CED5D1",
+    action: "#88D5C2",
+    actionPressed: "#A9E5D6",
+    actionWash: "#234540",
+    signal: "#FFAD93",
+    error: "#FFAFA1",
+    errorPressed: "#FFCDC3",
+    warning: "#FFD58B",
+    warningBg: "#40321E",
+};
+
 function seekerFieldKitTheme(mode: "light" | "dark") {
-    const focusRing = `3px solid ${SEEKER.signal}`;
+    const colors = mode === "dark" ? seekerDarkColors : seekerLightColors;
+    const disabled = mode === "dark" ? "rgba(206, 213, 209, 0.62)" : "rgba(63, 78, 86, 0.62)";
+    const focusRing = `3px solid ${colors.signal}`;
     return createTheme({
         palette: {
             mode,
-            background: { default: SEEKER.paper, paper: SEEKER.raised },
+            background: { default: colors.paper, paper: colors.raised },
             primary: {
-                main: SEEKER.action,
-                dark: SEEKER.actionPressed,
-                light: SEEKER.actionWash,
-                contrastText: SEEKER.raised,
+                main: colors.action,
+                dark: colors.actionPressed,
+                light: colors.actionWash,
+                contrastText: colors.raised,
             },
             secondary: {
-                main: SEEKER.inkSecondary,
-                contrastText: SEEKER.raised,
+                main: colors.inkSecondary,
+                contrastText: colors.raised,
             },
             error: {
-                main: SEEKER.error,
-                dark: SEEKER.errorPressed,
-                contrastText: SEEKER.raised,
+                main: colors.error,
+                dark: colors.errorPressed,
+                contrastText: colors.raised,
             },
             warning: {
-                main: SEEKER.warning,
-                light: SEEKER.warningBg,
-                contrastText: SEEKER.ink,
+                main: colors.warning,
+                light: colors.warningBg,
+                contrastText: mode === "dark" ? colors.raised : colors.ink,
             },
-            success: { main: SEEKER.action },
-            divider: SEEKER.rule,
+            success: { main: colors.action },
+            divider: colors.rule,
             text: {
-                primary: SEEKER.ink,
-                secondary: SEEKER.inkSecondary,
-                disabled: "rgba(63, 78, 86, 0.62)",
+                primary: colors.ink,
+                secondary: colors.inkSecondary,
+                disabled,
             },
             action: {
-                active: SEEKER.ink,
-                hover: "rgba(23, 36, 44, 0.07)",
-                selected: SEEKER.actionWash,
-                focus: SEEKER.signal,
-                disabled: "rgba(63, 78, 86, 0.62)",
-                disabledBackground: SEEKER.inset,
+                active: colors.ink,
+                hover: "var(--seeker-hover)",
+                selected: colors.actionWash,
+                focus: colors.signal,
+                disabled,
+                disabledBackground: colors.inset,
             },
         },
         typography: {
@@ -96,8 +110,8 @@ function seekerFieldKitTheme(mode: "light" | "dark") {
             MuiCssBaseline: {
                 styleOverrides: {
                     body: {
-                        backgroundColor: SEEKER.paper,
-                        color: SEEKER.ink,
+                        backgroundColor: colors.paper,
+                        color: colors.ink,
                         fontFamily: SEEKER_FONT_UI,
                     },
                 },
@@ -118,17 +132,17 @@ function seekerFieldKitTheme(mode: "light" | "dark") {
                     root: {
                         minHeight: 44,
                         paddingInline: 14,
-                        border: `1.5px solid ${SEEKER.ink}`,
+                        border: `1.5px solid ${colors.ink}`,
                         borderRadius: 4,
-                        backgroundColor: SEEKER.raised,
-                        color: SEEKER.ink,
+                        backgroundColor: colors.raised,
+                        color: colors.ink,
                         fontFamily: SEEKER_FONT_UI,
                         fontWeight: 700,
                         textTransform: "none",
                         boxShadow: "none",
                         "&:hover": {
-                            backgroundColor: SEEKER.paperHover,
-                            borderColor: SEEKER.action,
+                            backgroundColor: colors.paperHover,
+                            borderColor: colors.action,
                             boxShadow: "none",
                         },
                         "&.Mui-focusVisible, &:focus-visible": {
@@ -136,30 +150,30 @@ function seekerFieldKitTheme(mode: "light" | "dark") {
                             outlineOffset: 2,
                         },
                         "&.Mui-disabled": {
-                            backgroundColor: SEEKER.inset,
-                            borderColor: SEEKER.rule,
-                            color: SEEKER.inkSecondary,
+                            backgroundColor: colors.inset,
+                            borderColor: colors.rule,
+                            color: colors.inkSecondary,
                             opacity: 0.62,
                         },
                     },
                     text: {
-                        backgroundColor: SEEKER.raised,
-                        color: SEEKER.ink,
-                        border: `1.5px solid ${SEEKER.ink}`,
+                        backgroundColor: colors.raised,
+                        color: colors.ink,
+                        border: `1.5px solid ${colors.ink}`,
                         "&:hover": {
-                            backgroundColor: SEEKER.paperHover,
-                            borderColor: SEEKER.action,
+                            backgroundColor: colors.paperHover,
+                            borderColor: colors.action,
                         },
                     },
                     outlined: {
-                        backgroundColor: SEEKER.raised,
+                        backgroundColor: colors.raised,
                         border: "1.5px solid currentColor",
                         "&:hover": {
-                            backgroundColor: SEEKER.paperHover,
+                            backgroundColor: colors.paperHover,
                         },
                     },
                     contained: {
-                        borderColor: SEEKER.ink,
+                        borderColor: colors.ink,
                         boxShadow: "none",
                         "&:hover": { boxShadow: "none" },
                     },
@@ -171,8 +185,8 @@ function seekerFieldKitTheme(mode: "light" | "dark") {
                         width: 44,
                         height: 44,
                         borderRadius: 4,
-                        color: SEEKER.ink,
-                        "&:hover": { backgroundColor: SEEKER.paperHover },
+                        color: colors.ink,
+                        "&:hover": { backgroundColor: colors.paperHover },
                         "&.Mui-focusVisible, &:focus-visible": {
                             outline: focusRing,
                             outlineOffset: 2,
@@ -182,24 +196,24 @@ function seekerFieldKitTheme(mode: "light" | "dark") {
             },
             MuiBackdrop: {
                 styleOverrides: {
-                    root: { backgroundColor: "rgb(23 36 44 / 35%)" },
+                    root: { backgroundColor: mode === "dark" ? "rgb(0 0 0 / 50%)" : "rgb(23 36 44 / 35%)" },
                 },
             },
             MuiDialog: {
                 styleOverrides: {
                     paper: {
-                        backgroundColor: SEEKER.raised,
-                        color: SEEKER.ink,
-                        border: `1.5px solid ${SEEKER.ink}`,
+                        backgroundColor: colors.raised,
+                        color: colors.ink,
+                        border: `1.5px solid ${colors.ink}`,
                         borderRadius: 12,
-                        boxShadow: "3px 3px 0 rgb(23 36 44 / 14%)",
+                        boxShadow: "var(--f-shadow-raised)",
                     },
                 },
             },
             MuiDialogTitle: {
                 styleOverrides: {
                     root: {
-                        color: SEEKER.ink,
+                        color: colors.ink,
                         fontFamily: SEEKER_FONT_DISPLAY,
                         fontWeight: 600,
                         fontSize: 24,
@@ -209,7 +223,7 @@ function seekerFieldKitTheme(mode: "light" | "dark") {
             },
             MuiDialogContentText: {
                 styleOverrides: {
-                    root: { color: SEEKER.inkSecondary },
+                    root: { color: colors.inkSecondary },
                 },
             },
             MuiDialogActions: {
@@ -224,17 +238,17 @@ function seekerFieldKitTheme(mode: "light" | "dark") {
             MuiPopover: {
                 styleOverrides: {
                     paper: {
-                        backgroundColor: SEEKER.raised,
-                        color: SEEKER.ink,
-                        border: `1.5px solid ${SEEKER.ink}`,
+                        backgroundColor: colors.raised,
+                        color: colors.ink,
+                        border: `1.5px solid ${colors.ink}`,
                         borderRadius: 6,
-                        boxShadow: "3px 3px 0 rgb(23 36 44 / 14%)",
+                        boxShadow: "var(--f-shadow-raised)",
                     },
                 },
             },
             MuiDivider: {
                 styleOverrides: {
-                    root: { borderColor: SEEKER.rule },
+                    root: { borderColor: colors.rule },
                 },
             },
             MuiSwitch: {
@@ -242,13 +256,13 @@ function seekerFieldKitTheme(mode: "light" | "dark") {
                     root: { width: 46, height: 28, padding: 0 },
                     switchBase: {
                         padding: 6,
-                        color: SEEKER.inkSecondary,
+                        color: colors.inkSecondary,
                         "&.Mui-checked": {
-                            color: SEEKER.raised,
+                            color: colors.raised,
                             transform: "translateX(18px)",
                             "& + .MuiSwitch-track": {
-                                backgroundColor: SEEKER.action,
-                                borderColor: SEEKER.actionPressed,
+                                backgroundColor: colors.action,
+                                borderColor: colors.actionPressed,
                                 opacity: 1,
                             },
                         },
@@ -265,8 +279,8 @@ function seekerFieldKitTheme(mode: "light" | "dark") {
                     track: {
                         boxSizing: "border-box",
                         borderRadius: 99,
-                        backgroundColor: SEEKER.inset,
-                        border: `1.5px solid ${SEEKER.ink}`,
+                        backgroundColor: colors.inset,
+                        border: `1.5px solid ${colors.ink}`,
                         opacity: 1,
                     },
                 },

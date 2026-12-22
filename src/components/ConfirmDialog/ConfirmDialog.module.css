@@ -1,7 +1,6 @@
 .panel.panel {
     box-sizing: border-box;
     max-width: calc(100vw - var(--space-8));
-    color-scheme: light;
     background: var(--f-raised);
     color: var(--f-ink);
     border: var(--f-edge-ink) solid var(--f-ink);

@@ -15,7 +15,7 @@ import type {
 } from "react-map-gl/mapbox";
 import "mapbox-gl/dist/mapbox-gl.css";
 
-import { IconButton, useTheme } from "@mui/material";
+import { IconButton } from "@mui/material";
 import { Settings } from "@mui/icons-material";
 
 import { DEFAULT_VIEW_STATE } from "./consts/coordinates";
@@ -129,7 +129,7 @@ import RemainingAreaBadge from "./components/RemainingAreaBadge/RemainingAreaBad
 import AreaOverlays from "./components/SeekerMap/AreaOverlays";
 import QuestionOverlays from "./components/SeekerMap/QuestionOverlays";
 import MapMarkers from "./components/SeekerMap/MapMarkers";
-import { RECORDED_CLUE_BOUNDARY_HIT_LAYER } from "./components/SeekerMap/mapColors";
+import { RECORDED_CLUE_BOUNDARY_HIT_LAYER, SUPERVISOR_DISTRICT_COLOR } from "./components/SeekerMap/mapColors";
 import SettingsPanel from "./components/SettingsPanel/SettingsPanel";
 
 const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN as string;
@@ -162,9 +162,7 @@ type AppProps = {
  * forms, the clue log and settings; the deduction, persistence and reset rules
  * live in their own modules and hooks so they can be exercised directly.
  */
-function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
-    const theme = useTheme();
-    const isDarkMode = theme.palette.mode === "dark";
+function App({ toggleDarkMode, isDarkMode, registerPersistenceFlush }: AppProps) {
     const geoControlRef = useRef<mapboxgl.GeolocateControl>(null);
     const mapRef = useRef<MapRef>(null);
     const cluePanelRef = useRef<HTMLElement>(null);
@@ -1613,10 +1611,7 @@ function App({ toggleDarkMode, registerPersistenceFlush }: AppProps) {
                                 <Layer
                                     type="line"
                                     paint={{
-                                        "line-color":
-                                            theme.palette.getContrastText(
-                                                theme.palette.background.default
-                                            ),
+                                        "line-color": SUPERVISOR_DISTRICT_COLOR,
                                         "line-width": 2,
                                     }}
                                 />

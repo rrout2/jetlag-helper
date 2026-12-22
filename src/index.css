@@ -170,6 +170,33 @@
     --seeker-warning: var(--f-warning);
 }
 
+:root[data-surface="seeker"][data-seeker-appearance="dark"] {
+    color-scheme: dark;
+    --f-paper: #17242C;
+    --f-raised: #223139;
+    --f-inset: #111C22;
+    --f-paper-hover: #2D3F48;
+    --f-rule: #52636A;
+    --f-rule-strong: #829499;
+    --f-ink: #F7F3E8;
+    --f-ink-secondary: #CED5D1;
+    --f-ink-tertiary: #AEBDBD;
+    --f-action: #88D5C2;
+    --f-action-pressed: #A9E5D6;
+    --f-action-wash: #234540;
+    --f-signal: #FFAD93;
+    --f-error: #FFAFA1;
+    --f-error-pressed: #FFCDC3;
+    --f-error-bg: #482925;
+    --f-warning: #FFD58B;
+    --f-warning-bg: #40321E;
+    --f-shadow-raised: 3px 3px 0 rgb(0 0 0 / 30%);
+    --f-shadow-key: 0 6px 0 var(--f-ink), 0 12px 20px rgb(0 0 0 / 42%);
+    --f-shadow-sheet: 0 18px 30px -18px rgb(0 0 0 / 70%), inset 0 1px 0 rgb(255 255 255 / 12%);
+    --f-focus-on-action: var(--f-raised);
+    --seeker-hover: rgb(247 243 232 / 9%);
+}
+
 html body {
     margin: 0;
     background-color: var(--seeker-solid);
@@ -187,7 +214,7 @@ html body {
     background-color: var(--f-paper);
     color: var(--f-ink);
     font-family: var(--f-font-ui);
-    color-scheme: light;
+    color-scheme: inherit;
 }
 
 :root[data-surface="seeker"] :focus-visible {
@@ -233,6 +260,10 @@ html body {
 
 :root[data-surface="seeker"] .mapboxgl-ctrl-group .mapboxgl-ctrl-icon {
     filter: none;
+}
+
+:root[data-surface="seeker"][data-seeker-appearance="dark"] .mapboxgl-ctrl-group .mapboxgl-ctrl-icon {
+    filter: brightness(3.5);
 }
 
 :root[data-surface="seeker"] button[aria-label="Map settings"] {

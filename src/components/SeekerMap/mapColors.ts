@@ -5,6 +5,7 @@
  */
 
 export const REMAINING_AREA_COLOR = "#168579";
+export const SUPERVISOR_DISTRICT_COLOR = "rgba(0, 0, 0, 0.87)";
 export const ELIMINATED_AREA_COLOR = "#0b0f12";
 export const REMOVED_AREA_OPACITY = 0.5;
 export const RADAR_COLOR = "#d88a27";

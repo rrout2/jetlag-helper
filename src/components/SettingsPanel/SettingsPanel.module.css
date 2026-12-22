@@ -108,6 +108,12 @@
     font-size: var(--f-type-md);
 }
 
+:global(html[data-surface="seeker"][data-seeker-appearance="dark"]) .styleSelect {
+    appearance: auto;
+    background-image: none;
+    padding-inline-end: var(--space-3);
+}
+
 .settingsActions button:hover,
 .styleSelect:hover {
     border-color: var(--f-ink);

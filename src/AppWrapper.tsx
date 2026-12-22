@@ -33,8 +33,13 @@ function SeekerApp({ registerFlush }: SeekerAppProps) {
         root.dataset.surface = "seeker";
         return () => {
             delete root.dataset.surface;
+            delete root.dataset.seekerAppearance;
         };
     }, []);
+
+    useLayoutEffect(() => {
+        document.documentElement.dataset.seekerAppearance = isDarkMode ? "dark" : "light";
+    }, [isDarkMode]);
 
     const theme = useMemo(
         () => (isDarkMode ? seekerDarkTheme : seekerLightTheme),
@@ -44,7 +49,7 @@ function SeekerApp({ registerFlush }: SeekerAppProps) {
         <ThemeProvider theme={theme}>
             <CssBaseline />
             <App
-                toggleDarkMode={() => setIsDarkMode(!isDarkMode)}
+                toggleDarkMode={() => setIsDarkMode((current) => !current)}
                 isDarkMode={isDarkMode}
                 registerPersistenceFlush={registerFlush}
             />
